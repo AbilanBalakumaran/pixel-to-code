@@ -1,64 +1,361 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pixel-to-Code Agent</title>
-<meta name="theme-color" content="#0d1220">
-<link rel="manifest" href="manifest.json">
-<link rel="icon" href="assets/icon-192.png">
-<link rel="apple-touch-icon" href="assets/icon-192.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css">
-<script src="https://cdn.jsdelivr.net/npm/imagetracerjs@1.2.6/imagetracer_v1.2.6.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KinetiSVG Chat Studio — Chatbot &amp; Mémoire d'Animations SVG</title>
+  <link rel="stylesheet" href="./styles/studio.css" />
 </head>
 <body>
-<header class="top">
-  <h1>Pixel&#8209;to&#8209;Code</h1>
-  <div class="cfg">
-    <input id="apiKey" type="password" placeholder="Clé API Gemini" autocomplete="off" aria-label="Clé API Gemini">
-    <select id="model" aria-label="Modèle">
-      <option>gemini-2.0-flash</option><option>gemini-1.5-flash</option><option>gemini-2.5-flash</option>
-    </select>
+  <div id="app" class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <svg class="brand-icon" viewBox="0 0 32 32" width="24" height="24">
+            <rect x="2" y="2" width="28" height="28" rx="6" fill="#b84a27" stroke="#f2cc8f" stroke-width="2"/>
+            <path d="M 9 22 C 11 10, 21 10, 23 22" fill="none" stroke="#faf5eb" stroke-width="2.5" stroke-linecap="round"/>
+            <circle cx="16" cy="11" r="3" fill="#d4a84f"/>
+          </svg>
+          <span class="brand-title">KinetiSVG Chat</span>
+          <span class="brand-badge">Studio SVG + Mémoire</span>
+        </div>
+        <div class="divider-v"></div>
+        <span id="provider-pill" class="status-pill">Auto-Suffisant (Haute Précision)</span>
+        <span id="memory-pill" class="status-pill status-gold" title="Règles actives en mémoire">0 règles mémorisées</span>
+      </div>
+
+      <div class="topbar-right">
+        <label class="preset-picker">
+          <span>Modèle :</span>
+          <select id="preset-select" class="select-sm"></select>
+        </label>
+        <button id="btn-import-svg" class="btn btn-ghost" title="Importer un fichier .svg dans la conversation">Importer .SVG</button>
+        <input id="file-import-input" type="file" accept=".svg,image/svg+xml" hidden />
+        <button id="btn-paste-svg" class="btn btn-ghost" title="Coller du code SVG">Coller SVG</button>
+        <div class="divider-v"></div>
+        <button id="btn-export-png" class="btn btn-ghost" title="Capturer PNG à l'instant T">PNG</button>
+        <button id="btn-export-webm" class="btn btn-ghost" title="Exporter vidéo WebM">WebM</button>
+        <button id="btn-export-html" class="btn btn-ghost" title="Exporter lecteur HTML autonome">HTML</button>
+        <button id="btn-export-svg" class="btn btn-primary" title="Télécharger le .svg animé autonome">Exporter .SVG</button>
+      </div>
+    </header>
+
+    <!-- Main 3-Column Layout: Left Sidebar (Conversations & Memory) | Center (Chatbot) | Right (Live SVG Studio) -->
+    <main class="main-grid">
+      <!-- LEFT SIDEBAR: Conversations, Mémoire & Paramètres -->
+      <aside class="panel panel-left">
+        <div class="sidebar-top-action">
+          <button id="btn-new-conv" class="btn btn-primary btn-full">+ Nouvelle conversation</button>
+        </div>
+
+        <div class="panel-tabs">
+          <button class="tab-btn active" data-left-tab="chats">Chats</button>
+          <button class="tab-btn" data-left-tab="memory">Mémoire</button>
+          <button class="tab-btn" data-left-tab="settings">IA &amp; Data</button>
+        </div>
+
+        <!-- Tab 1: Conversations -->
+        <div id="left-tab-chats" class="tab-pane active">
+          <div class="pane-search">
+            <input id="conv-search" type="text" class="input-sm" placeholder="Rechercher une conversation…" />
+          </div>
+          <div id="conversations-list" class="conv-list"></div>
+        </div>
+
+        <!-- Tab 2: Memory Rules & Saved Generations Archive -->
+        <div id="left-tab-memory" class="tab-pane">
+          <div class="inspector-section">
+            <div class="section-head">
+              <h4>Règles de style mémorisées</h4>
+              <button id="btn-add-memory" class="btn-xs">+ Règle</button>
+            </div>
+            <p class="hint-text">Injectées automatiquement dans chaque prompt pour garder votre patte artistique.</p>
+            <div id="memory-rules-list" class="memory-rules-list"></div>
+          </div>
+
+          <div class="inspector-section">
+            <div class="section-head">
+              <h4>Archive des générations</h4>
+              <span id="archive-count" class="muted-label">0</span>
+            </div>
+            <input id="archive-search" type="text" class="input-sm" placeholder="Filtrer archive ou #defs…" />
+            <div id="generations-archive" class="archive-list"></div>
+          </div>
+        </div>
+
+        <!-- Tab 3: AI Provider & Data Backup -->
+        <div id="left-tab-settings" class="tab-pane">
+          <div class="inspector-section">
+            <h4>Moteur de génération IA</h4>
+            <div class="form-row">
+              <label>Fournisseur (100% navigateur)</label>
+              <select id="cfg-provider" class="select-sm">
+                <option value="offline">Moteur Auto-Suffisant (Haute Précision, Sans API)</option>
+                <option value="gemini">Google Gemini (API directe)</option>
+                <option value="openai">OpenAI (ChatGPT API)</option>
+                <option value="openrouter">OpenRouter</option>
+                <option value="anthropic">Anthropic Claude</option>
+                <option value="ollama">Ollama Local (http://localhost:11434)</option>
+              </select>
+            </div>
+            <div class="form-row" id="cfg-key-row">
+              <label>Clé API (stockée uniquement dans votre navigateur)</label>
+              <input id="cfg-apikey" type="password" class="input-sm" placeholder="AIza... ou sk-..." />
+            </div>
+            <div class="form-row">
+              <label>Modèle</label>
+              <input id="cfg-model" type="text" class="input-sm" placeholder="gemini-2.5-flash" />
+            </div>
+            <div class="form-row" id="cfg-url-row">
+              <label>Endpoint personnalisé (optionnel)</label>
+              <input id="cfg-baseurl" type="text" class="input-sm" placeholder="https://..." />
+            </div>
+            <label class="check-row">
+              <input type="checkbox" id="cfg-autolearn" checked />
+              <span>Apprendre automatiquement mes préférences depuis mes prompts</span>
+            </label>
+            <label class="check-row">
+              <input type="checkbox" id="cfg-inject-svg" checked />
+              <span>Inclure le SVG actuel dans le contexte pour itérer</span>
+            </label>
+          </div>
+
+          <div class="inspector-section">
+            <h4>Sauvegarde &amp; Portabilité (Data)</h4>
+            <p class="hint-text">Toutes vos conversations, règles mémoire et générations sont sauvegardées localement (IndexedDB). Exportez un backup JSON pour les transférer.</p>
+            <div class="btn-row-2">
+              <button id="btn-export-backup" class="btn btn-ghost btn-sm">Exporter Backup .JSON</button>
+              <button id="btn-import-backup" class="btn btn-ghost btn-sm">Importer Backup</button>
+              <input id="backup-file-input" type="file" accept=".json,application/json" hidden />
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- CENTER PANE: Chatbot Conversation -->
+      <section class="chat-pane">
+        <div class="chat-header">
+          <div class="chat-title-wrap">
+            <input id="active-conv-title" class="conv-title-input" value="Nouvelle scène SVG" />
+            <span id="chat-context-info" class="hint-text">Prêt à générer</span>
+          </div>
+          <div class="chat-header-actions">
+            <button id="btn-copy-megaprompt" class="btn btn-xs" title="Copier le Prompt Système + Mémoire + Demande pour l'utiliser dans un autre LLM">
+              📋 Copier Prompt Enrichi
+            </button>
+            <button id="btn-toggle-studio" class="btn btn-xs active" title="Afficher/Masquer le studio live à droite">
+              Studio Live ◫
+            </button>
+          </div>
+        </div>
+
+        <div id="chat-messages" class="chat-messages"></div>
+
+        <!-- Prompt Composer -->
+        <div class="chat-composer">
+          <div id="pinned-refs-bar" class="pinned-refs-bar hidden"></div>
+
+          <div class="prompt-chips">
+            <button class="chip-btn" data-chip="Crée un triptyque animé avec un guerrier, un samouraï et wukong sur nuage volant, bordure Jali et halos">+ Triptyque Guerrier · Samouraï · Wukong</button>
+            <button class="chip-btn" data-chip="Crée un diptyque duel entre un ninja et un mage en ambiance nuit avec étincelles">+ Duel Ninja vs Mage (Nuit)</button>
+            <button class="chip-btn" data-chip="Ajoute des pétales de cerisier qui tombent">+ Pétales sakura</button>
+            <button class="chip-btn" data-chip="Ajoute des étincelles dorées et une onde de choc">+ Étincelles &amp; Onde</button>
+            <button class="chip-btn" data-chip="Ralentis le rythme global de l'animation">+ Ralentir</button>
+          </div>
+
+          <div class="composer-box">
+            <textarea id="chat-input" class="chat-textarea" rows="3" placeholder="Décrivez votre scène SVG animée (ex: « Un samouraï sous une arche dorée qui dégaine avec effet de vent continu et pétales qui tombent »)…"></textarea>
+            <div class="composer-actions">
+              <span class="hint-text">Entrée pour envoyer · Shift+Entrée pour saut de ligne</span>
+              <button id="btn-send-prompt" class="btn btn-primary">Générer SVG ▶</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT PANE: Live SVG Stage + Timeline + Inspector -->
+      <section id="studio-pane" class="studio-pane">
+        <!-- Live Transport & Scrubber -->
+        <div class="studio-transport">
+          <div class="transport-group">
+            <button id="btn-tl-start" class="btn-tl" title="Début (0.00s)">⏮</button>
+            <button id="btn-tl-prev" class="btn-tl" title="-1 frame">◀</button>
+            <button id="btn-tl-play" class="btn-tl btn-play" title="Lecture / Pause">▶</button>
+            <button id="btn-tl-next" class="btn-tl" title="+1 frame">▶|</button>
+            <button id="btn-tl-loop" class="btn-tl active" title="Boucle">🔁</button>
+          </div>
+
+          <input id="studio-scrubber" type="range" class="scrubber-range" min="0" max="9" step="0.01" value="0" />
+
+          <div class="timecode-box">
+            <span id="tl-timecode">00.00s</span>
+            <span class="muted">/</span>
+            <input id="tl-duration" type="number" class="input-time" step="0.5" min="1" max="120" value="9.0" />
+            <span class="muted">s</span>
+          </div>
+
+          <select id="tl-speed" class="select-xs" title="Vitesse">
+            <option value="0.25">0.25×</option>
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="2">2×</option>
+          </select>
+        </div>
+
+        <!-- Live SVG Preview Stage -->
+        <div class="preview-stage-wrap" id="preview-stage-wrap">
+          <div class="preview-toolbar-overlay">
+            <button id="btn-zoom-out" class="btn-xs">−</button>
+            <button id="btn-zoom-fit" class="btn-xs"><span id="zoom-readout">Ajuster</span></button>
+            <button id="btn-zoom-in" class="btn-xs">+</button>
+            <button id="btn-save-current-to-memory" class="btn-xs btn-accent-soft" title="Sauvegarder ce SVG dans l'archive mémoire">★ Mémoriser ce SVG</button>
+          </div>
+          <div id="canvas-viewport" class="canvas-viewport">
+            <div id="canvas-stage" class="canvas-stage">
+              <div id="svg-mount" class="svg-mount"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Inspector & Timeline Tabs inside Studio -->
+        <div class="studio-bottom">
+          <div class="panel-tabs">
+            <button class="tab-btn active" data-studio-tab="timeline">Timeline (<span id="track-count">0</span>)</button>
+            <button class="tab-btn" data-studio-tab="curves">Courbes &amp; Keyframes</button>
+            <button class="tab-btn" data-studio-tab="defs">Symboles &lt;defs&gt;</button>
+            <button class="tab-btn" data-studio-tab="code">Code SVG / CSS</button>
+          </div>
+
+          <!-- Studio Tab 1: Timeline -->
+          <div id="studio-tab-timeline" class="tab-pane active">
+            <div class="timeline-filter-bar">
+              <select id="tl-filter" class="select-xs">
+                <option value="all">Toutes les pistes</option>
+                <option value="finite">Séquences (finies)</option>
+                <option value="infinite">Boucles (infinite)</option>
+              </select>
+              <input id="tl-search" type="text" class="input-xs" placeholder="Filtrer classe ou keyframe…" />
+            </div>
+            <div id="timeline-tracks" class="timeline-tracks"></div>
+          </div>
+
+          <!-- Studio Tab 2: Curve & Keyframes -->
+          <div id="studio-tab-curves" class="tab-pane">
+            <div id="no-track-msg" class="empty-state">Cliquez sur une piste de la timeline pour éditer sa courbe Bézier et ses keyframes.</div>
+            <div id="track-inspector-body" class="track-inspector-grid hidden">
+              <div class="inspector-col">
+                <div class="section-head">
+                  <h4 id="track-title-badge">.selector</h4>
+                  <button id="btn-delete-track" class="btn-xs btn-danger-soft">Suppr.</button>
+                </div>
+                <div class="form-grid-2">
+                  <div class="form-row"><label>Délai (s)</label><input type="number" id="trk-delay" class="input-sm" step="0.05" min="0" /></div>
+                  <div class="form-row"><label>Durée (s)</label><input type="number" id="trk-duration" class="input-sm" step="0.05" min="0.01" /></div>
+                </div>
+                <div class="form-grid-2">
+                  <div class="form-row">
+                    <label>Répétitions</label>
+                    <select id="trk-iter" class="select-sm">
+                      <option value="1">1 fois</option>
+                      <option value="2">2 fois</option>
+                      <option value="3">3 fois</option>
+                      <option value="infinite">infinite</option>
+                    </select>
+                  </div>
+                  <div class="form-row">
+                    <label>Fill Mode</label>
+                    <select id="trk-fill" class="select-sm">
+                      <option value="forwards">forwards</option>
+                      <option value="none">none</option>
+                      <option value="both">both</option>
+                      <option value="backwards">backwards</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-row">
+                  <label>transform-origin</label>
+                  <input type="text" id="trk-origin" class="input-sm" />
+                </div>
+                <div id="kf-stops-list" class="kf-stops-list"></div>
+              </div>
+              <div class="inspector-col">
+                <h4>Courbe d'accélération</h4>
+                <div id="curve-editor-container"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Studio Tab 3: <defs> Symbols -->
+          <div id="studio-tab-defs" class="tab-pane">
+            <div id="defs-grid" class="defs-grid"></div>
+          </div>
+
+          <!-- Studio Tab 4: Live SVG / CSS Code -->
+          <div id="studio-tab-code" class="tab-pane">
+            <div class="pane-toolbar">
+              <div class="code-tabs">
+                <button class="btn-xs active" data-code-tab="css">CSS &lt;style&gt;</button>
+                <button class="btn-xs" data-code-tab="xml">SVG complet (XML)</button>
+              </div>
+              <button id="btn-apply-code" class="btn btn-primary btn-sm">Appliquer au SVG</button>
+            </div>
+            <textarea id="code-editor-area" class="code-textarea" spellcheck="false"></textarea>
+          </div>
+        </div>
+      </section>
+    </main>
   </div>
-</header>
-<main>
-  <section class="card" id="s1">
-    <h2>1. Importer</h2>
-    <label id="drop" class="drop" tabindex="0">Déposez une image ou touchez pour choisir
-      <input id="file" type="file" accept="image/png,image/jpeg,image/webp" hidden></label>
-    <button id="sampleBtn" type="button">Essayer avec l'exemple</button>
-    <div class="row">
-      <label>Supprimer le fond <input id="rmbg" type="checkbox"></label>
-      <label>Seuil <input id="tol" type="range" min="5" max="120" value="40"></label>
+
+  <!-- Paste SVG Modal -->
+  <div id="paste-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Coller un code SVG animé dans la conversation</h3>
+        <button id="btn-close-paste" class="btn btn-ghost btn-sm">✕</button>
+      </div>
+      <div class="modal-body">
+        <input id="paste-title" type="text" class="input-sm" placeholder="Titre (ex: Samouraï sous l'arche)" />
+        <textarea id="paste-svg-input" class="code-textarea" rows="12" placeholder="<?xml version=&quot;1.0&quot;?>&#10;<svg xmlns=&quot;http://www.w3.org/2000/svg&quot; viewBox=&quot;0 0 1920 1080&quot;>...</svg>"></textarea>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cancel-paste" class="btn btn-ghost">Annuler</button>
+        <button id="btn-confirm-paste" class="btn btn-primary">Charger dans le Chat &amp; Aperçu</button>
+      </div>
     </div>
-  </section>
-  <section class="card" id="s2">
-    <h2>2. Vectoriser</h2>
-    <div class="row">
-      <label>Couleurs <input id="colors" type="range" min="4" max="32" value="14"></label>
-      <button id="traceBtn" disabled>Vectoriser</button>
+  </div>
+
+  <!-- Add Memory Rule Modal -->
+  <div id="memory-modal" class="modal-backdrop hidden">
+    <div class="modal-card" style="width: min(520px, 92vw);">
+      <div class="modal-header">
+        <h3>Ajouter une règle de mémoire créative</h3>
+        <button id="btn-close-mem" class="btn btn-ghost btn-sm">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <label>Catégorie</label>
+          <select id="mem-category" class="select-sm">
+            <option value="style">Style visuel</option>
+            <option value="palette">Palette de couleurs</option>
+            <option value="animation">Animation &amp; 12 Principes</option>
+            <option value="architecture">Architecture SVG / &lt;defs&gt;</option>
+            <option value="regle">Règle personnalisée</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label>Instruction mémorisée pour les futurs prompts</label>
+          <textarea id="mem-content" class="code-textarea" rows="4" style="min-height: 90px; border: 1px solid var(--border); border-radius: 6px;" placeholder="Ex: Toujours dessiner les personnages avec un contour #1f1c18 de 3.6px et des ombres portées subtiles."></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cancel-mem" class="btn btn-ghost">Annuler</button>
+        <button id="btn-save-mem" class="btn btn-primary">Enregistrer en mémoire</button>
+      </div>
     </div>
-    <div class="compare"><div id="rasterBox" class="pane">Image</div><div id="svgBox" class="pane">SVG</div></div>
-  </section>
-  <section class="card" id="s3">
-    <h2>3. Analyser avec Gemini</h2>
-    <div class="row"><button id="aiBtn" disabled>Structurer et animer</button><span id="status" role="status"></span></div>
-  </section>
-  <section class="card" id="s4">
-    <h2>4. Visualiser et éditer</h2>
-    <div id="stage" class="stage"></div>
-    <div class="row">
-      <button id="play">Pause</button><button id="reset">Reset</button>
-      <label>Vitesse <input id="speed" type="range" min="0.25" max="3" step="0.25" value="1"></label>
-    </div>
-    <div class="tabs"><button data-t="gsap" class="on">GSAP</button><button data-t="svg">SVG</button></div>
-    <textarea id="code" spellcheck="false" aria-label="Code"></textarea>
-    <div class="row"><button id="apply">Appliquer</button><button id="exportSvg">Exporter SVG</button><button id="exportHtml">Exporter HTML</button></div>
-  </section>
-</main>
-<script type="module" src="js/app.js"></script>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script type="module" src="./js/app.js"></script>
 </body>
 </html>

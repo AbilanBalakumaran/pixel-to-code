@@ -1,20 +1,39 @@
-# Pixel-to-Code Agent
+# KinetiSVG Chat Studio
 
-Image 2D → SVG structuré → animation GSAP, 100 % dans le navigateur. Aucun build.
+Webapp 100 % autonome (zéro dépendance externe, zéro étape de compilation, prête pour **GitHub Pages**) combinant un **Chatbot spécialisé en scènes SVG animées**, un **système de mémoire persistante**, et un **Studio d'aperçu Live avec Timeline & Scrubber**.
 
-## Déploiement sur GitHub Pages
-1. Créez un dépôt GitHub et envoyez-y le contenu de ce dossier (index.html à la racine).
-2. **Settings → Pages → Build and deployment → Source : Deploy from a branch**, branche `main`, dossier `/ (root)`.
-3. Après environ une minute, l'app est en ligne sur `https://<utilisateur>.github.io/<dépôt>/`.
+## Fonctionnalités clés
 
-## Utilisation
-1. Obtenez une clé gratuite sur https://aistudio.google.com/apikey et collez-la en haut de page (stockée dans le `localStorage` de votre navigateur uniquement).
-2. Importez une image, vectorisez, puis lancez « Structurer et animer ».
-3. Modifiez le code GSAP ou le SVG, cliquez sur « Appliquer », puis exportez.
+### 1. Interface Chatbot & Conversations persistantes
+- **Multi-conversations** sauvegardées localement dans **IndexedDB** (avec recherche, renommage, suppression et historique complet).
+- **Itération conversationnelle** : demandez des ajouts ou ajustements (*« Ajoute une onde de choc à 2.2s »*, *« Ralentis le rythme »*, *« Passe en palette nuit »*) en injectant automatiquement le SVG actuel en contexte.
+- **Moteur Auto-Suffisant Haute Précision (Sans API)** :
+  - Génère et modifie localement des scènes SVG `1920×1080` multi-couches en cel-shading (bordures Jali tracées par `stroke-dashoffset`, arches festonnées, halos mandala rotatifs, et 5 archétypes articulés multi-poses : Guerrier Aura Ki, Samouraï/Ronin Katana, Roi Singe sur nuage volant, Shinobi et Mage cosmique) avec chorégraphie selon les 12 principes d'animation (`steps(1, end)`, anticipation, arcs paraboliques, squash & stretch, ondes de choc, pétales/étincelles et boucles continues).
+- **Compatibilité IA directe depuis le navigateur (BYOK optionnel)** :
+  - **Google Gemini**, **OpenAI**, **OpenRouter**, **Anthropic Claude**, ou **Ollama local**.
+  - Votre clé API reste stockée uniquement dans votre `localStorage`.
+  - Bouton **« Copier Prompt Enrichi »** pour copier le prompt système + votre mémoire + vos références vers n'importe quel autre LLM, puis **« Coller SVG »** pour réintégrer le résultat.
 
-## Conseils
-- Images plates (anime / cel-shading) : 10 à 16 couleurs donnent le meilleur compromis.
-- Si Gemini renvoie un JSON tronqué, baissez le nombre de couleurs : le SVG est renvoyé en entier.
-- Le script GSAP reçoit `gsap`, `svg`, `root` et doit retourner une timeline.
-- L'app est installable (PWA) et fonctionne hors-ligne, sauf l'étape Gemini. Après une mise à jour, changez `V` dans `sw.js` (ex. `ptc-v2`) pour vider le cache.
-- Le bouton « Essayer avec l'exemple » charge `assets/sample.png`.
+### 2. Système de Mémoire & Archive des Générations
+- **Règles de style mémorisées** (pré-configurées sur la palette parchemin/terracotta/or, architecture `<defs>` + `<style>`, et les 12 principes d'animation) : modifiables, activables/désactivables et enrichies automatiquement depuis vos prompts.
+- **Archive des générations** : conserve vos anciens SVG avec leurs symboles `<defs>`, permet de les **épingler en référence (`📌 Réutiliser`)** pour que le chatbot s'en inspire dans de nouvelles conversations.
+- **Sauvegarde & Portabilité (`.json`)** : exportez et importez l'intégralité de vos conversations, règles mémoire et générations.
+
+### 3. Studio Live, Timeline & Exports autonomes
+- **Scrubber précis au centième de seconde** (synchronisé via Web Animations API), Play/Pause, image par image, boucle, vitesse `0.25×` à `2×`.
+- **Timeline interactive**, éditeur visuel de courbes `cubic-bezier(...)`, explorateur de symboles `<defs>` et éditeur de code SVG/CSS en direct.
+- **Exports** : `.svg` autonome (CSS pur sans JS), `.html` lecteur autonome, `.png` à l'instant T, et vidéo `.webm`.
+
+## Lancer en local
+
+```bash
+python -m http.server 8080
+```
+
+Ouvrez ensuite `http://localhost:8080`.
+
+## Héberger sur GitHub Pages
+
+1. Poussez ce dossier sur votre dépôt GitHub (`main`).
+2. Dans **Settings → Pages → Build and deployment**, choisissez **GitHub Actions** (le workflow [pages.yml](.github/workflows/pages.yml) est déjà inclus) ou **Deploy from a branch (`main` / `/root`)**.
+3. Votre chatbot SVG sera accessible à l'adresse `https://<VOTRE_COMPTE>.github.io/<VOTRE_REPO>/`.
