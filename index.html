@@ -91,7 +91,8 @@
             <div class="form-row">
               <label>Fournisseur IA (100% navigateur, BYOK)</label>
               <select id="cfg-provider" class="select-sm">
-                <option value="gemini">Google Gemini (Clé gratuite sur aistudio.google.com)</option>
+                <option value="gemini">Google Gemini / Vertex Express (AIza… ou AQ.…)</option>
+                <option value="vertex">Google Vertex AI Express (Clé AQ.…)</option>
                 <option value="openrouter">OpenRouter (Modèles gratuits :free / Pro)</option>
                 <option value="groq">Groq (Ultra rapide, clé gratuite)</option>
                 <option value="anthropic">Anthropic Claude</option>
@@ -101,7 +102,7 @@
             </div>
             <div class="form-row" id="cfg-key-row">
               <label>Clé API (stockée uniquement dans votre navigateur)</label>
-              <input id="cfg-apikey" type="password" class="input-sm" placeholder="AIza... / sk-or-... / gsk_..." />
+              <input id="cfg-apikey" type="password" class="input-sm" placeholder="AIza... / AQ.... / sk-or-... / gsk_..." />
             </div>
             <div class="form-row">
               <label>Modèle</label>
@@ -110,6 +111,10 @@
             <div class="form-row" id="cfg-url-row">
               <label>Endpoint personnalisé (optionnel)</label>
               <input id="cfg-baseurl" type="text" class="input-sm" placeholder="https://..." />
+            </div>
+            <div class="btn-row-2" style="margin-bottom:8px;">
+              <button id="btn-test-ai" class="btn btn-accent-soft btn-sm" type="button">Tester la clé IA</button>
+              <span id="ai-test-status" class="hint-text" style="align-self:center;"></span>
             </div>
             <label class="check-row">
               <input type="checkbox" id="cfg-reasoning" checked />

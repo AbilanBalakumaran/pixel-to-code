@@ -110,26 +110,31 @@ async function callLlmProvider({ settings, messages, systemPrompt, temperature =
     throw new Error('NO_API_KEY');
   }
 
-  if (provider === 'gemini') {
+  if (provider === 'gemini' || provider === 'vertex') {
+    const key = settings.apiKey.trim();
     const model = settings.model?.trim() || 'gemini-2.5-flash';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(settings.apiKey.trim())}`;
+    const isVertexExpress = provider === 'vertex' || key.startsWith('AQ.');
+    const url = isVertexExpress
+      ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`
+      : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
 
     const contents = messages.map(m => ({
       role: m.role === 'assistant' ? 'model' : 'user',
       parts: [{ text: m.text }]
     }));
 
+    const maxTokens = model.includes('2.0') ? 8192 : 32768;
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents,
-        generationConfig: { temperature, maxOutputTokens: 32768 }
+        generationConfig: { temperature, maxOutputTokens: maxTokens }
       })
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data?.error?.message || `Erreur Gemini (${res.status})`);
+    if (!res.ok) throw new Error(data?.error?.message || `Erreur ${isVertexExpress ? 'Vertex Express' : 'Gemini'} (${res.status})`);
     const text = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
     if (!text) throw new Error('Réponse Gemini vide.');
     return text;
@@ -194,6 +199,16 @@ async function callLlmProvider({ settings, messages, systemPrompt, temperature =
   const text = data?.choices?.[0]?.message?.content || '';
   if (!text) throw new Error('Réponse API vide.');
   return text;
+}
+
+export async function testAiConnection(settings) {
+  const reply = await callLlmProvider({
+    settings,
+    messages: [{ role: 'user', text: 'Réponds uniquement par: OK' }],
+    systemPrompt: 'Tu es un test de connectivité.',
+    temperature: 0
+  });
+  return reply.trim();
 }
 
 /**

@@ -32,7 +32,8 @@ import {
 import {
   buildSystemPrompt,
   generateWithAi,
-  enrichSvgWithAi
+  enrichSvgWithAi,
+  testAiConnection
 } from './aiEngine.js';
 
 class ChatStudioApp {
@@ -293,14 +294,18 @@ class ChatStudioApp {
       this.updateStatusPills();
     };
     ['cfg-provider', 'cfg-apikey', 'cfg-model', 'cfg-baseurl', 'cfg-reasoning', 'cfg-autolearn', 'cfg-inject-svg'].forEach(id => {
-      document.getElementById(id).addEventListener('change', updateCfg);
+      const el = document.getElementById(id);
+      el.addEventListener('change', updateCfg);
+      if (el.tagName === 'INPUT' && el.type !== 'checkbox') {
+        el.addEventListener('input', updateCfg);
+      }
     });
 
     // Provider defaults when switching provider
     document.getElementById('cfg-provider').addEventListener('change', (e) => {
       const p = e.target.value;
       const modelIn = document.getElementById('cfg-model');
-      if (p === 'gemini') modelIn.value = 'gemini-2.5-flash';
+      if (p === 'gemini' || p === 'vertex') modelIn.value = 'gemini-2.5-flash';
       else if (p === 'groq') modelIn.value = 'llama-3.3-70b-versatile';
       else if (p === 'openai') modelIn.value = 'gpt-4o';
       else if (p === 'anthropic') modelIn.value = 'claude-3-7-sonnet-latest';
@@ -308,6 +313,19 @@ class ChatStudioApp {
       else if (p === 'ollama') modelIn.value = 'qwen2.5-coder';
       updateCfg();
     });
+
+    document.getElementById('btn-test-ai').onclick = async () => {
+      const st = document.getElementById('ai-test-status');
+      st.textContent = 'Test…';
+      try {
+        await testAiConnection(this.settings);
+        st.textContent = 'Connecté ✓';
+        this.showToast('Clé IA acceptée et fonctionnelle !');
+      } catch (err) {
+        st.textContent = 'Erreur ✕';
+        this.showToast('Échec test : ' + err.message);
+      }
+    };
 
     // Backup Export / Import
     document.getElementById('btn-export-backup').onclick = async () => {
@@ -449,6 +467,7 @@ class ChatStudioApp {
     const hasKey = this.settings.provider === 'ollama' || Boolean(this.settings.apiKey?.trim());
     const names = {
       gemini: `Gemini (${this.settings.model || '2.5-flash'})`,
+      vertex: `Vertex Express (${this.settings.model || '2.5-flash'})`,
       groq: `Groq (${this.settings.model || 'llama'})`,
       openai: `OpenAI (${this.settings.model || 'gpt-4o'})`,
       openrouter: `OpenRouter (${this.settings.model || 'flash'})`,
