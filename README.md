@@ -7,12 +7,14 @@ Webapp 100 % autonome (zéro dépendance externe, zéro étape de compilation, p
 ### 1. Interface Chatbot & Conversations persistantes
 - **Multi-conversations** sauvegardées localement dans **IndexedDB** (avec recherche, renommage, suppression et historique complet).
 - **Itération conversationnelle** : demandez des ajouts ou ajustements (*« Ajoute une onde de choc à 2.2s »*, *« Ralentis le rythme »*, *« Passe en palette nuit »*) en injectant automatiquement le SVG actuel en contexte.
-- **Moteur Auto-Suffisant Haute Précision (Sans API)** :
-  - Génère et modifie localement des scènes SVG `1920×1080` multi-couches en cel-shading (bordures Jali tracées par `stroke-dashoffset`, arches festonnées, halos mandala rotatifs, et 5 archétypes articulés multi-poses : Guerrier Aura Ki, Samouraï/Ronin Katana, Roi Singe sur nuage volant, Shinobi et Mage cosmique) avec chorégraphie selon les 12 principes d'animation (`steps(1, end)`, anticipation, arcs paraboliques, squash & stretch, ondes de choc, pétales/étincelles et boucles continues).
-- **Compatibilité IA directe depuis le navigateur (BYOK optionnel)** :
-  - **Google Gemini**, **OpenAI**, **OpenRouter**, **Anthropic Claude**, ou **Ollama local**.
-  - Votre clé API reste stockée uniquement dans votre `localStorage`.
-  - Bouton **« Copier Prompt Enrichi »** pour copier le prompt système + votre mémoire + vos références vers n'importe quel autre LLM, puis **« Coller SVG »** pour réintégrer le résultat.
+- **Moteur de Réflexion IA en 3 étapes (zéro modèle préfabriqué)** :
+  1. **Planification artistique** : analyse libre de n'importe quel prompt (composition, plans avant/arrière, palette exacte, `<defs>` à sculpter, chronologie CSS et contraintes).
+  2. **Sculpture vectorielle haute précision** : génération complète avec cel-shading multi-couches, détails anatomiques/architecturaux et chorégraphie CSS selon les 12 principes d'animation.
+  3. **Validation XML & Auto-réparation** : vérification automatique du DOM SVG et du respect des contraintes (ex. zéro `<text>` si interdit).
+  - Bouton **« ✨ Détailler davantage »** pour demander à l'IA d'approfondir les ombres cel-shading, plis et micro-animations sur un SVG existant.
+- **Compatibilité IA directe depuis le navigateur (BYOK)** :
+  - **Google Gemini** (clé gratuite via Google AI Studio), **OpenRouter** (modèles gratuits `:free` ou Pro), **Groq**, **Anthropic Claude**, **OpenAI**, ou **Ollama local**.
+  - Bouton **« Copier Prompt Enrichi »** pour exporter le prompt système + votre mémoire + les `<defs>` de référence vers n'importe quel LLM externe, puis **« Coller SVG »** pour l'animer dans le studio.
 
 ### 2. Système de Mémoire & Archive des Générations
 - **Règles de style mémorisées** (pré-configurées sur la palette parchemin/terracotta/or, architecture `<defs>` + `<style>`, et les 12 principes d'animation) : modifiables, activables/désactivables et enrichies automatiquement depuis vos prompts.

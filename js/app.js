@@ -31,13 +31,18 @@ import {
 } from './memoryStore.js';
 import {
   buildSystemPrompt,
-  generateWithAi
+  generateWithAi,
+  enrichSvgWithAi
 } from './aiEngine.js';
 
 class ChatStudioApp {
   constructor() {
     this.store = new MemoryStore();
     this.settings = loadSettings();
+    if (this.settings.provider === 'offline') {
+      this.settings.provider = 'gemini';
+      saveSettings(this.settings);
+    }
     this.activeConvId = null;
     this.pinnedRefIds = [];
 
@@ -198,15 +203,21 @@ class ChatStudioApp {
       const sys = buildSystemPrompt({
         activeMemories: ctx.activeMemories,
         relevantGens: ctx.relevantGens,
+        matchedDefsSnippets: ctx.matchedDefsSnippets,
         currentSvg: this.settings.injectCurrentSvg && this.svgEl ? serializeCleanSvg(this.svgEl) : ''
       });
       const full = `${sys}\n\n### DEMANDE UTILISATEUR :\n${prompt}`;
       try {
         await navigator.clipboard.writeText(full);
-        this.showToast('Prompt Enrichi (Système + Mémoire + Contexte) copié !');
+        this.showToast('Prompt Enrichi (Système + Mémoire + Références <defs>) copié !');
       } catch {
         this.showToast('Impossible de copier automatiquement dans le presse-papiers.');
       }
+    };
+
+    document.getElementById('provider-pill').onclick = () => {
+      this.switchTabs('left', 'settings');
+      setTimeout(() => document.getElementById('cfg-apikey')?.focus(), 50);
     };
 
     // Import & Paste SVG
@@ -274,13 +285,14 @@ class ChatStudioApp {
       this.settings.apiKey = document.getElementById('cfg-apikey').value;
       this.settings.model = document.getElementById('cfg-model').value;
       this.settings.baseUrl = document.getElementById('cfg-baseurl').value;
+      this.settings.reasoningMode = document.getElementById('cfg-reasoning').checked;
       this.settings.autoLearnMemory = document.getElementById('cfg-autolearn').checked;
       this.settings.injectCurrentSvg = document.getElementById('cfg-inject-svg').checked;
       saveSettings(this.settings);
       this.updateProviderFieldsVisibility();
       this.updateStatusPills();
     };
-    ['cfg-provider', 'cfg-apikey', 'cfg-model', 'cfg-baseurl', 'cfg-autolearn', 'cfg-inject-svg'].forEach(id => {
+    ['cfg-provider', 'cfg-apikey', 'cfg-model', 'cfg-baseurl', 'cfg-reasoning', 'cfg-autolearn', 'cfg-inject-svg'].forEach(id => {
       document.getElementById(id).addEventListener('change', updateCfg);
     });
 
@@ -288,10 +300,11 @@ class ChatStudioApp {
     document.getElementById('cfg-provider').addEventListener('change', (e) => {
       const p = e.target.value;
       const modelIn = document.getElementById('cfg-model');
-      if (p === 'gemini' && !modelIn.value.includes('gemini')) modelIn.value = 'gemini-2.5-flash';
+      if (p === 'gemini') modelIn.value = 'gemini-2.5-flash';
+      else if (p === 'groq') modelIn.value = 'llama-3.3-70b-versatile';
       else if (p === 'openai') modelIn.value = 'gpt-4o';
       else if (p === 'anthropic') modelIn.value = 'claude-3-7-sonnet-latest';
-      else if (p === 'openrouter') modelIn.value = 'google/gemini-2.5-pro-preview';
+      else if (p === 'openrouter') modelIn.value = 'google/gemini-2.5-flash';
       else if (p === 'ollama') modelIn.value = 'qwen2.5-coder';
       updateCfg();
     });
@@ -420,6 +433,7 @@ class ChatStudioApp {
     document.getElementById('cfg-apikey').value = this.settings.apiKey || '';
     document.getElementById('cfg-model').value = this.settings.model || '';
     document.getElementById('cfg-baseurl').value = this.settings.baseUrl || '';
+    document.getElementById('cfg-reasoning').checked = this.settings.reasoningMode !== false;
     document.getElementById('cfg-autolearn').checked = this.settings.autoLearnMemory !== false;
     document.getElementById('cfg-inject-svg').checked = this.settings.injectCurrentSvg !== false;
     this.updateProviderFieldsVisibility();
@@ -427,20 +441,24 @@ class ChatStudioApp {
 
   updateProviderFieldsVisibility() {
     const p = this.settings.provider;
-    document.getElementById('cfg-key-row').style.display = (p === 'offline' || p === 'ollama') ? 'none' : '';
-    document.getElementById('cfg-url-row').style.display = (p === 'openai' || p === 'openrouter' || p === 'ollama') ? '' : 'none';
+    document.getElementById('cfg-key-row').style.display = p === 'ollama' ? 'none' : '';
+    document.getElementById('cfg-url-row').style.display = (p === 'openai' || p === 'openrouter' || p === 'groq' || p === 'ollama') ? '' : 'none';
   }
 
   updateStatusPills() {
+    const hasKey = this.settings.provider === 'ollama' || Boolean(this.settings.apiKey?.trim());
     const names = {
-      offline: 'Auto-Suffisant (Haute Précision)',
-      gemini: `Gemini (${this.settings.model || 'flash'})`,
+      gemini: `Gemini (${this.settings.model || '2.5-flash'})`,
+      groq: `Groq (${this.settings.model || 'llama'})`,
       openai: `OpenAI (${this.settings.model || 'gpt-4o'})`,
-      openrouter: 'OpenRouter',
+      openrouter: `OpenRouter (${this.settings.model || 'flash'})`,
       anthropic: 'Claude',
       ollama: `Ollama (${this.settings.model || 'local'})`
     };
-    document.getElementById('provider-pill').textContent = names[this.settings.provider] || this.settings.provider;
+    const pill = document.getElementById('provider-pill');
+    const baseName = names[this.settings.provider] || this.settings.provider;
+    pill.textContent = hasKey ? `${baseName} ✓` : `${baseName} · Clé requise`;
+    pill.style.borderColor = hasKey ? 'rgba(52, 211, 153, 0.5)' : 'rgba(239, 68, 68, 0.45)';
     const activeCount = this.store.memories.filter(m => m.enabled).length;
     document.getElementById('memory-pill').textContent = `${activeCount} règle${activeCount > 1 ? 's' : ''} en mémoire`;
   }
@@ -551,6 +569,24 @@ class ChatStudioApp {
         const card = this.buildSvgResultCard(msg);
         bubble.appendChild(card);
       }
+      if (msg.needsApiKey) {
+        const setupBox = document.createElement('div');
+        setupBox.className = 'svg-card-actions';
+        setupBox.style.marginTop = '8px';
+        const cfgBtn = document.createElement('button');
+        cfgBtn.className = 'btn btn-primary btn-sm';
+        cfgBtn.textContent = '🔑 Configurer ma clé API (Gemini gratuit / OpenRouter / Groq)';
+        cfgBtn.onclick = () => {
+          this.switchTabs('left', 'settings');
+          setTimeout(() => document.getElementById('cfg-apikey')?.focus(), 50);
+        };
+        const copyBtn = document.createElement('button');
+        copyBtn.className = 'btn btn-ghost btn-sm';
+        copyBtn.textContent = '📋 Copier le Prompt Enrichi';
+        copyBtn.onclick = () => document.getElementById('btn-copy-megaprompt').click();
+        setupBox.append(cfgBtn, copyBtn);
+        bubble.appendChild(setupBox);
+      }
 
       row.appendChild(bubble);
       box.appendChild(row);
@@ -601,6 +637,11 @@ class ChatStudioApp {
       this.showToast('Sauvegardé dans votre mémoire & archive !');
     };
 
+    const btnEnrich = document.createElement('button');
+    btnEnrich.className = 'btn btn-ghost btn-sm';
+    btnEnrich.textContent = '✨ Détailler davantage';
+    btnEnrich.onclick = () => this.handleEnrichSvg(msg);
+
     const btnCode = document.createElement('button');
     btnCode.className = 'btn btn-ghost btn-sm';
     btnCode.textContent = 'Code';
@@ -616,7 +657,7 @@ class ChatStudioApp {
       downloadBlob(new Blob([msg.svgCode], { type: 'image/svg+xml;charset=utf-8' }), 'scene-animee.svg');
     };
 
-    actions.append(btnLoad, btnMem, btnCode, btnDl);
+    actions.append(btnLoad, btnMem, btnEnrich, btnCode, btnDl);
     card.append(head, actions);
     return card;
   }
@@ -667,11 +708,22 @@ class ChatStudioApp {
       }
     }
 
-    // 3. Build memory-augmented prompt & call AI
+    // 3. Build memory-augmented prompt & call real multi-step AI reasoning engine
     this.isGenerating = true;
     const sendBtn = document.getElementById('btn-send-prompt');
     sendBtn.disabled = true;
-    sendBtn.textContent = 'Génération…';
+    sendBtn.textContent = 'Réflexion…';
+
+    const chatBox = document.getElementById('chat-messages');
+    const thinkingRow = document.createElement('div');
+    thinkingRow.className = 'msg-row assistant';
+    thinkingRow.innerHTML = `<div class="msg-bubble" id="thinking-live-text">🧠 Initialisation de la réflexion artistique…</div>`;
+    chatBox.appendChild(thinkingRow);
+    chatBox.scrollTop = chatBox.scrollHeight;
+    const updateThinking = (status) => {
+      const el = document.getElementById('thinking-live-text');
+      if (el) el.textContent = status;
+    };
 
     try {
       const ctx = this.store.retrieveContextForPrompt(prompt, this.pinnedRefIds);
@@ -681,6 +733,7 @@ class ChatStudioApp {
       const systemPrompt = buildSystemPrompt({
         activeMemories: ctx.activeMemories,
         relevantGens: ctx.relevantGens,
+        matchedDefsSnippets: ctx.matchedDefsSnippets,
         currentSvg
       });
 
@@ -689,7 +742,7 @@ class ChatStudioApp {
         settings: this.settings,
         messages: recentMsgs,
         systemPrompt,
-        activeMemories: ctx.activeMemories
+        onProgress: updateThinking
       });
 
       let genId = null;
@@ -716,18 +769,86 @@ class ChatStudioApp {
       this.renderConversationsList();
       this.renderMessages();
     } catch (err) {
-      conv.messages.push({
-        id: 'msg-err-' + Date.now(),
-        role: 'assistant',
-        text: `❌ Erreur : ${err.message}`,
-        timestamp: Date.now()
-      });
+      if (err.message === 'NO_API_KEY') {
+        conv.messages.push({
+          id: 'msg-nokey-' + Date.now(),
+          role: 'assistant',
+          needsApiKey: true,
+          text: `Pour que le chatbot réfléchisse réellement et crée une scène SVG animée originale adaptée à **n'importe quel prompt** (sans modèle préfabriqué), renseignez une clé API dans **IA & Data** :\n• **Google Gemini** (clé gratuite via Google AI Studio : aistudio.google.com)\n• **OpenRouter** (modèles gratuits \`free\` ou Pro)\n• **Groq** (clé gratuite) · **Claude** · **OpenAI** · **Ollama** en local.\n\nVous pouvez aussi cliquer sur **« Copier le Prompt Enrichi »** pour utiliser votre mémoire + références dans un autre LLM puis coller le SVG via **« Coller SVG »**.`,
+          timestamp: Date.now()
+        });
+      } else {
+        conv.messages.push({
+          id: 'msg-err-' + Date.now(),
+          role: 'assistant',
+          text: `❌ Erreur IA : ${err.message}`,
+          timestamp: Date.now()
+        });
+      }
       await this.store.saveConversation(conv);
       this.renderMessages();
     } finally {
+      thinkingRow.remove();
       this.isGenerating = false;
       sendBtn.disabled = false;
       sendBtn.textContent = 'Générer SVG ▶';
+    }
+  }
+
+  async handleEnrichSvg(sourceMsg) {
+    if (this.isGenerating || !sourceMsg?.svgCode) return;
+    const conv = this.getActiveConv();
+    if (!conv) return;
+
+    this.isGenerating = true;
+    const chatBox = document.getElementById('chat-messages');
+    const thinkingRow = document.createElement('div');
+    thinkingRow.className = 'msg-row assistant';
+    thinkingRow.innerHTML = `<div class="msg-bubble" id="thinking-live-text">✨ Enrichissement vectoriel en cours…</div>`;
+    chatBox.appendChild(thinkingRow);
+    chatBox.scrollTop = chatBox.scrollHeight;
+
+    try {
+      const ctx = this.store.retrieveContextForPrompt(conv.title, this.pinnedRefIds);
+      const systemPrompt = buildSystemPrompt({
+        activeMemories: ctx.activeMemories,
+        relevantGens: ctx.relevantGens,
+        matchedDefsSnippets: ctx.matchedDefsSnippets
+      });
+      const res = await enrichSvgWithAi({
+        settings: this.settings,
+        currentSvg: sourceMsg.svgCode,
+        originalPrompt: conv.title,
+        systemPrompt,
+        onProgress: (s) => {
+          const el = document.getElementById('thinking-live-text');
+          if (el) el.textContent = s;
+        }
+      });
+
+      let genId = null;
+      if (res.svgCode) {
+        const gen = await this.archiveSvgGeneration(`${conv.title} (Enrichi)`, 'Passe d’enrichissement vectoriel', res.svgCode, false);
+        genId = gen.id;
+        this.loadSvgIntoStudio(res.svgCode);
+        this.timeline.restart();
+      }
+      conv.messages.push({
+        id: 'msg-' + Date.now(),
+        role: 'assistant',
+        text: res.text,
+        svgCode: res.svgCode || null,
+        generationId: genId,
+        timestamp: Date.now()
+      });
+      await this.store.saveConversation(conv);
+      this.renderConversationsList();
+      this.renderMessages();
+    } catch (err) {
+      this.showToast('Erreur enrichissement : ' + err.message);
+    } finally {
+      thinkingRow.remove();
+      this.isGenerating = false;
     }
   }
 

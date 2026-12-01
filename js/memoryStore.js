@@ -36,10 +36,11 @@ export const DEFAULT_MEMORIES = [
 ];
 
 export const DEFAULT_SETTINGS = {
-  provider: 'offline', // 'gemini' | 'openai' | 'openrouter' | 'anthropic' | 'ollama' | 'offline'
+  provider: 'gemini', // 'gemini' | 'groq' | 'openrouter' | 'openai' | 'anthropic' | 'ollama'
   apiKey: '',
   model: 'gemini-2.5-flash',
   baseUrl: '',
+  reasoningMode: true,
   autoLearnMemory: true,
   injectCurrentSvg: true,
   maxContextMessages: 6
@@ -193,10 +194,11 @@ export class MemoryStore {
   }
 
   /**
-   * Retrieve relevant memories & reference generations for a given user prompt
+   * Retrieve relevant memories, reference generations, and specific <defs> blocks matching [Ref: ...] or keywords
    */
   retrieveContextForPrompt(promptText, pinnedRefIds = []) {
     const activeMemories = this.memories.filter(m => m.enabled);
+    const refTags = [...(promptText || '').matchAll(/\[Ref:\s*([^\]]+)\]/gi)].map(m => m[1].trim().toLowerCase());
     const words = (promptText || '')
       .toLowerCase()
       .split(/[^a-z0-9àâäéèêëïîôöùûüç_-]+/i)
@@ -206,6 +208,11 @@ export class MemoryStore {
       let score = pinnedRefIds.includes(g.id) ? 100 : 0;
       if (g.favorite) score += 3;
       const hay = `${g.title} ${g.prompt} ${(g.tags || []).join(' ')} ${(g.defsIds || []).join(' ')}`.toLowerCase();
+      for (const rt of refTags) {
+        for (const tok of rt.split(/\s+/)) {
+          if (tok.length >= 3 && hay.includes(tok)) score += 25;
+        }
+      }
       for (const w of words) {
         if (hay.includes(w)) score += 5;
       }
@@ -218,7 +225,29 @@ export class MemoryStore {
       .slice(0, 2)
       .map(s => s.gen);
 
-    return { activeMemories, relevantGens };
+    // Extract matching <defs> XML blocks from archived generations so AI can reuse exact vector references
+    const matchedDefsSnippets = [];
+    const searchTokens = [...new Set([...refTags.flatMap(t => t.split(/\s+/)), ...words])].filter(t => t.length >= 3);
+    for (const g of relevantGens) {
+      if (!g.svgCode) continue;
+      try {
+        const doc = new DOMParser().parseFromString(g.svgCode, 'image/svg+xml');
+        const defs = doc.querySelectorAll('defs > [id]');
+        for (const el of defs) {
+          const id = (el.getAttribute('id') || '').toLowerCase();
+          if (searchTokens.some(tok => id.includes(tok)) || id.includes('mandala') || id.includes('halo')) {
+            const xml = new XMLSerializer().serializeToString(el);
+            if (xml.length < 4500 && matchedDefsSnippets.length < 4) {
+              matchedDefsSnippets.push({ sourceTitle: g.title, id: el.getAttribute('id'), xml });
+            }
+          }
+        }
+      } catch {
+        // ignore parse edge cases
+      }
+    }
+
+    return { activeMemories, relevantGens, matchedDefsSnippets };
   }
 
   /**

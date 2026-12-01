@@ -1,150 +1,183 @@
-// Multi-Provider AI Client + Specialized SVG Animation Prompt Builder + Offline Procedural Engine
+// Real Multi-Step Reasoning SVG Architect Engine (Plan -> Sculpt Detailed SVG -> Validate & Auto-Repair)
+// Zero prefabricated scenes: every SVG is reasoned and sculpted dynamically for the exact user prompt.
 
 import { parseSvgDocument } from './svgParser.js';
-import { generateDetailedProceduralSvg, modifyExistingDetailedSvg } from './proceduralComposer.js';
 
-export function buildSystemPrompt({ activeMemories = [], relevantGens = [], currentSvg = '' }) {
+export function buildSystemPrompt({ activeMemories = [], relevantGens = [], matchedDefsSnippets = [], currentSvg = '' }) {
   const memoryLines = activeMemories.length > 0
     ? activeMemories.map((m, i) => `${i + 1}. [${m.category.toUpperCase()}] ${m.content}`).join('\n')
     : 'Aucune règle personnalisée.';
 
-  let refsBlock = '';
-  if (relevantGens.length > 0) {
-    refsBlock = '\n### RÉFÉRENCES & GÉNÉRATIONS PASSÉES À RÉUTILISER/INSPIRER :\n';
+  let defsRefBlock = '';
+  if (matchedDefsSnippets.length > 0) {
+    defsRefBlock = '\n### SYMBOLES <defs> EXTRAITS DE LA MÉMOIRE (à réutiliser ou adapter fidèlement) :\n';
+    for (const s of matchedDefsSnippets) {
+      defsRefBlock += `\n<!-- Source: ${s.sourceTitle} | #${s.id} -->\n${s.xml}\n`;
+    }
+  } else if (relevantGens.length > 0) {
+    defsRefBlock = '\n### EXTRAITS DE RÉFÉRENCE DE LA MÉMOIRE :\n';
     for (const g of relevantGens) {
-      const snippet = (g.svgCode || '').slice(0, 3500);
-      refsBlock += `\n--- Référence "${g.title}" (prompt: "${g.prompt}") ---\n${snippet}\n${g.svgCode.length > 3500 ? '...[tronqué]...' : ''}\n`;
+      defsRefBlock += `\n--- "${g.title}" (${g.prompt}) ---\n${(g.svgCode || '').slice(0, 2800)}\n`;
     }
   }
 
   let currentBlock = '';
   if (currentSvg) {
-    currentBlock = `\n### SVG ACTUEL DE LA CONVERSATION (à modifier/étendre si l'utilisateur demande une modification) :\n\`\`\`xml\n${currentSvg}\n\`\`\`\n`;
+    const trimmed = currentSvg.length > 26000 ? currentSvg.slice(0, 26000) + '\n<!-- ...suite tronquée... -->' : currentSvg;
+    currentBlock = `\n### SVG ACTUEL DE LA CONVERSATION (à modifier ou enrichir si la demande porte dessus) :\n\`\`\`xml\n${trimmed}\n\`\`\`\n`;
   }
 
-  return `Tu es un Directeur Artistique & Architecte SVG Animation de très haut niveau.
-Ta mission : créer des scènes SVG animées 100 % autonomes (sans JavaScript externe, uniquement XML SVG + CSS @keyframes dans <style>) d'une qualité digne d'un court-métrage d'animation ou d'une estampe animée.
+  return `Tu es un Directeur Artistique, Illustrateur Vectoriel Senior et Architecte d'Animation SVG de niveau studio.
+Tu conçois des scènes SVG animées 100 % autonomes (XML SVG + CSS @keyframes dans <style>, zéro JavaScript externe) d'une richesse graphique exceptionnelle, pour N'IMPORTE QUEL sujet demandé.
 
-### PRINCIPES TECHNIQUES OBLIGATOIRES :
-1. Structure propre : <?xml version="1.0" encoding="UTF-8"?> puis <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="100%" height="100%">.
-2. Utiliser <defs> pour factoriser les éléments complexes : <pattern>, <clipPath>, <g id="..."> réutilisables via <use href="#..."/>, poses distinctes pour l'animation pose-à-pose.
-3. Utiliser <style> à l'intérieur du <svg> pour toute la chorégraphie CSS :
-   - Dessin de tracés : stroke-dasharray + stroke-dashoffset vers 0.
-   - Entrées échelonnées avec cubic-bezier(0.22, 1, 0.36, 1) et transform-origin explicite.
-   - Séquences pose-à-pose : combiner steps(1, end) pour commuter l'opacité des poses et des keyframes de trajectoire (arc parabolique, slow-in/slow-out, anticipation, squash & stretch à l'atterrissage).
-   - Mouvements secondaires continus (infinite) : vent dans les cheveux/capes, respiration, rotation lente de halos/mandalas, clignement des yeux.
-   - ATTENTION : ne mets PAS de règle CSS globale dangereuse qui casserait d'autres SVG si embarqué ; cible plutôt #scene-root ou un <rect> de fond.
-4. Format de réponse :
-   - Donne une brève description en français des choix d'animation (timing, poses, principes utilisés).
-   - Fournis ENSUITE le code SVG complet et valide dans un unique bloc \`\`\`svg ... \`\`\` (sans troncature, sans "...").
+### STANDARD DE QUALITÉ VECTORIELLE (OBLIGATOIRE) :
+1. **Aucun dessin simpliste ou enfantin** : ne te contente jamais de 3 cercles et 2 rectangles. Chaque personnage, créature, architecture ou décor doit être sculpté en plusieurs couches dans <defs> :
+   - Forme de base + contour net (stroke-linejoin="round" stroke-linecap="round").
+   - Polygones d'ombres cel-shading internes (stroke="none", teinte plus sombre).
+   - Détails anatomiques / vestimentaires / architecturaux (plis de tissu, couronnes, bijoux, yeux avec iris/reflets, mèches de cheveux, armes, motifs géométriques).
+2. **Respect absolu de la demande utilisateur** :
+   - Si l'utilisateur demande "aucun texte / ne fait pas apparaître de phrase", il est STRICTEMENT INTERDIT d'inclure la moindre balise <text> ou <tspan>.
+   - Si l'utilisateur demande "sans jouer en boucle", utilise \`forwards\` sur la chorégraphie principale (et uniquement des micro-mouvements subtils continus si demandé "animé en continu").
+   - Respecte scrupuleusement les codes couleurs demandés (#hex) sans confondre couleur d'encre/contour et couleur de remplissage.
+   - Ne mets JAMAIS de \`&\` non échappé dans les commentaires XML ou le CSS (écris "et" ou \`&amp;\`).
+   - Ne mets JAMAIS de règle CSS globale \`svg { background-color: ... }\` : utilise un \`<rect width="1920" height="1080" fill="..."/>\` dans le SVG pour le fond afin de ne pas affecter d'autres éléments SVG de la page.
+3. **Architecture & Chorégraphie CSS** :
+   - \`<?xml version="1.0" encoding="UTF-8"?>\` puis \`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="100%" height="100%">\`.
+   - \`<defs>\` modulaires (\`<g id="...">\`, \`<clipPath>\`, \`<pattern>\`) instanciés par \`<use href="#..."/>\`.
+   - \`<style>\` avec les 12 principes d'animation : \`stroke-dasharray\` / \`stroke-dashoffset\` (avec \`pathLength="1000"\` pour un tracé exact), \`cubic-bezier(0.22, 1, 0.36, 1)\`, \`steps(1, end)\` pour les poses clés si pertinent, \`transform-origin\` explicite en coordonnées exactes, et mouvements secondaires (vent, respiration, rotation lente).
+4. **Sortie** :
+   - Explique brièvement tes choix artistiques, puis fournis le code SVG COMPLET dans un unique bloc \`\`\`svg ... \`\`\` sans aucune ellipse ni troncature.
 
 ### MÉMOIRE & PRÉFÉRENCES PERSISTANTES DE L'UTILISATEUR :
 ${memoryLines}
-${refsBlock}
+${defsRefBlock}
 ${currentBlock}`;
 }
 
 export function extractSvgFromResponse(text) {
   if (!text) return null;
-  // Look for fenced code block containing <svg
   const codeBlockRe = /```(?:svg|xml|html)?\s*([\s\S]*?)```/gi;
   let match;
   while ((match = codeBlockRe.exec(text)) !== null) {
     const inner = match[1].trim();
     if (inner.includes('<svg')) {
-      return normalizeSvgXml(inner);
+      return normalizeAndValidateSvg(inner);
     }
   }
-  // Fallback: direct <svg ... </svg>
   const rawMatch = text.match(/(?:<\?xml[\s\S]*?\?>\s*)?<svg[\s\S]*?<\/svg>/i);
   if (rawMatch) {
-    return normalizeSvgXml(rawMatch[0]);
+    return normalizeAndValidateSvg(rawMatch[0]);
   }
   return null;
 }
 
-function normalizeSvgXml(xml) {
+function normalizeAndValidateSvg(xml) {
   let clean = xml.trim();
   if (!clean.includes('xmlns=')) {
     clean = clean.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
   }
-  // Validate via DOMParser
+  // Escape stray unescaped ampersands outside valid entities
+  clean = clean.replace(/&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)/g, '&amp;');
   parseSvgDocument(clean);
   return clean;
 }
 
-export async function generateWithAi({ settings, messages, systemPrompt, activeMemories = [] }) {
-  const provider = settings.provider || 'offline';
+function validateConstraints(svgCode, prompt) {
+  const issues = [];
+  const doc = parseSvgDocument(svgCode);
+  const low = (prompt || '').toLowerCase();
 
-  if (provider === 'offline') {
-    return runOfflineGenerator(messages, systemPrompt, activeMemories);
+  if ((low.includes('ne fait pas apparaitre de phrase') || low.includes('pas de texte') || low.includes('sans texte') || low.includes('no text')) && doc.querySelectorAll('text, tspan').length > 0) {
+    issues.push('Le prompt interdit les phrases/textes, mais le SVG contient encore des balises <text>. Supprime toutes les balises <text>.');
   }
+  const shapeCount = doc.querySelectorAll('path, circle, ellipse, rect, polygon, polyline, line').length;
+  if (shapeCount < 8) {
+    issues.push(`Le SVG ne contient que ${shapeCount} formes géométriques, c'est beaucoup trop simple. Enrichis considérablement les <defs>, le cel-shading et les détails.`);
+  }
+  if (!doc.querySelector('style')) {
+    issues.push('Le SVG ne contient aucune balise <style> avec des @keyframes CSS.');
+  }
+  return issues;
+}
+
+/**
+ * Call the configured LLM provider directly from the browser
+ */
+async function callLlmProvider({ settings, messages, systemPrompt, temperature = 0.7 }) {
+  const provider = settings.provider || 'gemini';
 
   if (provider !== 'ollama' && !settings.apiKey?.trim()) {
-    throw new Error('Clé API manquante. Renseignez votre clé dans "Paramètres IA" ou passez en "Mode Hors-Ligne".');
+    throw new Error('NO_API_KEY');
   }
 
   if (provider === 'gemini') {
-    return callGemini({ settings, messages, systemPrompt });
+    const model = settings.model?.trim() || 'gemini-2.5-flash';
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(settings.apiKey.trim())}`;
+
+    const contents = messages.map(m => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: m.text }]
+    }));
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents,
+        generationConfig: { temperature, maxOutputTokens: 32768 }
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data?.error?.message || `Erreur Gemini (${res.status})`);
+    const text = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+    if (!text) throw new Error('Réponse Gemini vide.');
+    return text;
   }
+
   if (provider === 'anthropic') {
-    return callAnthropic({ settings, messages, systemPrompt });
+    const model = settings.model?.trim() || 'claude-3-7-sonnet-latest';
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': settings.apiKey.trim(),
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 16384,
+        system: systemPrompt,
+        messages: messages.map(m => ({ role: m.role, content: m.text }))
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data?.error?.message || `Erreur Anthropic (${res.status})`);
+    const text = (data?.content || []).map(c => c.text || '').join('');
+    if (!text) throw new Error('Réponse Anthropic vide.');
+    return text;
   }
-  // openai, openrouter, ollama (OpenAI-compatible)
-  return callOpenAiCompatible({ settings, messages, systemPrompt });
-}
 
-async function callGemini({ settings, messages, systemPrompt }) {
-  const model = settings.model?.trim() || 'gemini-2.5-flash';
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(settings.apiKey.trim())}`;
-
-  const contents = messages.map(m => ({
-    role: m.role === 'assistant' ? 'model' : 'user',
-    parts: [{ text: m.svgCode ? `${m.text}\n\n[SVG généré précédemment inclus]` : m.text }]
-  }));
-
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemPrompt }] },
-      contents,
-      generationConfig: {
-        temperature: 0.7,
-        maxOutputTokens: 16384
-      }
-    })
-  });
-
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data?.error?.message || `Erreur Gemini (${res.status})`);
-  }
-  const text = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
-  if (!text) throw new Error('Réponse Gemini vide.');
-  return { text, svgCode: extractSvgFromResponse(text) };
-}
-
-async function callOpenAiCompatible({ settings, messages, systemPrompt }) {
+  // OpenAI-compatible: OpenAI, Groq, OpenRouter, Ollama
   let endpoint = settings.baseUrl?.trim();
   if (!endpoint) {
-    if (settings.provider === 'openrouter') endpoint = 'https://openrouter.ai/api/v1/chat/completions';
-    else if (settings.provider === 'ollama') endpoint = 'http://localhost:11434/v1/chat/completions';
+    if (provider === 'openrouter') endpoint = 'https://openrouter.ai/api/v1/chat/completions';
+    else if (provider === 'groq') endpoint = 'https://api.groq.com/openai/v1/chat/completions';
+    else if (provider === 'ollama') endpoint = 'http://localhost:11434/v1/chat/completions';
     else endpoint = 'https://api.openai.com/v1/chat/completions';
   }
-  const model = settings.model?.trim() || (settings.provider === 'ollama' ? 'qwen2.5-coder' : 'gpt-4o');
-
-  const apiMsgs = [
-    { role: 'system', content: systemPrompt },
-    ...messages.map(m => ({
-      role: m.role,
-      content: m.text
-    }))
-  ];
+  const model = settings.model?.trim() || (
+    provider === 'groq' ? 'llama-3.3-70b-versatile' :
+    provider === 'openrouter' ? 'google/gemini-2.5-flash' :
+    provider === 'ollama' ? 'qwen2.5-coder' : 'gpt-4o'
+  );
 
   const headers = { 'Content-Type': 'application/json' };
-  if (settings.apiKey?.trim()) {
-    headers.Authorization = `Bearer ${settings.apiKey.trim()}`;
+  if (settings.apiKey?.trim()) headers.Authorization = `Bearer ${settings.apiKey.trim()}`;
+  if (provider === 'openrouter') {
+    headers['HTTP-Referer'] = window.location.origin;
+    headers['X-Title'] = 'KinetiSVG Chat Studio';
   }
 
   const res = await fetch(endpoint, {
@@ -152,105 +185,129 @@ async function callOpenAiCompatible({ settings, messages, systemPrompt }) {
     headers,
     body: JSON.stringify({
       model,
-      messages: apiMsgs,
-      temperature: 0.7
+      messages: [{ role: 'system', content: systemPrompt }, ...messages.map(m => ({ role: m.role, content: m.text }))],
+      temperature
     })
   });
-
   const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data?.error?.message || `Erreur API (${res.status})`);
-  }
+  if (!res.ok) throw new Error(data?.error?.message || `Erreur API (${res.status})`);
   const text = data?.choices?.[0]?.message?.content || '';
   if (!text) throw new Error('Réponse API vide.');
-  return { text, svgCode: extractSvgFromResponse(text) };
-}
-
-async function callAnthropic({ settings, messages, systemPrompt }) {
-  const model = settings.model?.trim() || 'claude-3-7-sonnet-latest';
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': settings.apiKey.trim(),
-      'anthropic-version': '2023-06-01',
-      'anthropic-dangerous-direct-browser-access': 'true'
-    },
-    body: JSON.stringify({
-      model,
-      max_tokens: 8192,
-      system: systemPrompt,
-      messages: messages.map(m => ({ role: m.role, content: m.text }))
-    })
-  });
-
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data?.error?.message || `Erreur Anthropic (${res.status})`);
-  }
-  const text = (data?.content || []).map(c => c.text || '').join('');
-  if (!text) throw new Error('Réponse Anthropic vide.');
-  return { text, svgCode: extractSvgFromResponse(text) };
+  return text;
 }
 
 /**
- * Self-sufficient High-Detail Procedural SVG Scene Composer & Modifier
- * Works 100% locally in the browser without any external API or paid subscription.
+ * Multi-step Reasoning SVG Generation Pipeline:
+ * Step 1: Plan artistic direction, <defs> anatomy/geometry & CSS choreography
+ * Step 2: Sculpt full detailed SVG code from plan + memory
+ * Step 3: Validate XML & constraints, auto-repair if needed
  */
-function runOfflineGenerator(messages, systemPrompt, activeMemories = []) {
-  const lastUser = [...messages].reverse().find(m => m.role === 'user');
-  const prompt = (lastUser?.text || '').trim();
-  const low = prompt.toLowerCase();
+export async function generateWithAi({ settings, messages, systemPrompt, onProgress }) {
+  const notify = onProgress || (() => {});
+  const lastUserPrompt = [...messages].reverse().find(m => m.role === 'user')?.text || '';
 
-  // Check if there is a current SVG in context to modify iteratively
-  const currentSvgMatch = systemPrompt.match(/### SVG ACTUEL DE LA CONVERSATION[\s\S]*?```xml\n([\s\S]*?)\n```/);
-  const currentSvg = currentSvgMatch ? currentSvgMatch[1].trim() : '';
+  let workingMessages = messages.map(m => ({
+    role: m.role,
+    text: m.svgCode ? `${m.text}\n\n[SVG généré dans ce tour disponible dans le contexte]` : m.text
+  }));
 
-  const isCreationPrompt =
-    prompt.length > 140 ||
-    low.includes('illustration') ||
-    low.includes('crée') || low.includes('cree') ||
-    low.includes('génère') || low.includes('genere') ||
-    low.includes('triptyque') || low.includes('diptyque') ||
-    low.includes('scène') || low.includes('scene') ||
-    low.includes('hanuman') || low.includes('nouvelle');
-  const isModifyPrompt = currentSvg && !isCreationPrompt && (
-    low.includes('ajoute') || low.includes('modifi') || low.includes('change') ||
-    low.includes('ralent') || low.includes('accél') || low.includes('accel') ||
-    low.includes('onde') || low.includes('pétale') || low.includes('petale') ||
-    low.includes('étincelle') || low.includes('etincelle') || low.includes('#')
-  );
+  // PASS 1: Reasoning & Blueprint (when reasoningMode is enabled)
+  let blueprint = '';
+  if (settings.reasoningMode !== false) {
+    notify('🧠 Étape 1/3 : Réflexion sur la composition, l’iconographie et la chorégraphie…');
+    const planSystem = `Tu es un Directeur Artistique SVG. Analyse la demande de l'utilisateur sans écrire encore le code SVG final.
+Établis un PLAN TECHNIQUE ULTRA-PRÉCIS en 12 lignes maximum :
+1. Scène & plans (arrière-plan, plan moyen, premier plan, coordonnées exactes sur 1920x1080).
+2. Palette exacte (fond, encre de contour, couleurs de remplissage, ombres cel-shading).
+3. Liste détaillée des <defs> à sculpter (anatomie, vêtements, attributs culturels/mythologiques, ornements, géométrie).
+4. Chronologie des animations CSS (0.00s -> fin : stroke-dashoffset avec pathLength="1000", translations, rotations articulées avec transform-origin exact, boucle ou forwards sans boucle).
+5. Contraintes strictes à respecter (ex: zéro <text>, pure 2D flat vector, pas de VFX).`;
 
-  if (isModifyPrompt) {
-    const modified = modifyExistingDetailedSvg(currentSvg, prompt);
-    if (modified) {
-      return {
-        text: `**[Moteur Auto-Suffisant]** Modifications appliquées à la scène actuelle en préservant tous vos \`<defs>\` et animations :\n\n${modified.summary}\n\n\`\`\`svg\n${modified.svg}\n\`\`\``,
-        svgCode: modified.svg
-      };
-    }
+    blueprint = await callLlmProvider({
+      settings,
+      messages: [{ role: 'user', text: `Demande :\n${lastUserPrompt}\n\nContexte mémoire :\n${systemPrompt.slice(0, 3500)}` }],
+      systemPrompt: planSystem,
+      temperature: 0.5
+    });
   }
 
-  // Generate high-detail cel-shaded animated SVG scene
-  const { svg, summary } = generateDetailedProceduralSvg({ prompt, memoryRules: activeMemories });
-  if (summary.mode === 'colossal-reveal') {
-    return {
-      text: `**[Moteur Auto-Suffisant Haute Précision]** Composition narrative 2D générée (palette *${summary.paletteName}*, sans texte, animation continue sans réinitialisation en boucle) :\n• Cercles concentriques de mandala géométrique tracés radialement via \`stroke-dashoffset\`.\n• Figure colossale d'**Adult Hanuman** (or \`#d4a84f\` et encre \`#1f1c18\`, Kiritamukuta, Tilak, Kundala, Yajnopavita, Abhaya Mudra & Gada) s'élevant dans les anneaux.\n• **Sun Wukong** au premier plan tournant la tête en profil de surprise, avec mouvement continu subtil du vent.\n\n\`\`\`svg\n${svg}\n\`\`\``,
-      svgCode: svg
+  // PASS 2: Full Detailed SVG Generation
+  notify('🎨 Étape 2/3 : Sculpture vectorielle détaillée (<defs>, cel-shading & @keyframes)…');
+  if (blueprint) {
+    const lastIdx = workingMessages.length - 1;
+    workingMessages[lastIdx] = {
+      ...workingMessages[lastIdx],
+      text: `${workingMessages[lastIdx].text}\n\n### PLAN ARCHITECTURAL VALIDÉ À EXÉCUTER ENTIÈREMENT (avec un niveau de détail maximal dans <defs> et <style>) :\n${blueprint}`
     };
   }
 
-  const roleLabels = {
-    warrior: 'Guerrier Aura Ki (téléportation speedlines + vent)',
-    samurai: 'Samouraï / Ronin (iaijutsu katana + arc lumineux)',
-    wukong: 'Roi Singe Armuré (nuage volant + 5 poses 12 principes)',
-    shinobi: 'Shinobi (dash speedlines + écharpe au vent)',
-    mage: 'Mage Cosmique (lévitation + orbe runique)'
-  };
-  const charList = summary.characters.map((c, i) => `Arche ${i + 1} : ${roleLabels[c] || c}`).join(' · ');
+  let rawReply = await callLlmProvider({
+    settings,
+    messages: workingMessages,
+    systemPrompt,
+    temperature: 0.65
+  });
 
-  return {
-    text: `**[Moteur Auto-Suffisant Haute Précision]** Scène générée localement (${summary.archCount} arche(s), palette *${summary.paletteName}*) :\n• ${charList}\n• Bordure Jali tracée en \`stroke-dashoffset\`, halos mandala rotatifs, cel-shading multi-couches et mouvements secondaires continus.\n\n\`\`\`svg\n${svg}\n\`\`\``,
-    svgCode: svg
-  };
+  // PASS 3: Parse, Validate & Auto-Repair if needed
+  notify('✅ Étape 3/3 : Validation XML, contraintes et optimisation…');
+  let svgCode = null;
+  let repairReason = '';
+
+  try {
+    svgCode = extractSvgFromResponse(rawReply);
+    if (!svgCode) {
+      repairReason = 'Aucun bloc <svg>...</svg> complet trouvé dans la réponse.';
+    } else {
+      const issues = validateConstraints(svgCode, lastUserPrompt);
+      if (issues.length > 0) repairReason = issues.join(' ');
+    }
+  } catch (err) {
+    repairReason = `Erreur XML : ${err.message}`;
+  }
+
+  if (repairReason) {
+    notify('🔧 Auto-correction du SVG en cours…');
+    const repairReply = await callLlmProvider({
+      settings,
+      messages: [
+        ...workingMessages,
+        { role: 'assistant', text: rawReply.slice(0, 12000) },
+        {
+          role: 'user',
+          text: `Corrige immédiatement ta réponse précédente. Problème détecté : ${repairReason}\nRenvoie UNIQUEMENT l'explication courte et le code SVG complet, valide et très détaillé dans un bloc \`\`\`svg ... \`\`\`.`
+        }
+      ],
+      systemPrompt,
+      temperature: 0.4
+    });
+    rawReply = repairReply;
+    svgCode = extractSvgFromResponse(repairReply);
+  }
+
+  return { text: rawReply, svgCode, blueprint };
+}
+
+/**
+ * Dedicated Enrichment Pass: takes an existing SVG and asks the LLM to push detail & animation fidelity further
+ */
+export async function enrichSvgWithAi({ settings, currentSvg, originalPrompt, systemPrompt, onProgress }) {
+  const notify = onProgress || (() => {});
+  notify('✨ Enrichissement vectoriel et affinage des animations…');
+
+  const enrichPrompt = `Voici le SVG généré pour la demande "${originalPrompt}".
+Améliore-le considérablement sans casser sa composition ni son animation :
+1. Multiplie la richesse vectorielle dans <defs> : ajoute des couches d'ombres cel-shading (stroke="none"), des plis de vêtements, des motifs géométriques plus fins, des détails anatomiques/faciaux et des ornements fidèles au thème.
+2. Affine le timing des animations CSS (anticipation, slow-in/slow-out, transform-origin précis, fluidité).
+3. Respecte toutes les contraintes d'origine (zéro <text> si interdit, sans boucle si demandé).
+Renvoie le SVG COMPLET amélioré dans un bloc \`\`\`svg ... \`\`\`.`;
+
+  const rawReply = await callLlmProvider({
+    settings,
+    messages: [{ role: 'user', text: `${enrichPrompt}\n\n\`\`\`xml\n${currentSvg}\n\`\`\`` }],
+    systemPrompt,
+    temperature: 0.6
+  });
+
+  const svgCode = extractSvgFromResponse(rawReply);
+  return { text: rawReply, svgCode };
 }

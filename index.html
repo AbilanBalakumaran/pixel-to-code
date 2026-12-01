@@ -21,7 +21,7 @@
           <span class="brand-badge">Studio SVG + Mémoire</span>
         </div>
         <div class="divider-v"></div>
-        <span id="provider-pill" class="status-pill">Auto-Suffisant (Haute Précision)</span>
+        <button id="provider-pill" class="status-pill" style="cursor:pointer" title="Cliquer pour configurer votre moteur IA">Gemini (Configurer clé)</button>
         <span id="memory-pill" class="status-pill status-gold" title="Règles actives en mémoire">0 règles mémorisées</span>
       </div>
 
@@ -89,19 +89,19 @@
           <div class="inspector-section">
             <h4>Moteur de génération IA</h4>
             <div class="form-row">
-              <label>Fournisseur (100% navigateur)</label>
+              <label>Fournisseur IA (100% navigateur, BYOK)</label>
               <select id="cfg-provider" class="select-sm">
-                <option value="offline">Moteur Auto-Suffisant (Haute Précision, Sans API)</option>
-                <option value="gemini">Google Gemini (API directe)</option>
-                <option value="openai">OpenAI (ChatGPT API)</option>
-                <option value="openrouter">OpenRouter</option>
+                <option value="gemini">Google Gemini (Clé gratuite sur aistudio.google.com)</option>
+                <option value="openrouter">OpenRouter (Modèles gratuits :free / Pro)</option>
+                <option value="groq">Groq (Ultra rapide, clé gratuite)</option>
                 <option value="anthropic">Anthropic Claude</option>
+                <option value="openai">OpenAI (GPT)</option>
                 <option value="ollama">Ollama Local (http://localhost:11434)</option>
               </select>
             </div>
             <div class="form-row" id="cfg-key-row">
               <label>Clé API (stockée uniquement dans votre navigateur)</label>
-              <input id="cfg-apikey" type="password" class="input-sm" placeholder="AIza... ou sk-..." />
+              <input id="cfg-apikey" type="password" class="input-sm" placeholder="AIza... / sk-or-... / gsk_..." />
             </div>
             <div class="form-row">
               <label>Modèle</label>
@@ -111,6 +111,10 @@
               <label>Endpoint personnalisé (optionnel)</label>
               <input id="cfg-baseurl" type="text" class="input-sm" placeholder="https://..." />
             </div>
+            <label class="check-row">
+              <input type="checkbox" id="cfg-reasoning" checked />
+              <span>Mode Réflexion 3 étapes (Plan artistique → Sculpture SVG → Auto-validation)</span>
+            </label>
             <label class="check-row">
               <input type="checkbox" id="cfg-autolearn" checked />
               <span>Apprendre automatiquement mes préférences depuis mes prompts</span>
@@ -157,11 +161,10 @@
           <div id="pinned-refs-bar" class="pinned-refs-bar hidden"></div>
 
           <div class="prompt-chips">
-            <button class="chip-btn" data-chip="Crée un triptyque animé avec un guerrier, un samouraï et wukong sur nuage volant, bordure Jali et halos">+ Triptyque Guerrier · Samouraï · Wukong</button>
-            <button class="chip-btn" data-chip="Crée un diptyque duel entre un ninja et un mage en ambiance nuit avec étincelles">+ Duel Ninja vs Mage (Nuit)</button>
-            <button class="chip-btn" data-chip="Ajoute des pétales de cerisier qui tombent">+ Pétales sakura</button>
-            <button class="chip-btn" data-chip="Ajoute des étincelles dorées et une onde de choc">+ Étincelles &amp; Onde</button>
-            <button class="chip-btn" data-chip="Ralentis le rythme global de l'animation">+ Ralentir</button>
+            <button class="chip-btn" data-chip="Animation 2D flat vector sur fond #e6d5b8 : un dragon céleste doré s'enroule autour d'une pagode qui se dessine en stroke-dashoffset, sans texte, mouvement fluide continu.">+ Dragon &amp; Pagode</button>
+            <button class="chip-btn" data-chip="Enrichis les détails cel-shading, les plis et ajoute des micro-mouvements secondaires continus">+ Enrichir détails</button>
+            <button class="chip-btn" data-chip="Ajoute des cercles concentriques géométriques qui se tracent radialement en stroke-dashoffset en arrière-plan">+ Mandala stroke-dashoffset</button>
+            <button class="chip-btn" data-chip="Anime en continu sans jouer en boucle (forwards sur l'entrée, respiration subtile ensuite)">+ Sans boucle</button>
           </div>
 
           <div class="composer-box">
