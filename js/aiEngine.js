@@ -111,30 +111,49 @@ async function callLlmProvider({ settings, messages, systemPrompt, temperature =
   }
 
   if (provider === 'gemini' || provider === 'vertex') {
-    const key = settings.apiKey.trim();
+    const key = settings.apiKey.trim().replace(/^["']|["']$/g, '');
     const model = settings.model?.trim() || 'gemini-2.5-flash';
-    const isVertexExpress = provider === 'vertex' || key.startsWith('AQ.');
-    const url = isVertexExpress
-      ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`
-      : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
-
     const contents = messages.map(m => ({
       role: m.role === 'assistant' ? 'model' : 'user',
       parts: [{ text: m.text }]
     }));
-
     const maxTokens = model.includes('2.0') ? 8192 : 32768;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents,
-        generationConfig: { temperature, maxOutputTokens: maxTokens }
-      })
+    const payload = JSON.stringify({
+      systemInstruction: { parts: [{ text: systemPrompt }] },
+      contents,
+      generationConfig: { temperature, maxOutputTokens: maxTokens }
     });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data?.error?.message || `Erreur ${isVertexExpress ? 'Vertex Express' : 'Gemini'} (${res.status})`);
+
+    const primaryUrl = provider === 'vertex'
+      ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:generateContent`
+      : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+
+    let res = await fetch(primaryUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': key
+      },
+      body: payload
+    });
+    let data = await res.json();
+
+    // If Google Gemini endpoint rejects with a Vertex-only error or vice-versa, try fallback once
+    if (!res.ok && provider === 'gemini' && key.startsWith('AQ.') && res.status === 400) {
+      const vertexUrl = `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:generateContent`;
+      const vRes = await fetch(vertexUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: payload
+      });
+      const vData = await vRes.json();
+      if (vRes.ok) {
+        res = vRes;
+        data = vData;
+      }
+    }
+
+    if (!res.ok) throw new Error(data?.error?.message || `Erreur Gemini (${res.status})`);
     const text = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
     if (!text) throw new Error('Réponse Gemini vide.');
     return text;
