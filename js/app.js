@@ -694,6 +694,9 @@ class ChatStudioApp {
 
       let genId = null;
       if (res.svgCode) {
+        const noLoop = /sans\s+jouer\s+en\s+boucle|sans\s+boucle|no\s+loop/i.test(prompt);
+        this.timeline.setLoop(!noLoop);
+        document.getElementById('btn-tl-loop').classList.toggle('active', !noLoop);
         const gen = await this.archiveSvgGeneration(conv.title, prompt, res.svgCode, false);
         genId = gen.id;
         this.loadSvgIntoStudio(res.svgCode);

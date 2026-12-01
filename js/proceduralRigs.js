@@ -2,9 +2,17 @@
 // Every rig uses multi-layer fills, cel-shading shadow polygons, clothing folds, anatomical limbs,
 // and dedicated CSS classes for 12-principles secondary motion.
 
+function hexLuminance(hex) {
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
 export function getPaletteFromPrompt(prompt, memoryRules = []) {
   const low = (prompt || '').toLowerCase();
-  const hexes = (prompt || '').match(/#[0-9a-fA-F]{6}\b/g);
+  const hexes = [...new Set((prompt || '').match(/#[0-9a-fA-F]{6}\b/g) || [])];
 
   let palette = {
     name: 'Parchemin & Terracotta',
@@ -79,14 +87,34 @@ export function getPaletteFromPrompt(prompt, memoryRules = []) {
     };
   }
 
-  // Apply explicit hex colors from prompt if provided
-  if (hexes && hexes.length >= 1) palette.bg = hexes[0];
-  if (hexes && hexes.length >= 2) palette.primary = hexes[1];
-  if (hexes && hexes.length >= 3) palette.gold = hexes[2];
+  // Classify explicit hex colors by luminance/role so dark outline inks (#1f1c18) never overwrite primary/bg
+  if (hexes.length > 0) {
+    const darkInks = hexes.filter(h => hexLuminance(h) < 0.12);
+    const lightBgs = hexes.filter(h => hexLuminance(h) > 0.58);
+    const midAccents = hexes.filter(h => {
+      const l = hexLuminance(h);
+      return l >= 0.12 && l <= 0.58;
+    });
 
-  // Check memory rules for explicit preferred colors if prompt didn't override
-  if (!hexes && memoryRules.some(m => m.content.includes('#e6d5b8')) && !low.includes('nuit') && !low.includes('jade') && !low.includes('sang')) {
-    // default already matches user's signature palette
+    if (darkInks.length > 0) palette.ink = darkInks[0];
+    if (lightBgs.length > 0) {
+      palette.bg = lightBgs[0];
+      if (!low.includes('nuit') && !low.includes('sombre')) {
+        palette.cardBg = lightBgs[0];
+      }
+    }
+    if (midAccents.length > 0) {
+      // Detect gold-like vs primary accent
+      const goldLike = midAccents.find(h => {
+        const r = parseInt(h.slice(1, 3), 16);
+        const g = parseInt(h.slice(3, 5), 16);
+        const b = parseInt(h.slice(5, 7), 16);
+        return r > 170 && g > 130 && b < 120;
+      });
+      if (goldLike) palette.gold = goldLike;
+      const nonGold = midAccents.filter(h => h !== goldLike);
+      if (nonGold.length > 0) palette.primary = nonGold[0];
+    }
   }
 
   return palette;
@@ -565,6 +593,257 @@ export function buildShinobiRigDefs(pal) {
     <g id="shinobi-dash-pose">
       <g transform="translate(0, 12) rotate(12)">
         <use href="#shinobi-stand-pose"/>
+      </g>
+    </g>
+  `;
+}
+
+/**
+ * Concentric Geometric Mandala Rings (drawn radially via stroke-dashoffset)
+ */
+export function buildConcentricMandalaRingsDefs(pal) {
+  return `
+    <g id="sacred-concentric-mandala">
+      <!-- Outer sacred lotus-ring -->
+      <circle class="mandala-ring-draw-1" cx="0" cy="0" r="460" fill="none" stroke="${pal.ink}" stroke-width="3.5" pathLength="1000"/>
+      <circle class="mandala-ring-draw-2" cx="0" cy="0" r="438" fill="none" stroke="${pal.gold}" stroke-width="7" pathLength="1000"/>
+      <circle class="mandala-ring-draw-1" cx="0" cy="0" r="416" fill="none" stroke="${pal.ink}" stroke-width="2.5" pathLength="1000"/>
+
+      <!-- 16-petal lotus geometric ring -->
+      <g class="mandala-geom-fade" stroke="${pal.ink}" stroke-width="2.4" fill="${pal.gold}" fill-opacity="0.24">
+        <polygon points="0,-460 22,-416 0,-390 -22,-416"/>
+        <polygon points="0,460 22,416 0,390 -22,416"/>
+        <polygon points="-460,0 -416,22 -390,0 -416,-22"/>
+        <polygon points="460,0 416,22 390,0 416,-22"/>
+        <polygon points="325,-325 310,-280 275,-275 280,-310"/>
+        <polygon points="-325,-325 -280,-310 -275,-275 -310,-280"/>
+        <polygon points="325,325 280,310 275,275 310,280"/>
+        <polygon points="-325,325 -310,280 -275,275 -280,310"/>
+      </g>
+
+      <!-- Middle geometric octave / Sri-inspired star rings -->
+      <circle class="mandala-ring-draw-3" cx="0" cy="0" r="365" fill="none" stroke="${pal.ink}" stroke-width="3" pathLength="1000"/>
+      <circle class="mandala-ring-draw-2" cx="0" cy="0" r="342" fill="none" stroke="${pal.gold}" stroke-width="4" stroke-dasharray="14 8" pathLength="1000"/>
+      <polygon class="mandala-star-draw" points="0,-340 240,-240 340,0 240,240 0,340 -240,240 -340,0 -240,-240" fill="none" stroke="${pal.ink}" stroke-width="2.6" pathLength="1000"/>
+      <polygon class="mandala-star-draw" points="0,-340 294,170 -294,170" fill="none" stroke="${pal.gold}" stroke-width="3" pathLength="1000"/>
+      <polygon class="mandala-star-draw" points="0,340 294,-170 -294,-170" fill="none" stroke="${pal.ink}" stroke-width="2.6" pathLength="1000"/>
+
+      <!-- Inner solar aura rings -->
+      <circle class="mandala-ring-draw-4" cx="0" cy="0" r="255" fill="${pal.gold}" fill-opacity="0.14" stroke="${pal.ink}" stroke-width="3.2" pathLength="1000"/>
+      <circle class="mandala-ring-draw-4" cx="0" cy="0" r="228" fill="none" stroke="${pal.gold}" stroke-width="5" pathLength="1000"/>
+      <circle class="mandala-ring-draw-3" cx="0" cy="0" r="196" fill="none" stroke="${pal.ink}" stroke-width="2.2" stroke-dasharray="8 6" pathLength="1000"/>
+
+      <!-- 12 radial sacred spokes -->
+      <g class="mandala-spokes-draw" stroke="${pal.ink}" stroke-width="2.2" pathLength="1000">
+        <line x1="0" y1="-416" x2="0" y2="-255"/><line x1="0" y1="416" x2="0" y2="255"/>
+        <line x1="-416" y1="0" x2="-255" y2="0"/><line x1="416" y1="0" x2="255" y2="0"/>
+        <line x1="-294" y1="-294" x2="-180" y2="-180"/><line x1="294" y1="294" x2="180" y2="180"/>
+        <line x1="-294" y1="294" x2="-180" y2="180"/><line x1="294" y1="-294" x2="180" y2="-180"/>
+        <line x1="-155" y1="-385" x2="-98" y2="-236"/><line x1="155" y1="385" x2="98" y2="236"/>
+        <line x1="-385" y1="-155" x2="-236" y2="-98"/><line x1="385" y1="155" x2="236" y2="98"/>
+        <line x1="-385" y1="155" x2="-236" y2="98"/><line x1="385" y1="-155" x2="236" y2="-98"/>
+        <line x1="-155" y1="385" x2="-98" y2="236"/><line x1="155" y1="-385" x2="98" y2="-236"/>
+      </g>
+    </g>
+  `;
+}
+
+/**
+ * Colossal Adult Hanuman (Geometric Gold #d4a84f & Crisp #1f1c18 Line-Art Vector Figure)
+ * Traditional Kiritamukuta crown, Tilak, Kundala earrings, Yajnopavita sacred cord, Abhaya Mudra & Gada mace.
+ */
+export function buildColossalHanumanDefs(pal) {
+  return `
+    <g id="colossal-adult-hanuman" stroke="${pal.ink}" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round">
+      <!-- Monumental golden solar halo behind head -->
+      <circle cx="0" cy="-270" r="142" fill="${pal.gold}" fill-opacity="0.28" stroke="${pal.ink}" stroke-width="3"/>
+      <circle cx="0" cy="-270" r="122" fill="none" stroke="${pal.ink}" stroke-width="2" stroke-dasharray="10 6"/>
+
+      <!-- Colossal Ornate Golden Gada (Mace) on right side -->
+      <g transform="translate(238, 120) rotate(10)">
+        <!-- Handle shaft -->
+        <rect x="-11" y="-260" width="22" height="360" rx="6" fill="${pal.gold}"/>
+        <line x1="0" y1="-250" x2="0" y2="90" stroke-width="2.4"/>
+        <rect x="-17" y="-120" width="34" height="14" rx="3" fill="${pal.bg}"/>
+        <rect x="-17" y="-20" width="34" height="14" rx="3" fill="${pal.bg}"/>
+        <!-- Fluted bulbous mace head -->
+        <path d="M -16,90 C -58,105 -74,165 -52,218 C -34,254 34,254 52,218 C 74,165 58,105 16,90 Z" fill="${pal.gold}"/>
+        <path d="M 0,90 C -22,120 -26,185 0,242 M 0,90 C 22,120 26,185 0,242" fill="none" stroke-width="2.6"/>
+        <path d="M -52,162 Q 0,180 52,162 M -44,128 Q 0,142 44,128" fill="none" stroke-width="2.4"/>
+        <polygon points="0,244 -14,274 0,288 14,274" fill="${pal.gold}"/>
+      </g>
+
+      <!-- Broad Geometric Chest and Shoulders -->
+      <path d="M -215,-95 C -160,-155 -70,-172 0,-172 C 70,-172 160,-155 215,-95 L 180,180 L -180,180 Z" fill="${pal.gold}"/>
+      <!-- Geometric pectoral and torso line-art plating -->
+      <path d="M -170,-92 C -115,-45 -45,-35 0,-58 C 45,-35 115,-45 170,-92" fill="none" stroke-width="3.2"/>
+      <line x1="0" y1="-155" x2="0" y2="175" stroke-width="2.6"/>
+      <path d="M -125,25 Q 0,58 125,25 M -110,92 Q 0,122 110,92" fill="none" stroke-width="2.4"/>
+
+      <!-- Sacred Thread (Yajnopavita) -->
+      <path d="M -112,-155 C -45,-35 55,65 148,175" fill="none" stroke="${pal.bg}" stroke-width="10"/>
+      <path d="M -112,-155 C -45,-35 55,65 148,175" fill="none" stroke="${pal.ink}" stroke-width="3.2"/>
+
+      <!-- Ornate Multi-Strand Sacred Necklace (Hara) and Lotus Medallion -->
+      <path d="M -88,-160 Q 0,-75 88,-160" fill="none" stroke-width="6"/>
+      <path d="M -108,-154 Q 0,-42 108,-154" fill="none" stroke-width="4.5"/>
+      <polygon points="0,-78 24,-46 0,-12 -24,-46" fill="${pal.bg}"/>
+      <circle cx="0" cy="-46" r="10" fill="${pal.gold}"/>
+
+      <!-- Left Arm and Raised Abhaya Mudra (Blessing Palm) -->
+      <g>
+        <!-- Keyura Armlet -->
+        <path d="M -215,-95 L -275,20 L -215,52 L -175,-45 Z" fill="${pal.gold}"/>
+        <path d="M -258,-22 L -196,6" fill="none" stroke-width="5"/>
+        <polygon points="-236,-28 -222,-42 -214,-22" fill="${pal.bg}"/>
+        <!-- Forearm and Open Sacred Palm -->
+        <path d="M -275,20 L -292,-105 L -246,-112 L -215,52 Z" fill="${pal.gold}"/>
+        <g transform="translate(-268, -148)">
+          <path d="M -22,38 L -26,-28 C -26,-36 -16,-36 -15,-28 L -14,2 L -12,-42 C -12,-50 -2,-50 -1,-42 L 0,-2 L 4,-44 C 5,-52 15,-52 15,-44 L 14,0 L 20,-34 C 21,-42 30,-40 29,-32 L 22,38 Z" fill="${pal.gold}"/>
+          <!-- Sacred Lotus Wheel in Palm -->
+          <circle cx="2" cy="14" r="11" fill="${pal.bg}" stroke-width="2.2"/>
+          <circle cx="2" cy="14" r="4" fill="${pal.gold}" stroke-width="1.8"/>
+        </g>
+      </g>
+
+      <!-- Right Arm Holding the Gada -->
+      <g>
+        <path d="M 215,-95 L 278,18 L 222,48 L 175,-45 Z" fill="${pal.gold}"/>
+        <path d="M 196,6 L 258,-22" fill="none" stroke-width="5"/>
+        <path d="M 278,18 L 245,98 L 198,82 L 222,48 Z" fill="${pal.gold}"/>
+        <rect x="206" y="68" width="44" height="32" rx="10" fill="${pal.gold}"/>
+      </g>
+
+      <!-- Neck and Sculpted Adult Hanuman Head -->
+      <path d="M -52,-195 L 52,-195 L 62,-158 Q 0,-136 -62,-158 Z" fill="${pal.gold}"/>
+
+      <g transform="translate(0, -268)">
+        <!-- Stylized Sacred Simian Mane / Hair Curls -->
+        <path d="M -98,35 C -128,12 -136,-35 -108,-68 C -118,-102 -85,-138 -42,-136 L 42,-136 C 85,-138 118,-102 108,-68 C 136,-35 128,12 98,35 C 88,68 48,88 0,92 C -48,88 -88,68 -98,35 Z" fill="${pal.gold}"/>
+        <!-- Line-art mane striations -->
+        <path d="M -105,-25 Q -84,-18 -78,-5 M 105,-25 Q 84,-18 78,-5 M -98,18 Q -74,18 -64,34 M 98,18 Q 74,18 64,34" fill="none" stroke-width="2.4"/>
+
+        <!-- Elongated Golden Kundala Earrings -->
+        <circle cx="-86" cy="24" r="18" fill="${pal.gold}"/>
+        <circle cx="-86" cy="24" r="7" fill="${pal.bg}"/>
+        <circle cx="86" cy="24" r="18" fill="${pal.gold}"/>
+        <circle cx="86" cy="24" r="7" fill="${pal.bg}"/>
+
+        <!-- Face and Sculpted Simian Muzzle -->
+        <path d="M -68,-38 C -72,-82 -34,-102 0,-102 C 34,-102 72,-82 68,-38 C 76,-6 74,26 52,52 C 32,74 16,84 0,84 C -16,84 -32,74 -52,52 C -74,26 -76,-6 -68,-38 Z" fill="${pal.gold}"/>
+        <!-- Muzzle line-art contour -->
+        <path d="M -48,8 C -56,36 -32,68 0,70 C 32,68 56,36 48,8 C 34,-6 14,-10 0,-6 C -14,-10 -34,-6 -48,8 Z" fill="${pal.bg}" fill-opacity="0.35" stroke-width="2.8"/>
+
+        <!-- Sacred Tilak U-mark on forehead -->
+        <path d="M -14,-76 L -14,-48 Q 0,-40 14,-48 L 14,-76" fill="none" stroke="${pal.ink}" stroke-width="4.2"/>
+        <line x1="0" y1="-78" x2="0" y2="-48" stroke="${pal.ink}" stroke-width="3.2"/>
+
+        <!-- Serene Yet Mighty Eyes and Brows -->
+        <path d="M -52,-38 Q -28,-52 -10,-32" fill="none" stroke-width="4.2"/>
+        <path d="M 52,-38 Q 28,-52 10,-32" fill="none" stroke-width="4.2"/>
+        <path d="M -46,-26 Q -28,-38 -12,-24 Q -28,-16 -46,-26 Z" fill="${pal.bg}" stroke-width="2.8"/>
+        <path d="M 46,-26 Q 28,-38 12,-24 Q 28,-16 46,-26 Z" fill="${pal.bg}" stroke-width="2.8"/>
+        <circle cx="-28" cy="-25" r="4.8" fill="${pal.ink}" stroke="none"/>
+        <circle cx="28" cy="-25" r="4.8" fill="${pal.ink}" stroke="none"/>
+
+        <!-- Nose and Noble Expression -->
+        <path d="M -14,10 Q 0,2 14,10 Q 0,22 -14,10 Z" fill="${pal.ink}"/>
+        <path d="M -26,38 Q 0,48 26,38" fill="none" stroke-width="3.4"/>
+        <path d="M -18,48 Q 0,56 18,48" fill="none" stroke-width="2.2"/>
+
+        <!-- Towering Tiered Kiritamukuta Royal Crown -->
+        <g transform="translate(0, -96)">
+          <path d="M -66,12 L -56,-34 L 56,-34 L 66,12 Q 0,22 -66,12 Z" fill="${pal.gold}"/>
+          <path d="M -46,-34 L -36,-82 L 36,-82 L 46,-34 Z" fill="${pal.gold}"/>
+          <path d="M -28,-82 L -16,-126 L 16,-126 L 28,-82 Z" fill="${pal.gold}"/>
+          <polygon points="0,-168 -14,-126 14,-126" fill="${pal.gold}"/>
+          <!-- Geometric crown ornaments -->
+          <polygon points="0,-24 14,-6 0,10 -14,-6" fill="${pal.bg}"/>
+          <polygon points="0,-72 10,-58 0,-44 -10,-58" fill="${pal.bg}"/>
+          <line x1="-58" y1="-12" x2="58" y2="-12" stroke-width="2.4"/>
+          <line x1="-40" y1="-56" x2="40" y2="-56" stroke-width="2.4"/>
+          <circle cx="-36" cy="-6" r="5" fill="${pal.bg}"/>
+          <circle cx="36" cy="-6" r="5" fill="${pal.bg}"/>
+        </g>
+      </g>
+    </g>
+  `;
+}
+
+/**
+ * Sun Wukong Foreground Silhouette / Profile-Turn Rig
+ * Stands in foreground looking ahead, then rotates his head back in profile surprise!
+ */
+export function buildSunWukongForegroundTurnDefs(pal) {
+  return `
+    <g id="wukong-fg-head-turn" stroke="${pal.ink}" stroke-width="3.8" stroke-linejoin="round" stroke-linecap="round">
+      <!-- Wind-swept mane -->
+      <g class="hair-wind-sway">
+        <path d="M -46,8 C -74,10 -92,0 -82,-12 C -98,-24 -94,-46 -72,-54 C -84,-78 -62,-104 -32,-96 C -18,-118 14,-118 28,-96 C 58,-102 82,-76 70,-52 C 92,-42 94,-20 76,-10 C 86,4 72,18 46,12 Z" fill="#3a281c"/>
+      </g>
+      <!-- Profile / 3-4 Ear -->
+      <path d="M -42,-8 C -68,-18 -72,20 -40,20 Z" fill="${pal.skin}"/>
+      <!-- Face Turning Left/Back in Profile -->
+      <path d="M -42,-14 C -44,-38 -18,-48 12,-42 C 36,-36 48,-16 44,4 C 42,24 22,40 -4,40 C -28,40 -44,22 -42,-14 Z" fill="${pal.skin}"/>
+      <!-- Red Monkey Mask Paint -->
+      <path d="M -32,-12 C -24,-22 -4,-20 8,-10 C 18,-20 34,-18 38,-8 C 40,2 28,8 14,6 C 2,4 -16,6 -28,2 Z" fill="${pal.primary}" opacity="0.82" stroke="none"/>
+      <!-- Surprised Widened Eyes -->
+      <g class="wukong-surprise-eyes">
+        <ellipse cx="-16" cy="-6" rx="9" ry="11" fill="${pal.cream}" stroke-width="3"/>
+        <ellipse cx="18" cy="-6" rx="8.5" ry="10.5" fill="${pal.cream}" stroke-width="3"/>
+        <circle cx="-18" cy="-8" r="3.8" fill="${pal.ink}" stroke="none"/>
+        <circle cx="16" cy="-8" r="3.8" fill="${pal.ink}" stroke="none"/>
+      </g>
+      <!-- Raised Surprised Brows -->
+      <path d="M -30,-24 Q -16,-32 -4,-22" fill="none" stroke-width="3.6"/>
+      <path d="M 8,-22 Q 20,-32 32,-22" fill="none" stroke-width="3.6"/>
+      <!-- Surprised Open Mouth -->
+      <ellipse cx="2" cy="19" rx="9" ry="7" fill="${pal.ink}"/>
+      <!-- Golden Jingu Fillet Crown + Twin Phoenix Feathers -->
+      <g transform="translate(0, -34)">
+        <path d="M -36,10 C -24,-8 24,-8 36,10" fill="none" stroke="${pal.gold}" stroke-width="7"/>
+        <path d="M -36,10 C -24,-8 24,-8 36,10" fill="none" stroke="${pal.ink}" stroke-width="2.4"/>
+        <circle cx="-10" cy="-3" r="6" fill="${pal.gold}" stroke-width="2.6"/>
+        <circle cx="10" cy="-3" r="6" fill="${pal.gold}" stroke-width="2.6"/>
+        <!-- Flowing twin pheasant feathers -->
+        <path class="cape-wind-sway" d="M -8,-6 C -48,-62 -108,-98 -172,-92 C -126,-70 -76,-36 -18,-4 Z" fill="${pal.primary}"/>
+        <path class="cape-wind-sway" d="M 8,-6 C -22,-74 -72,-124 -138,-132 C -94,-100 -44,-54 4,-4 Z" fill="${pal.gold}"/>
+      </g>
+    </g>
+
+    <g id="wukong-fg-body" stroke="${pal.ink}" stroke-width="3.8" stroke-linejoin="round" stroke-linecap="round">
+      <!-- Ruyi Jingu Bang Staff Diagonal Across Back -->
+      <g transform="translate(18, -80) rotate(-36)">
+        <rect x="-8" y="-270" width="16" height="520" rx="8" fill="${pal.primary}"/>
+        <rect x="-8" y="-250" width="16" height="32" fill="${pal.gold}" stroke-width="2.6"/>
+        <rect x="-8" y="210" width="16" height="32" fill="${pal.gold}" stroke-width="2.6"/>
+      </g>
+      <!-- Flowing Red Cape in Foreground -->
+      <path class="cape-wind-sway" d="M -42,-188 C -125,-168 -182,-74 -214,42 C -128,48 -62,28 -18,-10 Z" fill="${pal.primary}"/>
+      <path class="cape-wind-sway" d="M -48,-146 C -112,-120 -152,-54 -178,18" fill="none" stroke="${pal.primaryDark}" stroke-width="4.5"/>
+
+      <!-- Armored Foreground Torso and Pauldrons -->
+      <path d="M -52,-192 L 52,-192 L 66,85 L -66,85 Z" fill="${pal.gold}"/>
+      <path d="M 24,-192 L 52,-192 L 66,85 L 34,85 Z" fill="${pal.goldDark}" stroke="none"/>
+      <path d="M -52,-192 L 52,-192 L 66,85 L -66,85 Z" fill="none"/>
+      <rect x="-56" y="-88" width="112" height="20" rx="4" fill="${pal.primary}"/>
+      <circle cx="0" cy="-78" r="15" fill="${pal.gold}"/>
+      <!-- Crimson Collar Scarf -->
+      <path d="M -48,-198 Q 0,-172 48,-198 L 54,-174 Q 0,-152 -54,-174 Z" fill="${pal.primary}"/>
+      <!-- Sculpted Shoulder Pauldrons -->
+      <g transform="translate(-54, -176) rotate(-18)">
+        <path d="M -30,10 C -28,-18 28,-18 30,10 Z" fill="${pal.gold}"/>
+        <rect x="-30" y="4" width="60" height="7" rx="2" fill="${pal.primary}" stroke-width="2.6"/>
+      </g>
+      <g transform="translate(54, -176) rotate(18)">
+        <path d="M -30,10 C -28,-18 28,-18 30,10 Z" fill="${pal.gold}"/>
+        <rect x="-30" y="4" width="60" height="7" rx="2" fill="${pal.primary}" stroke-width="2.6"/>
+      </g>
+      <!-- Neck -->
+      <path d="M -16,-218 L 16,-218 L 18,-190 Q 0,-184 -18,-190 Z" fill="#3a281c"/>
+      <!-- Articulated Head Group that Rotates Back in Surprise -->
+      <g class="wukong-head-turn-anim" transform="translate(0, -250)">
+        <use href="#wukong-fg-head-turn"/>
       </g>
     </g>
   `;

@@ -168,7 +168,10 @@ export class TimelineEngine {
         } else {
           this.currentTime = this.duration;
           this.onTick(this.currentTime);
-          this.pause();
+          // Keep infinite secondary animations running continuously while holding finite animations at end
+          this.isPlaying = false;
+          this._stopLoop();
+          this.onStateChange(this.getState());
           return;
         }
       }

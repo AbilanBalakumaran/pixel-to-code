@@ -206,7 +206,14 @@ function runOfflineGenerator(messages, systemPrompt, activeMemories = []) {
   const currentSvgMatch = systemPrompt.match(/### SVG ACTUEL DE LA CONVERSATION[\s\S]*?```xml\n([\s\S]*?)\n```/);
   const currentSvg = currentSvgMatch ? currentSvgMatch[1].trim() : '';
 
-  const isCreationPrompt = low.includes('crée') || low.includes('cree') || low.includes('génère') || low.includes('genere') || low.includes('triptyque') || low.includes('diptyque') || low.includes('scène') || low.includes('scene') || low.includes('nouvelle');
+  const isCreationPrompt =
+    prompt.length > 140 ||
+    low.includes('illustration') ||
+    low.includes('crée') || low.includes('cree') ||
+    low.includes('génère') || low.includes('genere') ||
+    low.includes('triptyque') || low.includes('diptyque') ||
+    low.includes('scène') || low.includes('scene') ||
+    low.includes('hanuman') || low.includes('nouvelle');
   const isModifyPrompt = currentSvg && !isCreationPrompt && (
     low.includes('ajoute') || low.includes('modifi') || low.includes('change') ||
     low.includes('ralent') || low.includes('accél') || low.includes('accel') ||
@@ -226,6 +233,13 @@ function runOfflineGenerator(messages, systemPrompt, activeMemories = []) {
 
   // Generate high-detail cel-shaded animated SVG scene
   const { svg, summary } = generateDetailedProceduralSvg({ prompt, memoryRules: activeMemories });
+  if (summary.mode === 'colossal-reveal') {
+    return {
+      text: `**[Moteur Auto-Suffisant Haute Précision]** Composition narrative 2D générée (palette *${summary.paletteName}*, sans texte, animation continue sans réinitialisation en boucle) :\n• Cercles concentriques de mandala géométrique tracés radialement via \`stroke-dashoffset\`.\n• Figure colossale d'**Adult Hanuman** (or \`#d4a84f\` et encre \`#1f1c18\`, Kiritamukuta, Tilak, Kundala, Yajnopavita, Abhaya Mudra & Gada) s'élevant dans les anneaux.\n• **Sun Wukong** au premier plan tournant la tête en profil de surprise, avec mouvement continu subtil du vent.\n\n\`\`\`svg\n${svg}\n\`\`\``,
+      svgCode: svg
+    };
+  }
+
   const roleLabels = {
     warrior: 'Guerrier Aura Ki (téléportation speedlines + vent)',
     samurai: 'Samouraï / Ronin (iaijutsu katana + arc lumineux)',

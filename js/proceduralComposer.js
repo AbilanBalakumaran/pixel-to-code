@@ -10,7 +10,10 @@ import {
   buildWarriorRigDefs,
   buildMageRigDefs,
   buildWukongRigDefs,
-  buildShinobiRigDefs
+  buildShinobiRigDefs,
+  buildConcentricMandalaRingsDefs,
+  buildColossalHanumanDefs,
+  buildSunWukongForegroundTurnDefs
 } from './proceduralRigs.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -226,8 +229,218 @@ function buildRoleCssAndBody({ slotIdx, totalSlots, xCenter, archDelay, roleType
   return { css, archSvg };
 }
 
+function isColossalRevealPrompt(prompt) {
+  const low = (prompt || '').toLowerCase();
+  return (
+    low.includes('hanuman') ||
+    low.includes('colossal') ||
+    low.includes('hindu') ||
+    low.includes('hindou') ||
+    low.includes('boudh') ||
+    low.includes('buddh') ||
+    (low.includes('behind') && (low.includes('rises') || low.includes('rise') || low.includes('profile') || low.includes('head'))) ||
+    (low.includes('derrière') && (low.includes('élève') || low.includes('eleve') || low.includes('profil') || low.includes('tête')))
+  );
+}
+
+function buildColossalRevealScene({ prompt, pal }) {
+  const low = (prompt || '').toLowerCase();
+  const hasWukong = low.includes('wukong') || low.includes('monkey king') || low.includes('singe');
+  const hasSamurai = low.includes('samoura') || low.includes('ronin');
+  const hasWarrior = low.includes('goku') || low.includes('guerrier') || low.includes('saiyan');
+
+  let fgDefs = buildSunWukongForegroundTurnDefs(pal);
+  let fgUse = '<use href="#wukong-fg-body"/>';
+  if (!hasWukong && hasSamurai) {
+    fgDefs = buildSamuraiRigDefs(pal);
+    fgUse = '<use href="#samurai-stand-pose"/>';
+  } else if (!hasWukong && hasWarrior) {
+    fgDefs = buildWarriorRigDefs(pal);
+    fgUse = '<use href="#warrior-final-pose"/>';
+  }
+
+  const svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="100%" height="100%">
+  <defs>
+    ${buildConcentricMandalaRingsDefs(pal)}
+    ${buildColossalHanumanDefs(pal)}
+    ${fgDefs}
+
+    <!-- Clip area so colossal Hanuman rises smoothly from behind the mandala horizon -->
+    <clipPath id="hanuman-rise-clip">
+      <circle cx="1140" cy="490" r="458"/>
+    </clipPath>
+  </defs>
+
+  <style>
+    /* 1. Concentric geometric mandala rings draw radially via stroke-dashoffset (0s -> 2.4s) */
+    .mandala-ring-draw-1 {
+      stroke-dasharray: 1000;
+      stroke-dashoffset: 1000;
+      animation: drawRadial 1.6s cubic-bezier(0.22, 1, 0.36, 1) 0.1s forwards;
+    }
+    .mandala-ring-draw-2 {
+      stroke-dasharray: 1000;
+      stroke-dashoffset: 1000;
+      animation: drawRadial 1.7s cubic-bezier(0.22, 1, 0.36, 1) 0.3s forwards;
+    }
+    .mandala-ring-draw-3 {
+      stroke-dasharray: 1000;
+      stroke-dashoffset: 1000;
+      animation: drawRadial 1.5s cubic-bezier(0.22, 1, 0.36, 1) 0.55s forwards;
+    }
+    .mandala-ring-draw-4 {
+      stroke-dasharray: 1000;
+      stroke-dashoffset: 1000;
+      animation: drawRadial 1.4s cubic-bezier(0.22, 1, 0.36, 1) 0.8s forwards;
+    }
+    .mandala-star-draw {
+      stroke-dasharray: 1000;
+      stroke-dashoffset: 1000;
+      animation: drawRadial 1.6s cubic-bezier(0.22, 1, 0.36, 1) 0.7s forwards;
+    }
+    .mandala-spokes-draw {
+      stroke-dasharray: 1000;
+      stroke-dashoffset: 1000;
+      animation: drawRadial 1.2s ease-out 0.9s forwards;
+    }
+    .mandala-geom-fade {
+      opacity: 0;
+      animation: fadeReveal 1.0s ease-out 1.1s forwards;
+    }
+    @keyframes drawRadial {
+      to { stroke-dashoffset: 0; }
+    }
+    @keyframes fadeReveal {
+      to { opacity: 1; }
+    }
+
+    /* Ultra-slow continuous living rotation of the outer sacred geometry after draw-in */
+    .mandala-living-spin {
+      transform-origin: 0px 0px;
+      animation: mandalaSlowRotate 64s linear 1.8s infinite;
+    }
+    @keyframes mandalaSlowRotate {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    /* 2. Colossal Adult Hanuman translates upward into view inside the mandala rings (1.3s -> 3.6s) */
+    .hanuman-rise-anim {
+      opacity: 0;
+      transform: translate(1140px, 1140px) scale(1.22);
+      animation: hanumanRiseUp 2.3s cubic-bezier(0.22, 1, 0.36, 1) 1.3s forwards;
+    }
+    @keyframes hanumanRiseUp {
+      0% { opacity: 0; transform: translate(1140px, 1120px) scale(1.18); }
+      18% { opacity: 1; }
+      100% { opacity: 1; transform: translate(1140px, 600px) scale(1.22); }
+    }
+
+    .hanuman-living-hover {
+      animation: hanumanBreath 4.5s ease-in-out 3.6s infinite;
+    }
+    @keyframes hanumanBreath {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6px); }
+    }
+
+    /* 3. Foreground Sun Wukong enters and rotates his head back in profile surprise (2.4s -> 3.8s) */
+    .wukong-fg-enter {
+      opacity: 0;
+      transform: translate(430px, 875px) scale(1.48);
+      animation: fgReveal 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.3s forwards;
+    }
+    @keyframes fgReveal {
+      0% { opacity: 0; transform: translate(390px, 905px) scale(1.48); }
+      100% { opacity: 1; transform: translate(430px, 875px) scale(1.48); }
+    }
+
+    .wukong-head-turn-anim {
+      transform-origin: 0px -210px;
+      transform: rotate(8deg);
+      animation: wukongHeadSurpriseTurn 1.35s cubic-bezier(0.22, 1, 0.36, 1) 2.35s forwards;
+    }
+    @keyframes wukongHeadSurpriseTurn {
+      0% { transform: rotate(8deg); }
+      22% { transform: rotate(13deg); }
+      78% { transform: rotate(-28deg); }
+      100% { transform: rotate(-24deg); }
+    }
+
+    .wukong-surprise-eyes {
+      transform-origin: 0px -6px;
+      animation: surpriseEyeWiden 0.7s ease-out 2.75s forwards;
+    }
+    @keyframes surpriseEyeWiden {
+      0% { transform: scale(1, 0.85); }
+      50% { transform: scale(1.14, 1.22); }
+      100% { transform: scale(1.08, 1.12); }
+    }
+
+    /* 4. Continuous wind secondary motion on hair and cape without looping the main sequence */
+    .hair-wind-sway {
+      transform-origin: 0px -24px;
+      animation: hairWind 2.6s ease-in-out infinite;
+    }
+    @keyframes hairWind {
+      0%, 100% { transform: rotate(0deg) skewX(0deg); }
+      40% { transform: rotate(2.4deg) skewX(2deg); }
+      75% { transform: rotate(-1.5deg) skewX(-1.8deg); }
+    }
+
+    .cape-wind-sway {
+      transform-origin: -38px -186px;
+      animation: capeBillow 2.2s ease-in-out infinite;
+    }
+    @keyframes capeBillow {
+      0%, 100% { transform: rotate(0deg) skewY(0deg); }
+      50% { transform: rotate(-4deg) skewY(-2.5deg); }
+    }
+  </style>
+
+  <!-- Solid Ochre Background (#e6d5b8) -->
+  <rect width="1920" height="1080" fill="${pal.bg}"/>
+
+  <!-- Concentric Geometric Mandala Rings behind Sun Wukong -->
+  <g transform="translate(1140, 490)">
+    <g class="mandala-living-spin">
+      <use href="#sacred-concentric-mandala"/>
+    </g>
+  </g>
+
+  <!-- Colossal Adult Hanuman Rising Inside the Mandala Rings -->
+  <g clip-path="url(#hanuman-rise-clip)">
+    <g class="hanuman-rise-anim">
+      <g class="hanuman-living-hover">
+        <use href="#colossal-adult-hanuman"/>
+      </g>
+    </g>
+  </g>
+
+  <!-- Sun Wukong in Foreground Looking Back in Profile Surprise -->
+  <g class="wukong-fg-enter">
+    ${fgUse}
+  </g>
+</svg>`;
+
+  return {
+    svg,
+    summary: {
+      paletteName: pal.name,
+      archCount: 0,
+      mode: 'colossal-reveal',
+      characters: ['hanuman-colossal', hasWukong ? 'wukong-profile-turn' : 'foreground-hero'],
+      fx: { mandalaStrokeDraw: true, headTurnSurprise: true }
+    }
+  };
+}
+
 export function generateDetailedProceduralSvg({ prompt, memoryRules = [] }) {
   const pal = getPaletteFromPrompt(prompt, memoryRules);
+  if (isColossalRevealPrompt(prompt)) {
+    return buildColossalRevealScene({ prompt, pal });
+  }
   const { archCount, characters, fx } = analyzePrompt(prompt);
 
   const centers = archCount === 3
