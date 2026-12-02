@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, selectSceneImage } from '../src/scene-images.js';
+import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage } from '../src/scene-images.js';
 
 const one = 'https://images.example/one-piece-1.jpg';
 const two = 'https://images.example/one-piece-2.jpg';
@@ -51,6 +51,10 @@ test('replacement consumes unseen alternatives without cycling through used imag
   assert.equal(next.imageUrl, two);
   assert.equal(nextSceneImage(next, 'One Piece'), three);
   assert.equal(nextSceneImage(next, 'Jujutsu Kaisen'), '');
+});
+
+test('video rendering can fall back to other scene images when the primary URL fails', () => {
+  assert.deepEqual(sceneImageCandidates({ ...scene, rejectedImages: [two] }), [one, three]);
 });
 
 test('restoring a legacy gallery removes all unverified images', () => {

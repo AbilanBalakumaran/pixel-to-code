@@ -42,6 +42,12 @@ export function nextSceneImage(scene, anime) {
   return '';
 }
 
+export function sceneImageCandidates(scene) {
+  const rejected = new Set(scene?.rejectedImages || []);
+  return [...new Set([scene?.imageUrl, ...(scene?.suggestions || [])]
+    .filter((url) => typeof url === 'string' && url && !rejected.has(url)))];
+}
+
 export function selectSceneImage(scene, imageUrl, anime) {
   return {
     ...scene,

@@ -17,8 +17,20 @@ export async function onRequestGet({ request }) {
   let target;
   try { target = new URL(raw); } catch { return new Response('Invalid image URL', { status: 400 }); }
   if (target.protocol !== 'https:' || !ALLOWED_HOSTS.has(target.hostname)) return new Response('Image host not allowed', { status: 403 });
-  const upstream = await fetch(target.href, { cf: { cacheTtl: 86400, cacheEverything: true } });
-  if (!upstream.ok) return new Response('Image unavailable', { status: 502 });
+  let upstream;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      upstream = await fetch(target.href, {
+        headers: { Accept: 'image/avif,image/webp,image/*,*/*;q=0.8' },
+        cf: { cacheTtl: 86400, cacheEverything: true, cacheTtlByStatus: { '200-299': 86400, '400-499': 0, '500-599': 0 } },
+      });
+    } catch {
+      if (attempt === 1) return new Response('Image source temporarily unavailable', { status: 502 });
+      continue;
+    }
+    if (upstream.ok || upstream.status < 500 || attempt === 1) break;
+  }
+  if (!upstream?.ok) return new Response('Image unavailable', { status: 502 });
   const contentType = upstream.headers.get('content-type') || '';
   if (!contentType.startsWith('image/')) return new Response('Not an image', { status: 415 });
   return new Response(upstream.body, { status: 200, headers: { 'Content-Type': contentType, 'Cache-Control': 'public, max-age=86400', 'Access-Control-Allow-Origin': '*' } });

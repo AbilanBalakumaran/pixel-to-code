@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
-import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, selectSceneImage, withLibraryImages } from './scene-images.js';
+import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, withLibraryImages } from './scene-images.js';
 import { findAnimeCatalogImages } from '../lib/anilist-images.js';
 import { selectAnimeSources } from '../lib/source-selection.js';
 
@@ -440,7 +440,7 @@ function App() {
       setScenes((current) => applySceneImageResults(current, results, title, targetScenes.map((scene) => scene.id), replace));
       setImageSearchDone(true);
       const hasImages = results.some((result) => animeIdentity(result.anime) === animeIdentity(title) && result.images?.length);
-      notify(hasImages ? `Images de ${title} prêtes · une image par plan` : `Aucune nouvelle image confirmée pour ${title}. Importez une image ou réessayez.`);
+      notify(hasImages ? `Images de ${title} prêtes · une image par plan` : `Aucune image confirmée pour ${title}. Relancez la recherche pour réessayer.`);
     } catch {
       if (epoch === imageEpoch.current) notify('Recherche indisponible · aucune image d’un autre anime ne sera utilisée.');
     }
@@ -482,25 +482,6 @@ function App() {
     }));
   }
 
-  function handleSceneImage(id, event) {
-    const file = event.target.files?.[0];
-    if (!file || !file.type.startsWith('image/')) return notify('Choisissez un fichier image valide');
-    if (file.size > 8 * 1024 * 1024) return notify('Image trop lourde · utilisez un fichier de moins de 8 Mo');
-    const reader = new FileReader();
-    const epoch = imageEpoch.current;
-    const version = (imageVersions.current.get(id) || 0) + 1;
-    imageVersions.current.set(id, version);
-    reader.onload = () => {
-      if (epoch !== imageEpoch.current || version !== imageVersions.current.get(id)) return;
-      const url = String(reader.result);
-      setScenes((current) => current.map((scene) => scene.id === id
-        ? { ...scene, imageUrl: url, imageSource: 'upload', animeContext: anime.title } : scene));
-    };
-    reader.onerror = () => notify('Impossible de lire cette image.');
-    reader.readAsDataURL(file);
-    event.target.value = '';
-  }
-
   async function generateVideo() {
     if (renderingVideo) return;
     if (!voiceAudioUrl) return notify('Generate the English voice-over before rendering the video.');
@@ -515,26 +496,38 @@ function App() {
       const context = canvas.getContext('2d');
       if (!context || !scenes.length) throw new Error('Storyboard vide');
 
-      const loadSafeImage = (url) => new Promise((resolve) => {
-        if (!url) return resolve(null);
-        const image = new Image();
-        const renderUrl = url.startsWith('data:') || url.startsWith('/') ? url : `/api/image-proxy?url=${encodeURIComponent(url)}`;
-        image.onload = () => {
-          try {
-            const probe = document.createElement('canvas');
-            probe.width = 2;
-            probe.height = 2;
-            probe.getContext('2d').drawImage(image, 0, 0, 2, 2);
-            probe.getContext('2d').getImageData(0, 0, 1, 1);
-            resolve(image);
-          } catch {
-            resolve(null);
-          }
-        };
-        image.onerror = () => resolve(null);
-        image.src = renderUrl;
-      });
-      const loadedImages = new Map(await Promise.all(scenes.map(async (scene) => [scene.id, await loadSafeImage(scene.imageUrl)])));
+      const loadSafeImage = async (scene) => {
+        for (const url of sceneImageCandidates(scene)) {
+          const image = await new Promise((resolve) => {
+            const candidate = new Image();
+            const renderUrl = url.startsWith('data:') || url.startsWith('/') ? url : `/api/image-proxy?url=${encodeURIComponent(url)}`;
+            candidate.onload = () => {
+              try {
+                const probe = document.createElement('canvas');
+                probe.width = 2;
+                probe.height = 2;
+                const probeContext = probe.getContext('2d');
+                probeContext.drawImage(candidate, 0, 0, 2, 2);
+                probeContext.getImageData(0, 0, 1, 1);
+                resolve(candidate);
+              } catch {
+                resolve(null);
+              }
+            };
+            candidate.onerror = () => resolve(null);
+            candidate.src = renderUrl;
+          });
+          if (image) return image;
+        }
+        return null;
+      };
+      const loadedImages = new Map(await Promise.all(scenes.map(async (scene) => [scene.id, await loadSafeImage(scene)])));
+      const missingSceneTitles = scenes.filter((scene) => !loadedImages.get(scene.id)).map((scene) => scene.title || `#${scene.id}`);
+      if (missingSceneTitles.length) {
+        notify(`Rendu annulé pour éviter un écran noir : image introuvable pour ${missingSceneTitles.join(', ')}. Relancez la recherche d’images.`);
+        setRenderingVideo(false);
+        return;
+      }
       const audioContext = new AudioContext();
       const audioBuffer = await audioContext.decodeAudioData(await (await fetch(voiceAudioUrl)).arrayBuffer());
       const baseDurations = scenes.map((scene) => Math.max(2, Number(scene.seconds) || 4));
@@ -691,7 +684,7 @@ function App() {
   {wizardStep==='voice'&&<section className="wizard-step"><span className="kicker">STEP 02</span><h2>Prepare the voice-over</h2><p className="step-intro">Generate an English narration, then listen when you are ready.</p><div className="voice-card"><button className="voice-action" onClick={generateVoice} disabled={busy}>{busy?'Generating…':voiceReady?'Regenerate voice-over':'Generate voice-over'}</button>{voiceReady&&<><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying?'pause':'play'}/> {voicePlaying?'Pause':voicePaused?'Resume':'Play'}</button><span>English · {wordCount} words</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); }} preload="auto" /></div><button className="main-action" onClick={()=>{if(!voiceReady)return notify('Generate the voice-over first');setWizardStep('visuals');if(!imageSearchDone) searchOnlineImages();}}>Continue to illustrations <Icon name="arrow"/></button></section>}
   {wizardStep === 'visuals' && <section className="wizard-step">
     <span className="kicker">STEP 03</span><h2>Une image par plan</h2>
-    <p className="step-intro">Uniquement {anime.title}. Cliquez sur l’icône ↻ d’un plan pour changer son image.</p>
+    <p className="step-intro">Les images de {anime.title} sont recherchées et ajoutées automatiquement. Cliquez sur l’icône ↻ d’un plan pour choisir une autre image.</p>
     <div className="image-search-bar" role="status">
       <span>{imageSearchBusy ? `Recherche d’images de ${anime.title}…` : `${anime.title} uniquement · aucun mélange de séries`}</span>
       {scenes.some((scene) => !scene.imageUrl) && <button type="button" onClick={searchOnlineImages} disabled={imageSearchBusy || replacingSceneIds.size > 0}>Rechercher les images manquantes</button>}
@@ -712,7 +705,6 @@ function App() {
           </div>
           <b>{scene.title}</b><small>{scene.imageSource === 'upload' ? 'Image importée' : anime.title} · 16:9</small>
           <label className="caption-label">Animated text<textarea value={scene.narration || ''} onChange={(event) => updateScene(scene.id, 'narration', event.target.value)} /></label>
-          <label className="upload-label">Importer une image<input type="file" accept="image/*" disabled={loading} onChange={(event) => handleSceneImage(scene.id, event)} /></label>
         </article>;
       })}
     </div>
