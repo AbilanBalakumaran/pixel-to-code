@@ -64,6 +64,7 @@ const SOURCE_FILTERS = [
   { id: 'blogs', label: 'Articles', types: ['Article', 'Blog'] },
   { id: 'videos', label: 'Vidéos', types: ['Vidéo'] },
 ];
+const ANIME_SUGGESTIONS = ['One Piece', 'Naruto', 'Demon Slayer', 'Attack on Titan', 'My Hero Academia', 'Dragon Ball'];
 // v2 intentionally drops the legacy demo project that could lock the anime to Jujutsu Kaisen.
 const STORAGE_KEY = 'forumforge-project-v3';
 const DEMO_ANIME = { title: 'Jujutsu Kaisen', japaneseTitle: '呪術廻戦', synopsis: 'A supernatural action anime where character choices and world rules fuel as many debates as battles.', source: 'Déduit de la requête et des discussions sélectionnées', confidence: 'ÉLEVÉE', coverUrl: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg' };
@@ -680,7 +681,7 @@ function App() {
       <label className="anime-title-field">Rechercher un anime dans les articles
         <input autoFocus aria-label="Rechercher un anime dans les articles" value={anime.title} onChange={(event) => changeAnime(event.target.value)} placeholder="Tapez un anime, ex. One Piece" disabled={busy || renderingVideo} />
       </label>
-      {!anime.title && animeChoices.length > 0 && <div className="anime-choices" aria-label="Anime détectés"><span>Anime détectés dans les titres des articles</span><div>{animeChoices.map((title) => <button type="button" key={title} onClick={() => chooseDetectedAnime(title)} disabled={busy || renderingVideo}>{title}</button>)}</div></div>}
+      <div className="anime-choices" aria-label="Suggestions d’anime"><span>{animeChoices.length ? 'Anime détectés et suggestions à rechercher' : 'Suggestions à rechercher'}</span><div>{[...new Set([...animeChoices, ...ANIME_SUGGESTIONS])].map((title) => <button type="button" key={title} onClick={() => chooseDetectedAnime(title)} disabled={busy || renderingVideo}>{title}</button>)}</div></div>
     </div>
   </section>
   {anime.title.trim() && wizardStep==='script'&&<section className="wizard-step"><span className="kicker">STEP 01</span><h2>Choose an article, then generate the script</h2><p className="step-intro">Tavily keeps only articles whose main title contains <b>{anime.title}</b>. Generate the video script from the article you choose.</p>{!sources.length && <button className="main-action" onClick={searchArticles} disabled={busy}>{busy?'Searching articles…':'Search articles with Tavily'} <Icon name="arrow"/></button>}{sources.length > 0 && !scriptReady && <div className="article-results" aria-label="Articles trouvés"><span>ARTICLES RETENUS · TITRE VÉRIFIÉ</span>{sources.map((source) => <article key={source.id}><a href={source.url} target="_blank" rel="noreferrer"><b>{source.title}</b><small>{source.domain} · Anime détecté : {source.anime || 'non identifié'}</small></a><button type="button" onClick={() => makeScript(source)} disabled={busy}>Générer le script vidéo <Icon name="arrow" size={15}/></button></article>)}</div>}{scriptReady&&<><textarea className="wizard-script" value={script} onChange={e=>setScript(e.target.value)}/><button className="main-action" onClick={()=>setWizardStep('voice')}>Continue to voice-over <Icon name="arrow"/></button></>}</section>}
