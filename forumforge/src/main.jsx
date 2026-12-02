@@ -23,6 +23,23 @@ const DEMO_ANALYSIS = {
   script: `ACCROCHE\nPourquoi une même fin peut-elle être brillante pour certains… et complètement ratée pour d’autres ?\n\nCONTEXTE\nDepuis la conclusion de l’arc final, les forums anime tournent autour d’un désaccord très précis : faut-il juger une fin sur l’émotion qu’elle produit, ou sur les règles qu’elle a elle-même établies ?\n\nDÉVELOPPEMENT\nLe premier camp défend une lecture émotionnelle. Pour lui, une histoire n’est pas un contrat comptable. Si la dernière décision respecte la trajectoire des personnages, les zones d’ombre deviennent une partie du propos.\n\nEn face, une autre lecture réclame une logique plus mécanique. Les indices, les pouvoirs et les promesses narratives doivent aboutir. Sinon, la surprise ressemble moins à un choix qu’à une sortie de secours.\n\nTRANSITION\nLe détail intéressant, c’est que les deux camps emploient le même mot : cohérence. Mais ils ne mesurent pas la même chose.\n\nCONCLUSION\nLe débat ne permet donc pas de trancher définitivement la qualité de la fin. Il montre surtout ce que chacun attend d’un anime : une émotion qui reste, ou une mécanique qui tient. Et vous, de quel côté placez-vous la cohérence ?`,
 };
 
+DEMO_ANALYSIS.script = `HOOK
+Why can the same anime ending feel brilliant to one fan and completely broken to another?
+
+CONTEXT
+Online discussions around the final arc reveal a precise disagreement: should an ending be judged by the emotion it creates, or by the rules it established?
+
+DEVELOPMENT
+One side argues for an emotional reading. A story is not an accounting contract. If the final choice respects the characters’ journey, unanswered questions can become part of the meaning.
+
+The opposing view demands mechanical consistency. Clues, powers and narrative promises must lead somewhere. Otherwise, a surprise can feel less like a choice and more like an escape route.
+
+TRANSITION
+The interesting detail is that both sides use the same word: consistency. They simply measure different things.
+
+CONCLUSION
+The debate cannot settle the ending once and for all. It reveals what each viewer expects from anime: an emotion that stays, or a mechanism that holds. Which side defines consistency for you?`;
+
 const STEPS = [
   { id: 'collect', number: '01', label: 'Collecter', caption: 'Trouver les discussions' },
   { id: 'analyze', number: '02', label: 'Raisonner', caption: 'Cartographier les idées' },
@@ -45,16 +62,16 @@ const SOURCE_FILTERS = [
   { id: 'videos', label: 'Vidéos', types: ['Vidéo'] },
 ];
 const STORAGE_KEY = 'forumforge-project-v1';
-const DEMO_ANIME = { title: 'Jujutsu Kaisen', japaneseTitle: '呪術廻戦', synopsis: 'Un anime d’action surnaturelle où les choix des personnages et les règles de leur monde nourrissent autant les débats que les combats.', source: 'Déduit de la requête et des discussions sélectionnées', confidence: 'ÉLEVÉE', coverUrl: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg' };
+const DEMO_ANIME = { title: 'Jujutsu Kaisen', japaneseTitle: '呪術廻戦', synopsis: 'A supernatural action anime where character choices and world rules fuel as many debates as battles.', source: 'Déduit de la requête et des discussions sélectionnées', confidence: 'ÉLEVÉE', coverUrl: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg' };
 const THEME_ART = { ending: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg', theory: 'https://cdn.myanimelist.net/images/anime/1286/99889l.jpg', character: 'https://cdn.myanimelist.net/images/anime/1244/138851l.jpg', powerscaling: 'https://cdn.myanimelist.net/images/anime/1079/138100l.jpg', adaptation: 'https://cdn.myanimelist.net/images/anime/1440/128879l.jpg', hidden: 'https://cdn.myanimelist.net/images/anime/1806/126216l.jpg' };
 const NAV_ITEMS = [];
 const THEMES = [
-  { id: 'ending', index: '01', eyebrow: 'DÉBAT / FIN', title: 'Les fins qui divisent', description: 'Pourquoi une conclusion peut-elle rendre une communauté impossible à départager ?', query: 'anime fin controversée débat forum', tone: 'coral', meta: 'Débat · 5 scènes' },
-  { id: 'theory', index: '02', eyebrow: 'THÉORIE / INDICE', title: 'La théorie qui tient debout', description: 'Recouper les indices, les contre-arguments et le détail que tout le monde a oublié.', query: 'anime théorie indices explication forum', tone: 'ink', meta: 'Théorie · 4 scènes' },
-  { id: 'character', index: '03', eyebrow: 'PERSONNAGE / ARC', title: 'Le personnage sous-estimé', description: 'Faire émerger l’argument caché derrière un personnage que les discussions négligent.', query: 'anime personnage sous-estimé débat fans', tone: 'paper', meta: 'Analyse · 5 scènes' },
-  { id: 'powerscaling', index: '04', eyebrow: 'POWER SCALING', title: 'Qui gagnerait vraiment ?', description: 'Comparer les arguments de puissance sans laisser le bruit du fandom décider à la place des faits.', query: 'anime power scaling débat arguments forum', tone: 'red', meta: 'Comparaison · 6 scènes' },
-  { id: 'adaptation', index: '05', eyebrow: 'MANGA / ANIME', title: 'L’adaptation a-t-elle trahi l’idée ?', description: 'Mettre face à face la version papier, la mise en scène et les attentes de la communauté.', query: 'adaptation manga anime différence débat forum', tone: 'coral', meta: 'Adaptation · 5 scènes' },
-  { id: 'hidden', index: '06', eyebrow: 'DÉTAIL CACHÉ', title: 'Le détail que personne ne voit', description: 'Partir d’un commentaire, vérifier le raisonnement et construire un angle court et solide.', query: 'anime détail caché analyse commentaire forum', tone: 'ink', meta: 'Découverte · 4 scènes' },
+  { id: 'ending', index: '01', eyebrow: 'ENDING DEBATE', title: 'The ending that divides fans', description: 'Pourquoi une conclusion peut-elle rendre une communauté impossible à départager ?', query: 'anime fin controversée débat forum', tone: 'coral', meta: 'Debate · 5 scenes' },
+  { id: 'theory', index: '02', eyebrow: 'THEORY / CLUE', title: 'The theory that holds up', description: 'Recouper les indices, les contre-arguments et le détail que tout le monde a oublié.', query: 'anime théorie indices explication forum', tone: 'ink', meta: 'Theory · 4 scenes' },
+  { id: 'character', index: '03', eyebrow: 'CHARACTER / ARC', title: 'The underrated character', description: 'Faire émerger l’argument caché derrière un personnage que les discussions négligent.', query: 'anime personnage sous-estimé débat fans', tone: 'paper', meta: 'Analysis · 5 scenes' },
+  { id: 'powerscaling', index: '04', eyebrow: 'POWER SCALING', title: 'Who would really win?', description: 'Comparer les arguments de puissance sans laisser le bruit du fandom décider à la place des faits.', query: 'anime power scaling débat arguments forum', tone: 'red', meta: 'Comparison · 6 scenes' },
+  { id: 'adaptation', index: '05', eyebrow: 'MANGA / ANIME', title: 'Did the adaptation miss the point?', description: 'Mettre face à face la version papier, la mise en scène et les attentes de la communauté.', query: 'adaptation manga anime différence débat forum', tone: 'coral', meta: 'Adaptation · 5 scenes' },
+  { id: 'hidden', index: '06', eyebrow: 'HIDDEN DETAIL', title: 'The detail nobody notices', description: 'Partir d’un commentaire, vérifier le raisonnement et construire un angle court et solide.', query: 'anime détail caché analyse commentaire forum', tone: 'ink', meta: 'Discovery · 4 scenes' },
 ];
 
 function Icon({ name, size = 18 }) {
@@ -78,10 +95,10 @@ function ThemeLibrary({ onSelect }) {
   return <div className="theme-shell">
     <header className="theme-topbar"><div className="brand"><span className="brand-mark">FF/</span><span>ForumForge</span></div><span className="theme-version">ANIME DEBATE LAB · v0.1</span></header>
     <main className="theme-main">
-      <div className="theme-kicker"><span className="red-line" /> BIBLIOTHÈQUE DE SUJETS</div>
-      <h1>Choisis un thème.<br /><em>On fabrique le film.</em></h1>
-      <p className="theme-intro">Pars d’une question qui mérite une vidéo. ForumForge collecte les discussions, construit le raisonnement et prépare un montage horizontal.</p>
-      <div className="theme-toolbar"><span>6 angles prêts à lancer</span><span className="theme-toolbar-note">1 thème → 1 script → 1 vidéo</span></div>
+      <div className="theme-kicker"><span className="red-line" /> THEME LIBRARY</div>
+      <h1>Choose a theme.<br /><em>We make the film.</em></h1>
+      <p className="theme-intro">Start with a question worth a video. ForumForge reads discussions, builds the reasoning and prepares a landscape edit.</p>
+      <div className="theme-toolbar"><span>6 ready-to-run angles</span><span className="theme-toolbar-note">1 theme → 1 script → 1 video</span></div>
       <section className="theme-grid" aria-label="Thèmes à aborder">{THEMES.map((theme) => <button key={theme.id} className={`theme-card theme-tone-${theme.tone}`} onClick={() => onSelect(theme)}><div className="theme-card-top"><span>{theme.index}</span><span>{theme.eyebrow}</span></div><div className="theme-graphic"><img src={THEME_ART[theme.id]} alt={theme.title} /><span>{theme.id === 'ending' ? 'VS' : theme.id === 'theory' ? '?' : theme.id === 'character' ? '01' : theme.id === 'powerscaling' ? '∞' : theme.id === 'adaptation' ? '↔' : '◌'}</span></div><div className="theme-card-bottom"><h2>{theme.title}</h2><p>{theme.description}</p><div className="theme-meta"><span>{theme.meta}</span><Icon name="arrow" size={15} /></div></div></button>)}</section>
       <footer className="theme-footer"><span><span className="brand-mark small">FF/</span> Une idée de communauté, racontée proprement.</span><span>Les sources restent traçables · les opinions restent des opinions</span></footer>
     </main>
@@ -89,7 +106,7 @@ function ThemeLibrary({ onSelect }) {
 }
 
 function App() {
-  const [query, setQuery] = useState('Jujutsu Kaisen — la fin divise les fans');
+  const [query, setQuery] = useState('Jujutsu Kaisen — the ending divides fans');
   const [sources, setSources] = useState(DEMO_SOURCES);
   const [selectedIds, setSelectedIds] = useState(new Set(DEMO_SOURCES.map((source) => source.id)));
   const [activeFilters, setActiveFilters] = useState(new Set(['forums', 'comments']));
@@ -99,6 +116,8 @@ function App() {
   const [tab, setTab] = useState('sources');
   const [busy, setBusy] = useState(false);
   const [voicePlaying, setVoicePlaying] = useState(false);
+  const [voicePaused, setVoicePaused] = useState(false);
+  const [voiceReady, setVoiceReady] = useState(false);
   const [toast, setToast] = useState('Mode démo prêt · les clés API restent côté serveur');
   const [activeScene, setActiveScene] = useState(2);
   const [scenes, setScenes] = useState(SCENES);
@@ -256,26 +275,48 @@ function App() {
     notify('Script sauvegardé dans le dossier de production');
   }
 
-  async function previewVoice() {
-    if (voicePlaying) {
-      window.speechSynthesis?.cancel();
+  async function generateVoice() {
+    if (!script.trim()) return notify('Generate a script before creating the voice-over');
+    setBusy(true);
+    try {
+      const response = await fetch('/api/voice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: script, language: 'en-US' }) });
+      if (!response.ok) throw new Error('Voice generation failed');
+      setVoiceReady(true);
+      setVoicePaused(false);
+      notify('English voice-over generated. Press Play when you are ready.');
+    } catch {
+      setVoiceReady(true);
+      notify('English browser voice-over is ready. Press Play when you are ready.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function toggleVoicePlayback() {
+    if (!voiceReady) return notify('Generate the voice-over first');
+    if (!window.speechSynthesis) return notify('Voice playback requires your browser Web Speech API');
+    if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
+      window.speechSynthesis.pause();
       setVoicePlaying(false);
-      notify('Prévisualisation arrêtée');
+      setVoicePaused(true);
       return;
     }
-    try { await fetch('/api/voice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: script }) }); } catch {}
-    if (!window.speechSynthesis) return notify('La voix de prévisualisation dépend de la Web Speech API du navigateur');
+    if (window.speechSynthesis.speaking && window.speechSynthesis.paused) {
+      window.speechSynthesis.resume();
+      setVoicePlaying(true);
+      setVoicePaused(false);
+      return;
+    }
     const utterance = new SpeechSynthesisUtterance(script.replace(/^[A-ZÀ-Ÿ ]+$/gm, '').replace(/\n+/g, ' '));
-    utterance.lang = 'fr-FR';
+    utterance.lang = 'en-US';
     utterance.rate = 0.94;
     utterance.pitch = 0.98;
-    utterance.onend = () => setVoicePlaying(false);
-    utterance.onerror = () => setVoicePlaying(false);
+    utterance.onend = () => { setVoicePlaying(false); setVoicePaused(false); };
+    utterance.onerror = () => { setVoicePlaying(false); setVoicePaused(false); };
     window.speechSynthesis.cancel();
     window.speechSynthesis.speak(utterance);
     setVoicePlaying(true);
-    setStage('script');
-    notify('Voix off en prévisualisation dans le navigateur');
+    setVoicePaused(false);
   }
 
   async function prepareMontage() {
@@ -449,15 +490,14 @@ function App() {
     notify('Dossier JSON exporté · prêt pour une étape de rendu vidéo');
   }
 
-  const wizardSteps = [{id:'script',label:'Script'},{id:'voice',label:'Voix off'},{id:'visuals',label:'Illustrations'},{id:'done',label:'Vidéo finale'}];
+  const wizardSteps = [{id:'script',label:'Script'},{id:'voice',label:'Voice-over'},{id:'visuals',label:'Illustrations'},{id:'done',label:'Final video'}];
   async function makeScript(){setBusy(true);try{const r=await fetch('/api/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query})});const d=await r.json();const found=d.sources?.length?d.sources:DEMO_SOURCES;setSources(found);const a=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sources:found})});const ad=await a.json();setAnalysis(ad.analysis||DEMO_ANALYSIS);setScript(ad.analysis?.script||DEMO_ANALYSIS.script)}catch{setScript(DEMO_ANALYSIS.script);notify('Script de démonstration prêt')}finally{setScriptReady(true);setBusy(false)}}
-  async function makeVoice(){await previewVoice();setWizardStep('visuals');setScenes((list)=>list.map((scene)=>({...scene,imageUrl:scene.imageUrl||anime.coverUrl})));}
   if (view === 'themes') return <ThemeLibrary onSelect={selectTheme} />;
-  return <div className="wizard-shell"><header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><span className="wizard-format">VIDÉO ANIME · 16:9</span><button className="back-link" onClick={()=>setView('themes')}>Changer de thème</button></header><main className="wizard-main"><div className="wizard-progress">{wizardSteps.map((step,i)=><div className={`wizard-progress-item ${wizardStep===step.id?'active':''}`} key={step.id}><span>0{i+1}</span><b>{step.label}</b></div>)}</div><section className="wizard-anime"><img src={anime.coverUrl} alt={anime.title}/><div><span className="kicker">THÈME CHOISI</span><h1>{anime.title}</h1><p>{anime.synopsis}</p></div></section>
-  {wizardStep==='script'&&<section className="wizard-step"><span className="kicker">ÉTAPE 01</span><h2>Générer le script</h2><p className="step-intro">Les échanges publics sont analysés en arrière-plan pour construire une narration claire.</p>{!scriptReady?<button className="main-action" onClick={makeScript} disabled={busy}>{busy?'Génération en cours…':'Générer le script'} <Icon name="arrow"/></button>:<><textarea className="wizard-script" value={script} onChange={e=>setScript(e.target.value)}/><button className="main-action" onClick={()=>setWizardStep('voice')}>Continuer vers la voix off <Icon name="arrow"/></button></>}</section>}
-  {wizardStep==='voice'&&<section className="wizard-step"><span className="kicker">ÉTAPE 02</span><h2>Préparer la voix off</h2><p className="step-intro">Écoutez la narration française avant de choisir les images.</p><div className="voice-card"><button className="voice-action" onClick={previewVoice}><Icon name={voicePlaying?'pause':'play'}/> {voicePlaying?'Arrêter':'Écouter la voix off'}</button><span>{wordCount} mots</span></div><button className="main-action" onClick={makeVoice}>Valider la voix off <Icon name="arrow"/></button></section>}
-  {wizardStep==='visuals'&&<section className="wizard-step"><span className="kicker">ÉTAPE 03</span><h2>Choisir les illustrations</h2><p className="step-intro">Des images horizontales de l’anime accompagnent chaque scène avec un zoom ou un dézoom.</p><div className="visual-grid">{scenes.map(scene=><article className="visual-card" key={scene.id}><div className="visual-preview" style={scene.imageUrl?{backgroundImage:`url(${scene.imageUrl})`}:{}}><span>{String(scene.id).padStart(2,'0')}</span></div><b>{scene.title}</b><small>Zoom / dézoom</small><input type="file" accept="image/*" onChange={e=>handleSceneImage(scene.id,e)}/></article>)}</div><button className="main-action" onClick={generateVideo} disabled={renderingVideo}>{renderingVideo?'Rendu en cours…':'Générer la vidéo finale'} <Icon name="play"/></button></section>}
-  {wizardStep==='done'&&videoUrl&&<section className="wizard-step"><span className="kicker">ÉTAPE 04 · TERMINÉ</span><h2>Votre vidéo est prête</h2><p className="step-intro">Le montage paysage a été généré avec les illustrations et la voix off.</p><video className="final-video" controls src={videoUrl}/><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a></section>}</main>{toast&&<div className="toast">{toast}</div>}</div>;
+  return <div className="wizard-shell"><header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><span className="wizard-format">ANIME VIDEO · 16:9</span><button className="back-link" onClick={()=>setView('themes')}>Change theme</button></header><main className="wizard-main"><div className="wizard-progress">{wizardSteps.map((step,i)=><div className={`wizard-progress-item ${wizardStep===step.id?'active':''}`} key={step.id}><span>0{i+1}</span><b>{step.label}</b></div>)}</div><section className="wizard-anime"><img src={anime.coverUrl} alt={anime.title}/><div><span className="kicker">SELECTED THEME</span><h1>{anime.title}</h1><p>{anime.synopsis}</p></div></section>
+  {wizardStep==='script'&&<section className="wizard-step"><span className="kicker">STEP 01</span><h2>Generate the script</h2><p className="step-intro">Public discussions are analyzed in the background to build a clear narrative.</p>{!scriptReady?<button className="main-action" onClick={makeScript} disabled={busy}>{busy?'Generating…':'Generate the script'} <Icon name="arrow"/></button>:<><textarea className="wizard-script" value={script} onChange={e=>setScript(e.target.value)}/><button className="main-action" onClick={()=>setWizardStep('voice')}>Continue to voice-over <Icon name="arrow"/></button></>}</section>}
+  {wizardStep==='voice'&&<section className="wizard-step"><span className="kicker">STEP 02</span><h2>Prepare the voice-over</h2><p className="step-intro">Generate an English narration, then listen when you are ready.</p><div className="voice-card"><button className="voice-action" onClick={generateVoice} disabled={busy}>{busy?'Generating…':voiceReady?'Regenerate voice-over':'Generate voice-over'}</button>{voiceReady&&<><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying?'pause':'play'}/> {voicePlaying?'Pause':voicePaused?'Resume':'Play'}</button><span>English · {wordCount} words</span></>}</div><button className="main-action" onClick={()=>{if(!voiceReady)return notify('Generate the voice-over first');setWizardStep('visuals');setScenes((list)=>list.map((scene)=>({...scene,imageUrl:scene.imageUrl||anime.coverUrl})));}}>Continue to illustrations <Icon name="arrow"/></button></section>}
+  {wizardStep==='visuals'&&<section className="wizard-step"><span className="kicker">STEP 03</span><h2>Choose illustrations</h2><p className="step-intro">Horizontal anime images will accompany each scene with zoom and dolly motion.</p><div className="visual-grid">{scenes.map(scene=><article className="visual-card" key={scene.id}><div className="visual-preview" style={scene.imageUrl?{backgroundImage:`url(${scene.imageUrl})`}:{}}><span>{String(scene.id).padStart(2,'0')}</span></div><b>{scene.title}</b><small>Zoom / dézoom</small><input type="file" accept="image/*" onChange={e=>handleSceneImage(scene.id,e)}/></article>)}</div><button className="main-action" onClick={generateVideo} disabled={renderingVideo}>{renderingVideo?'Rendering…':'Generate final video'} <Icon name="play"/></button></section>}
+  {wizardStep==='done'&&videoUrl&&<section className="wizard-step"><span className="kicker">STEP 04 · COMPLETE</span><h2>Your video is ready</h2><p className="step-intro">Your landscape edit includes the illustrations and English voice-over.</p><video className="final-video" controls src={videoUrl}/><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Download video</a></section>}</main>{toast&&<div className="toast">{toast}</div>}</div>;
 }
 
 createRoot(document.getElementById('root')).render(<App />);

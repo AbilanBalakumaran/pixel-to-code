@@ -64,6 +64,24 @@ const demoAnalysis = {
   script: `ACCROCHE\nPourquoi une même fin peut-elle être brillante pour certains… et complètement ratée pour d’autres ?\n\nCONTEXTE\nDepuis la conclusion de l’arc final, les forums anime tournent autour d’un désaccord très précis : faut-il juger une fin sur l’émotion qu’elle produit, ou sur les règles qu’elle a elle-même établies ?\n\nDÉVELOPPEMENT\nLe premier camp défend une lecture émotionnelle. Pour lui, une histoire n’est pas un contrat comptable. Si la dernière décision respecte la trajectoire des personnages, les zones d’ombre deviennent une partie du propos.\n\nEn face, une autre lecture réclame une logique plus mécanique. Les indices, les pouvoirs et les promesses narratives doivent aboutir. Sinon, la surprise ressemble moins à un choix qu’à une sortie de secours.\n\nTRANSITION\nLe détail intéressant, c’est que les deux camps emploient le même mot : cohérence. Mais ils ne mesurent pas la même chose.\n\nCONCLUSION\nLe débat ne permet donc pas de trancher définitivement la qualité de la fin. Il montre surtout ce que chacun attend d’un anime : une émotion qui reste, ou une mécanique qui tient. Et vous, de quel côté placez-vous la cohérence ?`,
 };
 
+
+demoAnalysis.script = `HOOK
+Why can the same anime ending feel brilliant to one fan and completely broken to another?
+
+CONTEXT
+Online discussions around the final arc reveal a precise disagreement: should an ending be judged by the emotion it creates, or by the rules it established?
+
+DEVELOPMENT
+One side argues for an emotional reading. A story is not an accounting contract. If the final choice respects the characters’ journey, unanswered questions can become part of the meaning.
+
+The opposing view demands mechanical consistency. Clues, powers and narrative promises must lead somewhere. Otherwise, a surprise can feel less like a choice and more like an escape route.
+
+TRANSITION
+The interesting detail is that both sides use the same word: consistency. They simply measure different things.
+
+CONCLUSION
+The debate cannot settle the ending once and for all. It reveals what each viewer expects from anime: an emotion that stays, or a mechanism that holds. Which side defines consistency for you?`;
+
 function cleanSource(item, index) {
   const url = item.url || item.link || 'https://example.com';
   let domain = 'source web';
@@ -136,7 +154,7 @@ app.get('/api/health', (_req, res) => {
 
 app.post('/api/search', async (req, res) => {
   const query = String(req.body?.query || '').trim();
-  if (!query) return res.status(400).json({ error: 'Une recherche est requise.' });
+  if (!query) return res.status(400).json({ error: 'A search query is required.' });
   if (!process.env.TAVILY_API_KEY) return res.json({ mode: 'demo', query, sources: demoSources });
   try {
     const sources = await tavilySearch(query);
@@ -149,10 +167,10 @@ app.post('/api/search', async (req, res) => {
 
 app.post('/api/analyze', async (req, res) => {
   const sources = Array.isArray(req.body?.sources) ? req.body.sources : [];
-  if (!sources.length) return res.status(400).json({ error: 'Sélectionnez au moins une source.' });
+  if (!sources.length) return res.status(400).json({ error: 'Select at least one source.' });
   if (!process.env.GEMINI_API_KEY) return res.json({ mode: 'demo', analysis: demoAnalysis });
   const sourceText = sources.map((source) => `TITRE: ${source.title}\nEXTRAIT: ${String(source.excerpt || '').slice(0, 1800)}\nURL: ${source.url}`).join('\n\n').slice(0, 12000);
-  const prompt = `Tu es un éditeur vidéo spécialisé en analyse de communautés anime. À partir des sources ci-dessous, écris en français une réponse JSON stricte avec les clés angle (string), ideas (tableau de 3 objets label/text), tensions (tableau de 2 objets side/text) et script (string). Le script doit contenir les sections ACCROCHE, CONTEXTE, DÉVELOPPEMENT, TRANSITION et CONCLUSION. N’invente pas de faits absents des extraits, attribue les idées à la communauté et distingue toujours une opinion d’un fait vérifié.\n\n${sourceText}`;
+  const prompt = `Tu es un éditeur vidéo spécialisé en analyse de communautés anime. À partir des sources ci-dessous, write a strict JSON response in English avec les clés angle (string), ideas (tableau de 3 objets label/text), tensions (tableau de 2 objets side/text) et script (string). The script must contain the sections HOOK, CONTEXT, DEVELOPMENT, TRANSITION and CONCLUSION. N’invente pas de faits absents des extraits, attribue les idées à la communauté et distingue toujours une opinion d’un fait vérifié.\n\n${sourceText}`;
   try {
     const raw = await geminiGenerate(prompt);
     return res.json({ mode: 'gemini', analysis: normalizeAnalysis(parseModelJson(raw)) });
@@ -164,7 +182,7 @@ app.post('/api/analyze', async (req, res) => {
 
 app.post('/api/voice', (req, res) => {
   const text = String(req.body?.text || '').trim();
-  if (!text) return res.status(400).json({ error: 'Le script est vide.' });
+  if (!text) return res.status(400).json({ error: 'The script is empty.' });
   res.json({ mode: process.env.VOICE_PROVIDER_API_KEY ? 'provider-ready' : 'browser-preview', durationEstimate: Math.max(10, Math.round(text.split(/\\s+/).length / 2.3)), text });
 });
 
