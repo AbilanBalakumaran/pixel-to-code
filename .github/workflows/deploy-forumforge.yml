@@ -41,6 +41,22 @@ jobs:
       - name: Build frontend
         run: npm run build
 
+      - name: Sync Tavily secret to Pages Functions
+        if: ${{ secrets.TAVILY_API_KEY != '' }}
+        env:
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: printf '%s' "$TAVILY_API_KEY" | npx wrangler pages secret put TAVILY_API_KEY --project-name=forumforge
+
+      - name: Sync Gemini secret to Pages Functions
+        if: ${{ secrets.GEMINI_API_KEY != '' }}
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: printf '%s' "$GEMINI_API_KEY" | npx wrangler pages secret put GEMINI_API_KEY --project-name=forumforge
+
       - name: Deploy Pages site and Functions
         uses: cloudflare/wrangler-action@v4
         with:
