@@ -83,3 +83,17 @@ test('narration keywords prioritize the exact character, arc and action instead 
   const partial = libraryImagesForScene('Jujutsu Kaisen', { narration: 'go traverse la ville.' }, 0);
   assert.notEqual(partial[0].url, '/anime-images/jujutsu-kaisen/06.jpg');
 });
+
+test('One Piece diversification keeps verified same-series alternatives after excluding prior renders', async () => {
+  const previouslyUsed = [1, 2, 3, 5, 6].map((number) => `/anime-images/one-piece/0${number}.jpg`);
+  const scenes = [
+    { id: 1, title: 'Luffy à Egghead', narration: 'Luffy arrive à Egghead.', excludeUrls: previouslyUsed },
+    { id: 2, title: 'Luffy à Wano', narration: 'Luffy et son équipage visitent Wano.', excludeUrls: previouslyUsed },
+  ];
+  const { body } = await findStoryboardImages({ anime: 'One Piece', scenes }, {}, { useLibrary: true, useCatalog: false });
+  assert.equal(body.mode, 'curated-library');
+  assert.ok(body.imagesByScene.every((scene) => scene.images.length > 0));
+  assert.ok(body.imagesByScene.every((scene) => scene.images.every((url) => !previouslyUsed.includes(url))));
+  assert.equal(body.imagesByScene[0].images[0], '/anime-images/one-piece/04.jpg');
+  assert.equal(body.imagesByScene[1].images[0], '/anime-images/one-piece/08.jpg');
+});

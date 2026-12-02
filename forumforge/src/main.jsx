@@ -633,7 +633,7 @@ function App() {
         const batch = targetScenes.slice(offset, offset + 20);
         const response = await fetch('/api/images', {
           method: 'POST', signal: AbortSignal.timeout(60_000), headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ anime: title, useLibrary: !diversify, useCatalog: !diversify, scenes: batch.map((scene) => ({
+          body: JSON.stringify({ anime: title, useLibrary: true, useCatalog: !diversify, scenes: batch.map((scene) => ({
             id: scene.id, title: scene.title, narration: scene.narration,
             excludeUrls: [...new Set([...globallyExcluded, ...(replace ? [scene.imageUrl] : []), ...(scene.imageHistory || [])].filter(Boolean))],
           })) }),
