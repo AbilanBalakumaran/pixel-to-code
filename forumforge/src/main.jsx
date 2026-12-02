@@ -230,7 +230,7 @@ function App() {
     imageLocks.current.clear();
     setReplacingSceneIds(new Set());
     setImageSearchBusy(false);
-    const currentAnime = anime.title.trim() ? anime : DEMO_ANIME;
+    const currentAnime = anime.title.trim() ? anime : { ...DEMO_ANIME, title: '', coverUrl: '' };
     setQuery(`${currentAnime.title} — ${theme.query}`);
     setAnime({ ...currentAnime, synopsis: theme.description });
     setScenes(withLibraryImages(SCENES.map(resetSceneImage), currentAnime.title));
