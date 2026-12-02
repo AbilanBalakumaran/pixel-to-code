@@ -68,7 +68,8 @@ const SOURCE_FILTERS = [
   { id: 'blogs', label: 'Blogs', types: ['Article', 'Blog'] },
   { id: 'videos', label: 'Vidéos', types: ['Vidéo'] },
 ];
-const STORAGE_KEY = 'forumforge-project-v1';
+// v2 intentionally drops the legacy demo project that could lock the anime to Jujutsu Kaisen.
+const STORAGE_KEY = 'forumforge-project-v2';
 const DEMO_ANIME = { title: 'Jujutsu Kaisen', japaneseTitle: '呪術廻戦', synopsis: 'A supernatural action anime where character choices and world rules fuel as many debates as battles.', source: 'Déduit de la requête et des discussions sélectionnées', confidence: 'ÉLEVÉE', coverUrl: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg' };
 const THEME_ART = { ending: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg', theory: 'https://cdn.myanimelist.net/images/anime/1286/99889l.jpg', character: 'https://cdn.myanimelist.net/images/anime/1244/138851l.jpg', powerscaling: 'https://cdn.myanimelist.net/images/anime/1079/138100l.jpg', adaptation: 'https://cdn.myanimelist.net/images/anime/1440/128879l.jpg', hidden: 'https://cdn.myanimelist.net/images/anime/1806/126216l.jpg' };
 const NAV_ITEMS = [];
