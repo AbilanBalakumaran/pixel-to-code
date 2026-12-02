@@ -8,7 +8,10 @@
 /* One illustration per shot; alternatives are never rendered as a gallery. */
 .wizard-anime.without-cover { grid-template-columns: 1fr; }
 .anime-title-field { display: block; margin-top: 14px; color: var(--muted); font: 10px var(--mono); }
-.anime-title-field input { display: block; width: min(100%, 320px); margin-top: 6px; padding: 9px 11px; color: var(--text); background: var(--bg); border: 1px solid var(--line); }
+.anime-search-row { display: flex; align-items: stretch; gap: 8px; margin-top: 6px; }
+.anime-title-field input { display: block; width: min(100%, 320px); padding: 9px 11px; color: var(--text); background: var(--bg); border: 1px solid var(--line); }
+.anime-search-row button { display: inline-flex; align-items: center; gap: 7px; padding: 0 13px; border: 1px solid var(--yellow); background: var(--yellow); color: #000; font: 600 10px var(--body); }
+.anime-search-row button:hover:not(:disabled) { background: var(--yellow-hi); }
 .anime-title-field input:focus { outline: 1px solid var(--yellow); border-color: var(--yellow); }
 .anime-choices { margin-top: 14px; color: var(--muted); font: 10px var(--mono); }
 .anime-choices > div { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
