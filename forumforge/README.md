@@ -19,14 +19,15 @@ Ouvrir `http://localhost:3000`.
 - `TAVILY_API_KEY` active la collecte réelle des résultats web côté serveur.
 - `GEMINI_API_KEY` active la génération d’analyse côté serveur.
 - Sans ces clés, l’application utilise un jeu de données de démonstration afin de rester testable.
-- La prévisualisation vocale utilise la Web Speech API du navigateur. Un fournisseur TTS peut être ajouté via `VOICE_PROVIDER` et `VOICE_PROVIDER_API_KEY` sans modifier l’interface.
+- La voix off de production passe par Gemini TTS avec `GEMINI_API_KEY` ; le modèle par défaut est `gemini-3.8-flash-tts` et `GEMINI_TTS_MODEL` peut choisir `gemini-3.8-flash-lite-tts`.
+- L’analyse utilise `gemini-3.5-flash-lite` par défaut. `GEMINI_MODEL` peut être réglé sur `gemini-3.8-flash` ou `gemini-3.5-flash-lite`.
 - La route `/api/health` indique dans l’interface si Tavily, Gemini ou le fournisseur audio sont configurés.
 
 Les secrets de production doivent être injectés via les variables secrètes du fournisseur d’hébergement, notamment Cloudflare. Ne jamais créer de variable `VITE_*` pour une clé privée.
 
 ## Déploiement Cloudflare Pages
 
-Définir `forumforge` comme répertoire racine du projet, `npm run build` comme commande de build et `dist` comme sortie. Le dossier `functions/api/` contient les Pages Functions qui remplacent les routes Express en production. Ajouter `TAVILY_API_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL` et, si besoin, `VOICE_PROVIDER_API_KEY` dans les secrets Cloudflare, jamais dans Git.
+Définir `forumforge` comme répertoire racine du projet, `npm run build` comme commande de build et `dist` comme sortie. Le dossier `functions/api/` contient les Pages Functions qui remplacent les routes Express en production. Ajouter `TAVILY_API_KEY`, `GEMINI_API_KEY`, et facultativement `GEMINI_MODEL` ou `GEMINI_TTS_MODEL` dans les secrets/variables Cloudflare, jamais dans Git.
 
 ## Structure
 

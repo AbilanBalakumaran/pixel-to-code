@@ -323,20 +323,17 @@ function App() {
     setBusy(true);
     notify('Analyse éditoriale · extraction des tensions et raisonnements');
     try {
-      const response = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: selectedSources }) });
-      const data = await response.json();
+      const response = await fetch('/api/analyze', { method: 'POST', signal: AbortSignal.timeout(35_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: selectedSources, anime: anime.title.trim() }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error([data.error, data.detail].filter(Boolean).join(' — ') || `Erreur d’analyse (${response.status}).`);
       setAnalysis(data.analysis || DEMO_ANALYSIS);
       setScript(data.analysis?.script || DEMO_ANALYSIS.script);
       updateProviderState(data);
       setTab('analysis');
       setStage('analyze');
       notify(data.mode === 'gemini' ? 'Analyse Gemini terminée · angle éditorial trouvé' : 'Analyse démo terminée · angle éditorial trouvé');
-    } catch {
-      setAnalysis(DEMO_ANALYSIS);
-      setScript(DEMO_ANALYSIS.script);
-      setTab('analysis');
-      setStage('analyze');
-      notify('Analyse de secours activée');
+    } catch (error) {
+      notify(`Analyse impossible : ${error.message || 'connexion au serveur échouée.'}`);
     } finally {
       setBusy(false);
     }
@@ -352,18 +349,21 @@ function App() {
     setBusy(true);
     try {
       const spokenText = script.replace(/^\s*(?:#{1,6}\s*)?(?:\*\*)?\s*(HOOK|CONTEXT|DEVELOPMENT|TRANSITION|CONCLUSION)\s*(?:\*\*)?\s*:?[ \t]*/gim, '').replace(/\n{3,}/g, '\n\n').trim();
-      const response = await fetch('/api/voice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: spokenText, language: 'en-US' }) });
-      if (!response.ok) throw new Error('Voice generation failed');
+      const response = await fetch('/api/voice', { method: 'POST', signal: AbortSignal.timeout(60_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: spokenText, language: 'en-US' }) });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error([data.error, data.detail].filter(Boolean).join(' — ') || `Erreur vocale (${response.status}).`);
+      }
       const blob = await response.blob();
-      if (!blob.type.startsWith('audio/')) throw new Error('The server did not return audio');
+      if (!blob.type.startsWith('audio/')) throw new Error('Le serveur n’a pas renvoyé de fichier audio.');
       if (voiceAudioUrl) URL.revokeObjectURL(voiceAudioUrl);
       setVoiceAudioUrl(URL.createObjectURL(blob));
       setVoiceReady(true);
       setVoicePaused(false);
       notify('English voice-over generated and ready for the final video.');
-    } catch {
+    } catch (error) {
       setVoiceReady(false);
-      notify('English voice-over could not be generated. Please try again.');
+      notify(`Génération vocale impossible : ${error.message || 'connexion au serveur échouée.'}`);
     } finally {
       setBusy(false);
     }

@@ -41,10 +41,20 @@ export async function tavilySearch(query, apiKey) {
   return (data.results || []).map(cleanSource);
 }
 
-export async function geminiGenerate(prompt, apiKey, model = 'gemini-2.0-flash') {
+export async function geminiGenerate(prompt, apiKey, model = 'gemini-3.5-flash-lite') {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.35, responseMimeType: 'application/json' } }) });
-  if (!response.ok) throw new Error(`Gemini ${response.status}`);
+  let response;
+  try {
+    response = await fetch(endpoint, { method: 'POST', signal: AbortSignal.timeout(30_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.35, responseMimeType: 'application/json' } }) });
+  } catch (error) {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') throw new Error('Délai maximal de 30 secondes dépassé.', { cause: error });
+    throw new Error('Connexion à Gemini impossible.', { cause: error });
+  }
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    const detail = String(payload?.error?.message || '').replace(/[\r\n]+/g, ' ').slice(0, 300);
+    throw new Error(`Gemini ${response.status}${detail ? ` : ${detail}` : ''}`);
+  }
   const data = await response.json();
   return data.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('') || '';
 }

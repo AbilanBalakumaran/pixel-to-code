@@ -1,34 +1,42 @@
 import { json } from './_lib.js';
 
-function pcmToWav(base64, sampleRate = 24000) {
-  const binary = atob(base64);
-  const pcm = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-  const header = new ArrayBuffer(44);
-  const view = new DataView(header);
-  const text = (value, offset) => [...value].forEach((char, index) => view.setUint8(offset + index, char.charCodeAt(0)));
-  text('RIFF', 0); view.setUint32(4, 36 + pcm.length, true); text('WAVE', 8); text('fmt ', 12); view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true);
-  view.setUint16(32, 2, true); view.setUint16(34, 16, true); text('data', 36); view.setUint32(40, pcm.length, true);
-  return new Blob([header, pcm], { type: 'audio/wav' });
+async function providerError(response, label) {
+  const payload = await response.json().catch(() => ({}));
+  const message = String(payload?.error?.message || '').replace(/[\r\n]+/g, ' ').slice(0, 300);
+  return new Error(`${label} ${response.status}${message ? ` : ${message}` : ''}`);
 }
 
 export async function onRequestPost({ request, env }) {
   const body = await request.json().catch(() => ({}));
   const text = String(body.text || '').trim();
   if (!text) return json({ error: 'Le script est vide.' }, 400);
-  if (!env.GEMINI_API_KEY) return json({ error: 'English TTS is not configured.' }, 503);
-  const model = env.GEMINI_TTS_MODEL || 'gemini-2.5-flash-preview-tts';
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
+  if (!env.GEMINI_API_KEY) return json({ error: 'La génération vocale n’est pas configurée sur le serveur.' }, 503);
+  if (text.length > 12000) return json({ error: 'Le script est trop long pour une seule génération vocale. Réduisez-le à 12 000 caractères maximum.' }, 413);
+
+  const requestedModel = String(env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts');
+  const model = /^gemini-3\.8-flash(?:-lite)?-tts$/.test(requestedModel) ? requestedModel : 'gemini-3.8-flash-tts';
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
   try {
-    const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Charon' } } } } }) });
-    if (!response.ok) throw new Error(`Gemini TTS ${response.status}`);
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      signal: AbortSignal.timeout(55_000),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        input: [{ type: 'user_input', content: [{ type: 'text', text, annotations: [{ type: 'speech_metadata', style: 'Clear, natural English documentary narration with measured pacing.' }] }] }],
+        response_format: { type: 'audio' },
+        generation_config: { speech_config: [{ voice: 'Charon' }] },
+      }),
+    });
+    if (!response.ok) throw await providerError(response, 'Gemini TTS');
     const data = await response.json();
-    const audio = data.candidates?.[0]?.content?.parts?.find((part) => part.inlineData)?.inlineData;
-    if (!audio?.data) throw new Error('Gemini TTS returned no audio');
-    const mime = String(audio.mimeType || 'audio/L16;codec=pcm;rate=24000');
-    const body = mime.startsWith('audio/L16') ? pcmToWav(audio.data, Number(mime.match(/rate=(\d+)/)?.[1] || 24000)) : new Blob([Uint8Array.from(atob(audio.data), (char) => char.charCodeAt(0))], { type: mime });
-    return new Response(body, { headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store', 'X-Voice-Language': 'en-US' } });
-  } catch {
-    return json({ error: 'English voice generation failed.' }, 502);
+    const audio = data.steps?.flatMap((step) => Array.isArray(step.content) ? step.content : []).find((item) => item.type === 'audio' && item.data);
+    if (!audio?.data) throw new Error('Gemini TTS a répondu sans piste audio. Vérifiez l’accès au modèle TTS pour cette clé API.');
+    const bytes = Uint8Array.from(atob(audio.data), (char) => char.charCodeAt(0));
+    return new Response(bytes, { headers: { 'Content-Type': audio.mime_type || audio.mimeType || 'audio/wav', 'Cache-Control': 'no-store', 'X-Voice-Language': 'en-US' } });
+  } catch (error) {
+    const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+    const detail = timedOut ? 'Délai maximal de 55 secondes dépassé.' : String(error?.message || 'Erreur inconnue').slice(0, 400);
+    return json({ error: timedOut ? 'La génération vocale a dépassé le délai autorisé.' : 'La génération vocale Gemini a échoué.', detail }, timedOut ? 504 : 502);
   }
 }
