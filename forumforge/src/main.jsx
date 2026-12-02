@@ -65,6 +65,18 @@ const STORAGE_KEY = 'forumforge-project-v1';
 const DEMO_ANIME = { title: 'Jujutsu Kaisen', japaneseTitle: '呪術廻戦', synopsis: 'A supernatural action anime where character choices and world rules fuel as many debates as battles.', source: 'Déduit de la requête et des discussions sélectionnées', confidence: 'ÉLEVÉE', coverUrl: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg' };
 const THEME_ART = { ending: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg', theory: 'https://cdn.myanimelist.net/images/anime/1286/99889l.jpg', character: 'https://cdn.myanimelist.net/images/anime/1244/138851l.jpg', powerscaling: 'https://cdn.myanimelist.net/images/anime/1079/138100l.jpg', adaptation: 'https://cdn.myanimelist.net/images/anime/1440/128879l.jpg', hidden: 'https://cdn.myanimelist.net/images/anime/1806/126216l.jpg' };
 const NAV_ITEMS = [];
+const IMAGE_SUGGESTIONS = [
+  'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg',
+  'https://cdn.myanimelist.net/images/anime/1286/99889l.jpg',
+  'https://cdn.myanimelist.net/images/anime/1244/138851l.jpg',
+  'https://cdn.myanimelist.net/images/anime/1079/138100l.jpg',
+];
+
+function suggestionsForTheme(themeId) {
+  const primary = THEME_ART[themeId] || IMAGE_SUGGESTIONS[0];
+  return [primary, ...IMAGE_SUGGESTIONS.filter((url) => url !== primary)].slice(0, 3);
+}
+
 const THEMES = [
   { id: 'ending', index: '01', eyebrow: 'ENDING DEBATE', title: 'The ending that divides fans', description: 'Pourquoi une conclusion peut-elle rendre une communauté impossible à départager ?', query: 'anime fin controversée débat forum', tone: 'coral', meta: 'Debate · 5 scenes' },
   { id: 'theory', index: '02', eyebrow: 'THEORY / CLUE', title: 'The theory that holds up', description: 'Recouper les indices, les contre-arguments et le détail que tout le monde a oublié.', query: 'anime théorie indices explication forum', tone: 'ink', meta: 'Theory · 4 scenes' },
@@ -197,11 +209,19 @@ function App() {
   }
 
   function selectTheme(theme) {
+    const suggestions = suggestionsForTheme(theme.id);
     setQuery(theme.query);
+    setAnime({ ...DEMO_ANIME, title: theme.title, synopsis: theme.description, coverUrl: THEME_ART[theme.id], source: 'Theme suggestion · forum research runs in the background' });
+    setScenes(SCENES.map((scene, index) => ({ ...scene, imageUrl: suggestions[index % suggestions.length], suggestions })));
     setView('studio');
     setSection('production');
     setStage('collect');
-    notify(`Thème « ${theme.title} » sélectionné · prêt à lancer`);
+    setWizardStep('script');
+    setScriptReady(false);
+    setVoiceReady(false);
+    setVoicePaused(false);
+    setVideoUrl('');
+    notify(`Theme “${theme.title}” selected`);
   }
 
   function toggleSource(id) {
@@ -491,12 +511,13 @@ function App() {
   }
 
   const wizardSteps = [{id:'script',label:'Script'},{id:'voice',label:'Voice-over'},{id:'visuals',label:'Illustrations'},{id:'done',label:'Final video'}];
+  const wizardIndex = wizardSteps.findIndex((step) => step.id === wizardStep);
   async function makeScript(){setBusy(true);try{const r=await fetch('/api/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query})});const d=await r.json();const found=d.sources?.length?d.sources:DEMO_SOURCES;setSources(found);const a=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sources:found})});const ad=await a.json();setAnalysis(ad.analysis||DEMO_ANALYSIS);setScript(ad.analysis?.script||DEMO_ANALYSIS.script)}catch{setScript(DEMO_ANALYSIS.script);notify('Script de démonstration prêt')}finally{setScriptReady(true);setBusy(false)}}
   if (view === 'themes') return <ThemeLibrary onSelect={selectTheme} />;
-  return <div className="wizard-shell"><header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><span className="wizard-format">ANIME VIDEO · 16:9</span><button className="back-link" onClick={()=>setView('themes')}>Change theme</button></header><main className="wizard-main"><div className="wizard-progress">{wizardSteps.map((step,i)=><div className={`wizard-progress-item ${wizardStep===step.id?'active':''}`} key={step.id}><span>0{i+1}</span><b>{step.label}</b></div>)}</div><section className="wizard-anime"><img src={anime.coverUrl} alt={anime.title}/><div><span className="kicker">SELECTED THEME</span><h1>{anime.title}</h1><p>{anime.synopsis}</p></div></section>
+  return <div className="wizard-shell"><header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><span className="wizard-format">ANIME VIDEO · 16:9</span><button className="back-link" onClick={()=>setView('themes')}>Change theme</button></header><main className="wizard-main"><div className="wizard-progress">{wizardSteps.map((step,i)=>{const reachable=i<=wizardIndex;return <button type="button" className={`wizard-progress-item ${wizardStep===step.id?'active':''} ${i<wizardIndex?'done':''}`} disabled={!reachable} onClick={()=>reachable&&setWizardStep(step.id)} key={step.id}><span>0{i+1}</span><b>{step.label}</b></button>})}</div><section className="wizard-anime"><img src={anime.coverUrl} alt={anime.title}/><div><span className="kicker">SELECTED THEME</span><h1>{anime.title}</h1><p>{anime.synopsis}</p></div></section>
   {wizardStep==='script'&&<section className="wizard-step"><span className="kicker">STEP 01</span><h2>Generate the script</h2><p className="step-intro">Public discussions are analyzed in the background to build a clear narrative.</p>{!scriptReady?<button className="main-action" onClick={makeScript} disabled={busy}>{busy?'Generating…':'Generate the script'} <Icon name="arrow"/></button>:<><textarea className="wizard-script" value={script} onChange={e=>setScript(e.target.value)}/><button className="main-action" onClick={()=>setWizardStep('voice')}>Continue to voice-over <Icon name="arrow"/></button></>}</section>}
   {wizardStep==='voice'&&<section className="wizard-step"><span className="kicker">STEP 02</span><h2>Prepare the voice-over</h2><p className="step-intro">Generate an English narration, then listen when you are ready.</p><div className="voice-card"><button className="voice-action" onClick={generateVoice} disabled={busy}>{busy?'Generating…':voiceReady?'Regenerate voice-over':'Generate voice-over'}</button>{voiceReady&&<><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying?'pause':'play'}/> {voicePlaying?'Pause':voicePaused?'Resume':'Play'}</button><span>English · {wordCount} words</span></>}</div><button className="main-action" onClick={()=>{if(!voiceReady)return notify('Generate the voice-over first');setWizardStep('visuals');setScenes((list)=>list.map((scene)=>({...scene,imageUrl:scene.imageUrl||anime.coverUrl})));}}>Continue to illustrations <Icon name="arrow"/></button></section>}
-  {wizardStep==='visuals'&&<section className="wizard-step"><span className="kicker">STEP 03</span><h2>Choose illustrations</h2><p className="step-intro">Horizontal anime images will accompany each scene with zoom and dolly motion.</p><div className="visual-grid">{scenes.map(scene=><article className="visual-card" key={scene.id}><div className="visual-preview" style={scene.imageUrl?{backgroundImage:`url(${scene.imageUrl})`}:{}}><span>{String(scene.id).padStart(2,'0')}</span></div><b>{scene.title}</b><small>Zoom / dézoom</small><input type="file" accept="image/*" onChange={e=>handleSceneImage(scene.id,e)}/></article>)}</div><button className="main-action" onClick={generateVideo} disabled={renderingVideo}>{renderingVideo?'Rendering…':'Generate final video'} <Icon name="play"/></button></section>}
+  {wizardStep==='visuals'&&<section className="wizard-step"><span className="kicker">STEP 03</span><h2>Choose illustrations</h2><p className="step-intro">Horizontal anime images will accompany each scene with zoom and dolly motion.</p><div className="visual-grid">{scenes.map(scene=><article className="visual-card" key={scene.id}><div className="visual-preview" style={scene.imageUrl?{backgroundImage:`url(${scene.imageUrl})`}:{}}><span>{String(scene.id).padStart(2,'0')}</span></div><b>{scene.title}</b><small>Zoom / dolly motion</small><div className="image-options">{(scene.suggestions||IMAGE_SUGGESTIONS).filter(Boolean).map((url,index)=><button type="button" className={`image-option ${scene.imageUrl===url?'selected':''}`} key={url} onClick={()=>updateScene(scene.id,'imageUrl',url)}><img src={url} alt={`Suggested image ${index+1}`}/><span>{scene.imageUrl===url?'Selected':'Use image'}</span></button>)}</div><label className="upload-label">Upload your own<input type="file" accept="image/*" onChange={e=>handleSceneImage(scene.id,e)}/></label></article>)}</div><button className="main-action" onClick={generateVideo} disabled={renderingVideo}>{renderingVideo?'Rendering…':'Generate final video'} <Icon name="play"/></button></section>}
   {wizardStep==='done'&&videoUrl&&<section className="wizard-step"><span className="kicker">STEP 04 · COMPLETE</span><h2>Your video is ready</h2><p className="step-intro">Your landscape edit includes the illustrations and English voice-over.</p><video className="final-video" controls src={videoUrl}/><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Download video</a></section>}</main>{toast&&<div className="toast">{toast}</div>}</div>;
 }
 
