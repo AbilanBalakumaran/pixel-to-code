@@ -63,15 +63,15 @@ test('seeded library selection varies by generation, is repeatable, and avoids d
   assert.notDeepEqual(a, b);
 });
 
-test('global and scene exclusions are honored and exhausted pool reuses only when necessary', async () => {
+test('global and scene exclusions are honored until exhausted, then a verified image is reused', async () => {
   const excluded = ANIME_LIBRARIES['One Piece'].slice(0, 8).map((entry) => entry.url);
   const result = await findStoryboardImages({ anime: 'One Piece', excludeUrls: excluded.slice(0, 7), scenes: [
     { id: 1, excludeUrls: [excluded[7]] }, { id: 2 },
   ] }, {}, { fetchImpl: () => assert.fail('No external API expected') });
   const selected = result.body.imagesByScene.map((item) => item.images[0]).filter(Boolean);
-  assert.deepEqual(result.body.imagesByScene[0].images, []);
-  assert.ok(selected.every((url) => !excluded.slice(0, 7).includes(url)));
-  assert.equal(selected.length, 1);
+  assert.ok(result.body.imagesByScene[0].images.length > 0);
+  assert.ok(selected.every((url) => ANIME_LIBRARIES['One Piece'].some((entry) => entry.url === url)));
+  assert.equal(selected.length, 2);
 });
 
 
@@ -96,4 +96,20 @@ test('One Piece diversification keeps verified same-series alternatives after ex
   assert.ok(body.imagesByScene.every((scene) => scene.images.every((url) => !previouslyUsed.includes(url))));
   assert.equal(body.imagesByScene[0].images[0], '/anime-images/one-piece/04.jpg');
   assert.equal(body.imagesByScene[1].images[0], '/anime-images/one-piece/08.jpg');
+});
+
+test('all previously used One Piece images still fall back to a phrase-matched image other than the current one', async () => {
+  const allImages = ANIME_LIBRARIES['One Piece'].map((entry) => entry.url);
+  const { body } = await findStoryboardImages({
+    anime: 'One Piece', useLibrary: true, useCatalog: false,
+    scenes: [{
+      id: 1, title: 'Phrase 1', narration: 'Luffy arrive à Egghead.',
+      currentImageUrl: '/anime-images/one-piece/02.jpg', excludeUrls: allImages,
+    }],
+  }, {}, { useLibrary: true, useCatalog: false });
+  const result = body.imagesByScene[0];
+  assert.equal(body.mode, 'curated-library');
+  assert.ok(result.images.length > 0);
+  assert.equal(result.images[0], '/anime-images/one-piece/04.jpg');
+  assert.ok(!result.images.includes('/anime-images/one-piece/02.jpg'));
 });

@@ -635,6 +635,7 @@ function App() {
           method: 'POST', signal: AbortSignal.timeout(60_000), headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ anime: title, useLibrary: true, useCatalog: !diversify, scenes: batch.map((scene) => ({
             id: scene.id, title: scene.title, narration: scene.narration,
+            currentImageUrl: scene.imageUrl || '',
             excludeUrls: [...new Set([...globallyExcluded, ...(replace ? [scene.imageUrl] : []), ...(scene.imageHistory || [])].filter(Boolean))],
           })) }),
         });

@@ -280,7 +280,18 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, 
         const sceneOffset = Number.isInteger(Number(scene?.id)) && Number(scene.id) > 0 ? Number(scene.id) - 1 : index;
         const sceneExcluded = [...globalExcluded, ...(Array.isArray(scene?.excludeUrls) ? scene.excludeUrls : [])];
         const choices = libraryImagesForScene(identity.title, scene, sceneOffset, { seed, excludeUrls: sceneExcluded, usedUrls: globallyUsed });
-        const available = choices;
+        // If prior renders and this scene's history exhausted the pool, relax old
+        // exclusions but still avoid the image currently on screen. Rank the
+        // reserve against the phrase again so the fallback stays scene-relevant.
+        const available = choices.length ? choices : libraryImagesForScene(identity.title, {
+          ...scene,
+          // Plan-level exclusions are also history; clear them only for fallback.
+          excludeUrls: [],
+        }, sceneOffset, {
+          seed,
+          excludeUrls: scene?.currentImageUrl ? [scene.currentImageUrl] : [],
+          usedUrls: globallyUsed,
+        });
         const selection = available[0];
         if (selection) globallyUsed.add(selection.url);
         const ordered = selection ? [selection, ...choices.filter((entry) => entry.url !== selection.url)] : choices;
