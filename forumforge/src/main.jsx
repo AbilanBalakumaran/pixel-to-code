@@ -64,7 +64,6 @@ const SOURCE_FILTERS = [
   { id: 'blogs', label: 'Articles', types: ['Article', 'Blog'] },
   { id: 'videos', label: 'Vidéos', types: ['Vidéo'] },
 ];
-const ANIME_SUGGESTIONS = ['One Piece', 'Naruto', 'Demon Slayer', 'Attack on Titan', 'My Hero Academia', 'Dragon Ball'];
 // v2 intentionally drops the legacy demo project that could lock the anime to Jujutsu Kaisen.
 const STORAGE_KEY = 'forumforge-project-v3';
 const DEMO_ANIME = { title: 'Jujutsu Kaisen', japaneseTitle: '呪術廻戦', synopsis: 'A supernatural action anime where character choices and world rules fuel as many debates as battles.', source: 'Déduit de la requête et des discussions sélectionnées', confidence: 'ÉLEVÉE', coverUrl: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg' };
@@ -631,6 +630,7 @@ function App() {
   const wizardIndex = wizardSteps.findIndex((step) => step.id === wizardStep);
   async function makeScript() {
     const epoch = imageEpoch.current;
+    if (!anime.title.trim()) return notify('Tapez d’abord le nom de l’anime, par exemple « One Piece ».');
     setBusy(true);
     try {
       const response = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, anime: anime.title.trim() }) });
@@ -669,10 +669,10 @@ function App() {
   <section className={`wizard-anime ${!anime.coverUrl ? 'without-cover' : ''}`}>
     {anime.coverUrl && <img src={anime.coverUrl} alt={anime.title} onError={() => setAnime((current) => ({ ...current, coverUrl: '' }))} />}
     <div><span className="kicker">ANIME TRAITÉ</span><h1>{anime.title || 'Choisissez un anime'}</h1><p>{anime.synopsis}</p>
-      <label className="anime-title-field">Anime traité · détection automatique depuis les sources
-        <input aria-label="Anime traité" value={anime.title} onChange={(event) => changeAnime(event.target.value)} placeholder="Ex. One Piece" disabled={busy || renderingVideo} />
+      <label className="anime-title-field">Rechercher un anime dans les articles
+        <input autoFocus aria-label="Rechercher un anime dans les articles" value={anime.title} onChange={(event) => changeAnime(event.target.value)} placeholder="Tapez un anime, ex. One Piece" disabled={busy || renderingVideo} />
       </label>
-      {!anime.title && <div className="anime-choices" aria-label="Anime proposés"><span>{animeChoices.length ? 'Anime détectés dans les discussions' : 'Ou choisissez un anime à rechercher dans les discussions'}</span><div>{(animeChoices.length ? animeChoices : ANIME_SUGGESTIONS).map((title) => <button type="button" key={title} onClick={() => chooseDetectedAnime(title)} disabled={busy || renderingVideo}>{title}</button>)}</div></div>}
+      {!anime.title && animeChoices.length > 0 && <div className="anime-choices" aria-label="Anime détectés"><span>Anime détectés dans les titres des articles</span><div>{animeChoices.map((title) => <button type="button" key={title} onClick={() => chooseDetectedAnime(title)} disabled={busy || renderingVideo}>{title}</button>)}</div></div>}
       {sources.length > 0 && <div className="article-results" aria-label="Articles trouvés"><span>ARTICLES RETENUS · TITRE VÉRIFIÉ</span>{sources.map((source) => <a key={source.id} href={source.url} target="_blank" rel="noreferrer"><b>{source.title}</b><small>{source.domain} · Anime détecté : {source.anime || 'non identifié'}</small></a>)}</div>}
     </div>
   </section>
