@@ -45,7 +45,8 @@ const SOURCE_FILTERS = [
   { id: 'videos', label: 'Vidéos', types: ['Vidéo'] },
 ];
 const STORAGE_KEY = 'forumforge-project-v1';
-
+const DEMO_ANIME = { title: 'Jujutsu Kaisen', japaneseTitle: '呪術廻戦', synopsis: 'Un anime d’action surnaturelle où les choix des personnages et les règles de leur monde nourrissent autant les débats que les combats.', source: 'Déduit de la requête et des discussions sélectionnées', confidence: 'ÉLEVÉE', coverUrl: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg' };
+const NAV_ITEMS = [{ id: 'production', label: 'Production', icon: 'play' }, { id: 'subjects', label: 'Sujets', icon: 'search' }, { id: 'history', label: 'Historique', icon: 'history' }, { id: 'settings', label: 'Paramètres', icon: 'settings' }];
 const THEMES = [
   { id: 'ending', index: '01', eyebrow: 'DÉBAT / FIN', title: 'Les fins qui divisent', description: 'Pourquoi une conclusion peut-elle rendre une communauté impossible à départager ?', query: 'anime fin controversée débat forum', tone: 'coral', meta: 'Débat · 5 scènes' },
   { id: 'theory', index: '02', eyebrow: 'THÉORIE / INDICE', title: 'La théorie qui tient debout', description: 'Recouper les indices, les contre-arguments et le détail que tout le monde a oublié.', query: 'anime théorie indices explication forum', tone: 'ink', meta: 'Théorie · 4 scènes' },
@@ -64,6 +65,8 @@ function Icon({ name, size = 18 }) {
     play: <path d="m9 6 9 6-9 6V6Z" />,
     pause: <><path d="M8 6v12" /><path d="M16 6v12" /></>,
     download: <><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M4 20h16" /></>,
+    history: <><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /><path d="M12 7v5l3 2" /></>,
+    settings: <><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z" /><path d="M19 12h2M3 12h2M12 3v2M12 19v2" /></>,
     check: <path d="m5 12 4 4L19 6" />,
     plus: <><path d="M12 5v14" /><path d="M5 12h14" /></>,
   };
@@ -99,6 +102,9 @@ function App() {
   const [activeScene, setActiveScene] = useState(2);
   const [scenes, setScenes] = useState(SCENES);
   const [view, setView] = useState('themes');
+  const [section, setSection] = useState('subjects');
+  const [anime, setAnime] = useState(DEMO_ANIME);
+  const [visuals, setVisuals] = useState([]);
   const [videoUrl, setVideoUrl] = useState('');
   const [renderingVideo, setRenderingVideo] = useState(false);
   const [providers, setProviders] = useState({ tavily: false, gemini: false, voice: false });
@@ -277,12 +283,27 @@ function App() {
     notify('Storyboard horizontal prêt · chaque scène peut recevoir son visuel');
   }
 
+  function addVisual(url) {
+    if (url && !visuals.includes(url)) setVisuals((current) => [...current, url]);
+  }
+
+  function reorderScene(id, direction) {
+    setScenes((current) => {
+      const index = current.findIndex((scene) => scene.id === id);
+      const nextIndex = index + direction;
+      if (index < 0 || nextIndex < 0 || nextIndex >= current.length) return current;
+      const next = [...current];
+      [next[index], next[nextIndex]] = [next[nextIndex], next[index]];
+      return next;
+    });
+  }
+
   function handleSceneImage(id, event) {
     const file = event.target.files?.[0];
     if (!file || !file.type.startsWith('image/')) return notify('Choisissez un fichier image valide');
     if (file.size > 8 * 1024 * 1024) return notify('Image trop lourde · utilisez un fichier de moins de 8 Mo');
     const reader = new FileReader();
-    reader.onload = () => updateScene(id, 'imageUrl', String(reader.result));
+    reader.onload = () => { const url = String(reader.result); addVisual(url); updateScene(id, 'imageUrl', url); };
     reader.readAsDataURL(file);
   }
 
