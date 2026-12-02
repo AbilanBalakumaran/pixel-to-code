@@ -134,7 +134,7 @@ function App() {
   const imageLocks = useRef(new Set());
   const imageVersions = useRef(new Map());
   const animeManuallySelected = useRef(false);
-  const [toast, setToast] = useState('Mode démo prêt · les clés API restent côté serveur');
+  const [toast, setToast] = useState('');
   const [activeScene, setActiveScene] = useState(2);
   const [scenes, setScenes] = useState(SCENES);
   const [view, setView] = useState('studio');
@@ -678,7 +678,7 @@ function App() {
   <section className={`wizard-anime ${!anime.coverUrl ? 'without-cover' : ''}`}>
     {anime.coverUrl && <img src={anime.coverUrl} alt={anime.title} onError={() => setAnime((current) => ({ ...current, coverUrl: '' }))} />}
     <div><span className="kicker">ANIME TRAITÉ</span><h1>{anime.title || 'Choisissez un anime'}</h1><p>{anime.synopsis}</p>
-      <label className="anime-title-field">Rechercher un anime dans les articles
+      <label className="anime-title-field">Rechercher un anime dans les articles <span className="provider-status">{providers.tavily ? 'TAVILY CONNECTÉ' : 'CONNEXION TAVILY…'}</span>
         <div className="anime-search-row"><input autoFocus aria-label="Rechercher un anime dans les articles" value={anime.title} onChange={(event) => changeAnime(event.target.value)} placeholder="Tapez un anime, ex. One Piece" disabled={busy || renderingVideo} /><button type="button" onClick={searchArticles} disabled={busy || renderingVideo}>{busy ? 'Recherche…' : 'Rechercher'} <Icon name="search" size={14}/></button></div>
       </label>
       <div className="anime-choices" aria-label="Suggestions d’anime"><span>{animeChoices.length ? 'Anime détectés et suggestions à rechercher' : 'Suggestions à rechercher'}</span><div>{[...new Set([...animeChoices, ...ANIME_SUGGESTIONS])].map((title) => <button type="button" key={title} onClick={() => chooseDetectedAnime(title)} disabled={busy || renderingVideo}>{title}</button>)}</div></div>
