@@ -628,8 +628,7 @@ function App() {
 
   const wizardSteps = [{id:'script',label:'Script'},{id:'voice',label:'Voice-over'},{id:'visuals',label:'Illustrations'},{id:'done',label:'Final video'}];
   const wizardIndex = wizardSteps.findIndex((step) => step.id === wizardStep);
-  async function makeScript() {
-    const epoch = imageEpoch.current;
+  async function searchArticles() {
     if (!anime.title.trim()) return notify('Tapez d’abord le nom de l’anime, par exemple « One Piece ».');
     setBusy(true);
     try {
@@ -637,28 +636,38 @@ function App() {
       if (!response.ok) throw new Error('Source search failed');
       const data = await response.json();
       const found = Array.isArray(data.sources) ? selectAnimeSources(data.sources, anime.title) : [];
-      if (!found.length) {
-        const detectedSources = Array.isArray(data.sources) ? data.sources : [];
-        setSources(detectedSources);
-        setSelectedIds(new Set());
-        setBusy(false);
-        return notify(detectedSources.length && !anime.title ? 'Plusieurs anime ont été détectés · choisissez celui à traiter.' : 'Aucune conversation ne correspond à cet anime.');
-      }
-      const analysisResponse = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: found, anime: anime.title }) });
+      setSources(found);
+      setSelectedIds(new Set(found.map((source) => source.id)));
+      setScriptReady(false);
+      notify(found.length ? `${found.length} article${found.length > 1 ? 's' : ''} retenu${found.length > 1 ? 's' : ''} · choisissez-en un pour générer le script.` : 'Aucun article ne contient cet anime dans son titre.');
+    } catch {
+      setSources([]);
+      setSelectedIds(new Set());
+      notify('Recherche Tavily indisponible · aucun article de démonstration ne sera utilisé.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function makeScript(source) {
+    const epoch = imageEpoch.current;
+    if (!anime.title.trim()) return notify('Tapez d’abord le nom de l’anime, par exemple « One Piece ».');
+    if (!source) return notify('Choisissez un article pour générer le script.');
+    setBusy(true);
+    try {
+      const analysisResponse = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: [source], anime: anime.title }) });
       if (!analysisResponse.ok) throw new Error('Analysis failed');
       const result = await analysisResponse.json();
       if (epoch !== imageEpoch.current) return;
-      setSources(found);
+      setSelectedIds(new Set([source.id]));
       setAnalysis(result.analysis || DEMO_ANALYSIS);
       setScript(result.analysis?.script || DEMO_ANALYSIS.script);
       if (!animeManuallySelected.current && result.analysis?.anime) changeAnime(result.analysis.anime, false);
       setScriptReady(true);
     } catch {
       if (epoch === imageEpoch.current) {
-        setSources([]);
-        setSelectedIds(new Set());
         setScriptReady(false);
-        notify('Recherche des forums indisponible · aucune discussion de démonstration ne sera utilisée.');
+        notify('Génération du script impossible pour cet article.');
       }
     } finally {
       setBusy(false);
@@ -672,10 +681,9 @@ function App() {
         <input autoFocus aria-label="Rechercher un anime dans les articles" value={anime.title} onChange={(event) => changeAnime(event.target.value)} placeholder="Tapez un anime, ex. One Piece" disabled={busy || renderingVideo} />
       </label>
       {!anime.title && animeChoices.length > 0 && <div className="anime-choices" aria-label="Anime détectés"><span>Anime détectés dans les titres des articles</span><div>{animeChoices.map((title) => <button type="button" key={title} onClick={() => chooseDetectedAnime(title)} disabled={busy || renderingVideo}>{title}</button>)}</div></div>}
-      {sources.length > 0 && <div className="article-results" aria-label="Articles trouvés"><span>ARTICLES RETENUS · TITRE VÉRIFIÉ</span>{sources.map((source) => <a key={source.id} href={source.url} target="_blank" rel="noreferrer"><b>{source.title}</b><small>{source.domain} · Anime détecté : {source.anime || 'non identifié'}</small></a>)}</div>}
     </div>
   </section>
-  {anime.title.trim() && wizardStep==='script'&&<section className="wizard-step"><span className="kicker">STEP 01</span><h2>Generate the script</h2><p className="step-intro">Articles are searched with Tavily and kept only when the anime appears in the main title.</p>{!scriptReady?<button className="main-action" onClick={makeScript} disabled={busy}>{busy?'Searching articles…':'Search articles and generate the script'} <Icon name="arrow"/></button>:<><textarea className="wizard-script" value={script} onChange={e=>setScript(e.target.value)}/><button className="main-action" onClick={()=>setWizardStep('voice')}>Continue to voice-over <Icon name="arrow"/></button></>}</section>}
+  {anime.title.trim() && wizardStep==='script'&&<section className="wizard-step"><span className="kicker">STEP 01</span><h2>Choose an article, then generate the script</h2><p className="step-intro">Tavily keeps only articles whose main title contains <b>{anime.title}</b>. Generate the video script from the article you choose.</p>{!sources.length && <button className="main-action" onClick={searchArticles} disabled={busy}>{busy?'Searching articles…':'Search articles with Tavily'} <Icon name="arrow"/></button>}{sources.length > 0 && !scriptReady && <div className="article-results" aria-label="Articles trouvés"><span>ARTICLES RETENUS · TITRE VÉRIFIÉ</span>{sources.map((source) => <article key={source.id}><a href={source.url} target="_blank" rel="noreferrer"><b>{source.title}</b><small>{source.domain} · Anime détecté : {source.anime || 'non identifié'}</small></a><button type="button" onClick={() => makeScript(source)} disabled={busy}>Générer le script vidéo <Icon name="arrow" size={15}/></button></article>)}</div>}{scriptReady&&<><textarea className="wizard-script" value={script} onChange={e=>setScript(e.target.value)}/><button className="main-action" onClick={()=>setWizardStep('voice')}>Continue to voice-over <Icon name="arrow"/></button></>}</section>}
   {wizardStep==='voice'&&<section className="wizard-step"><span className="kicker">STEP 02</span><h2>Prepare the voice-over</h2><p className="step-intro">Generate an English narration, then listen when you are ready.</p><div className="voice-card"><button className="voice-action" onClick={generateVoice} disabled={busy}>{busy?'Generating…':voiceReady?'Regenerate voice-over':'Generate voice-over'}</button>{voiceReady&&<><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying?'pause':'play'}/> {voicePlaying?'Pause':voicePaused?'Resume':'Play'}</button><span>English · {wordCount} words</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); }} preload="auto" /></div><button className="main-action" onClick={()=>{if(!voiceReady)return notify('Generate the voice-over first');setWizardStep('visuals');if(!imageSearchDone) searchOnlineImages();}}>Continue to illustrations <Icon name="arrow"/></button></section>}
   {wizardStep === 'visuals' && <section className="wizard-step">
     <span className="kicker">STEP 03</span><h2>Une image par plan</h2>

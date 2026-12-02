@@ -16,8 +16,12 @@
 .anime-choices button:hover { background: var(--yellow); color: #000; }
 .article-results { display: grid; gap: 7px; margin-top: 18px; }
 .article-results > span { color: var(--yellow); font: 9px var(--mono); letter-spacing: .08em; }
+.article-results > article { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: stretch; }
 .article-results a { display: block; padding: 9px 10px; border-left: 2px solid var(--yellow); background: var(--bg); color: var(--text); text-decoration: none; }
 .article-results a:hover { background: #222228; }
+.article-results article > button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 10px; border: 1px solid var(--yellow); background: transparent; color: var(--yellow); font: 10px var(--body); white-space: nowrap; }
+.article-results article > button:hover:not(:disabled) { background: var(--yellow); color: #000; }
+.article-results article > button:disabled { opacity: .55; cursor: wait; }
 .article-results b, .article-results small { display: block; }
 .article-results b { font-size: 12px; line-height: 1.3; }
 .article-results small { margin-top: 4px; color: var(--dim); font: 9px var(--mono); }
