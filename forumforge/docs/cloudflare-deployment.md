@@ -30,7 +30,7 @@ Les clés Tavily et Gemini ne doivent pas être ajoutées aux secrets GitHub si 
 
 ## Vérification
 
-Après le premier push, GitHub doit afficher le workflow **Deploy ForumForge to Cloudflare Pages** dans l’onglet Actions. Une fois terminé, le déploiement est disponible sur le domaine Pages du projet `forumforge`. Un push qui ne touche que KinetiSVG ne déclenche pas ce workflow grâce au filtre `paths`.
+Après le premier push, GitHub doit afficher le workflow **Deploy ForumForge to Cloudflare Pages** dans l’onglet Actions. Une fois terminé, le déploiement est disponible sur le domaine Pages du projet `forumforge`. Le workflow ne se déclenche que lorsque les fichiers ForumForge ou sa configuration de déploiement changent.
 
 ## Sources officielles
 
