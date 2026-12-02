@@ -1,0 +1,135 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cleanNarration, narrationGroups } from '../lib/narration.js';
+
+test('both APIs return arrays and accept empty input', () => {
+  for (const value of ['', '   ', null, undefined, '\r\n']) {
+    assert.deepEqual(cleanNarration(value), []);
+    assert.deepEqual(narrationGroups(value), []);
+  }
+});
+
+test('standalone English and French structural labels never become narration', () => {
+  const script = `HOOK\nA community debate is growing.\nCONTEXT\nFans disagree about the ending.\nDEVELOPMENT\nEach side makes different arguments.\nTRANSITION\nBoth sides use the same word.\nCONCLUSION\nWhich interpretation works for you?\nACCROCHE\nCONTEXTE\nDÉVELOPPEMENT\nDEVELOPPEMENT\nINTRODUCTION\nÉTAPE 1: INTRODUCTION`;
+  assert.deepEqual(cleanNarration(script), [
+    'A community debate is growing.',
+    'Fans disagree about the ending.',
+    'Each side makes different arguments.',
+    'Both sides use the same word.',
+    'Which interpretation works for you?',
+  ]);
+});
+
+test('Markdown headings, bold labels, step titles and numbered labels disappear', () => {
+  const script = `# Conclusion\n**Conclusion:**\n## Step 1: Introduction\n**Étape 2 : Développement**\n1. HOOK\n2) CONTEXT\n(3) DEVELOPMENT\nIV. TRANSITION\n5 - CONCLUSION\n[6] CONCLUSION\nA) INTRODUCTION\nA real sentence remains here.`;
+  assert.deepEqual(cleanNarration(script), ['A real sentence remains here.']);
+});
+
+test('inline labels keep their narration, including Markdown and nested step labels', () => {
+  const script = `CONCLUSION: What do you think?\n**HOOK:** This debate matters to fans.\n### CONTEXT: Fans discuss the final chapter.\nStep 1: Introduction: Here is the actual narration.\n2. **DÉVELOPPEMENT :** Les avis divergent sur cette fin.\nÉtape 3 — Conclusion : Que pensez-vous de cette fin ?`;
+  assert.deepEqual(cleanNarration(script), [
+    'What do you think?',
+    'This debate matters to fans.',
+    'Fans discuss the final chapter.',
+    'Here is the actual narration.',
+    'Les avis divergent sur cette fin.',
+    'Que pensez-vous de cette fin ?',
+  ]);
+});
+
+test('real sentences starting with section words are never truncated', () => {
+  const script = `In conclusion, this matters.\nConclusion is not always simple.\nContext matters more than ever.\nDevelopment takes time and patience.\nLa conclusion reste un vrai débat.\nStep 1 changes everything for us.\nWe discuss the conclusion: it is disputed.`;
+  assert.deepEqual(cleanNarration(script), script.split('\n'));
+});
+
+test('multiple inline labels on one line are removed at sentence boundaries', () => {
+  assert.deepEqual(cleanNarration('HOOK: Why does this ending divide fans? CONCLUSION: What do you think?'), [
+    'Why does this ending divide fans?', 'What do you think?',
+  ]);
+});
+
+test('Markdown is removed while visible factual text and numbers remain intact', () => {
+  const script = '> **Dr. Smith** reported **3.14** dollars in [the U.S.](https://example.com)\n- The result is *important* and `verified`.\n---\nThe expression is 2 * 3 = 6.\nPrices rose by 12.5% in 2024.';
+  assert.deepEqual(cleanNarration(script), [
+    'Dr. Smith reported 3.14 dollars in the U.S.',
+    'The result is important and verified.',
+    'The expression is 2 * 3 = 6.',
+    'Prices rose by 12.5% in 2024.',
+  ]);
+});
+
+test('usual English abbreviations, initials, and decimals do not create false sentences', () => {
+  assert.deepEqual(cleanNarration('Mr. Smith met Dr. Jones. They discussed the U.S. policy and 3.14 dollars. Prof. Green cited J. R. R. Tolkien. Use e.g. apples and i.e. common fruit. The meeting starts at 5 p.m. today.'), [
+    'Mr. Smith met Dr. Jones.',
+    'They discussed the U.S. policy and 3.14 dollars.',
+    'Prof. Green cited J. R. R. Tolkien.',
+    'Use e.g. apples and i.e. common fruit.',
+    'The meeting starts at 5 p.m. today.',
+  ]);
+});
+
+test('an acronym can end a sentence before a clear new sentence', () => {
+  assert.deepEqual(cleanNarration('He lives in the U.S. It is a large country. U.S. Congress discussed the report.'), [
+    'He lives in the U.S.', 'It is a large country.', 'U.S. Congress discussed the report.',
+  ]);
+});
+
+test('sentence punctuation retains closing quotes and brackets', () => {
+  assert.deepEqual(cleanNarration('She said, "This really matters!" (Does it matter?) « Est-ce vraiment important ? » The answer is still unknown.'), [
+    'She said, "This really matters!"', '(Does it matter?)', '« Est-ce vraiment important ? »', 'The answer is still unknown.',
+  ]);
+  assert.deepEqual(cleanNarration('First sentence ends here. "The next sentence is quoted."'), [
+    'First sentence ends here.', '"The next sentence is quoted."',
+  ]);
+});
+
+test('sentence splitting supports question marks, exclamations, lowercase starts and unpunctuated tails', () => {
+  assert.deepEqual(cleanNarration('A first sentence ends here. another sentence begins here! Is the final result ready? This is an unpunctuated ending'), [
+    'A first sentence ends here.', 'another sentence begins here!', 'Is the final result ready?', 'This is an unpunctuated ending',
+  ]);
+});
+
+test('long sentences get one image group each, without arbitrary character chunking', () => {
+  const script = 'This sentence has four words. This second sentence is deliberately much longer and must remain a single image group. Are you really sure?';
+  assert.deepEqual(narrationGroups(script), cleanNarration(script));
+});
+
+test('sentences of exactly three words or fewer merge with the following sentence', () => {
+  assert.deepEqual(narrationGroups('Why? This ending divides the community. Not at all. Fans defend very different readings.'), [
+    'Why? This ending divides the community.',
+    'Not at all. Fans defend very different readings.',
+  ]);
+});
+
+test('consecutive short sentences attach to the next long sentence', () => {
+  assert.deepEqual(narrationGroups('Wait. Why not? Not at all. This is the full explanation.'), [
+    'Wait. Why not? Not at all. This is the full explanation.',
+  ]);
+});
+
+test('a trailing short sentence or chain attaches to the preceding group', () => {
+  assert.deepEqual(narrationGroups('Fans disagree about the ending. The debate will continue tomorrow. Why? Not today.'), [
+    'Fans disagree about the ending.', 'The debate will continue tomorrow. Why? Not today.',
+  ]);
+});
+
+test('a script containing only short sentences retains every word in one group', () => {
+  assert.deepEqual(narrationGroups('Yes. Why not? Never again.'), ['Yes. Why not? Never again.']);
+  assert.deepEqual(narrationGroups('Why?'), ['Why?']);
+});
+
+test('word counting handles contractions, French apostrophes, acronyms and decimals', () => {
+  assert.deepEqual(narrationGroups("Don't stop now. This argument deserves more context. L'histoire continue encore. Les lecteurs en parlent souvent. U.S. policy matters. The full report explains this. Only 3.14 dollars. The actual amount stays unchanged."), [
+    "Don't stop now. This argument deserves more context.",
+    "L'histoire continue encore. Les lecteurs en parlent souvent.",
+    'U.S. policy matters. The full report explains this.',
+    'Only 3.14 dollars. The actual amount stays unchanged.',
+  ]);
+});
+
+test('cleaning is idempotent and grouping preserves the complete cleaned narration', () => {
+  const script = '**HOOK:** Why? Fans disagree about the ending.\n# CONCLUSION\nIn conclusion, this matters. Not always.';
+  const clean = cleanNarration(script);
+  assert.deepEqual(cleanNarration(clean.join(' ')), clean);
+  assert.equal(narrationGroups(script).join(' '), clean.join(' '));
+});

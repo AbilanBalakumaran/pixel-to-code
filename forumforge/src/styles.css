@@ -47,3 +47,21 @@
 @keyframes image-search-spin { to { transform: rotate(360deg); } }
 @media (max-width: 480px) { .visual-grid { grid-template-columns: 1fr; } .visual-preview { min-height: 150px; } .scene-text-overlay p { font-size: 12px; } }
 @media (prefers-reduced-motion: reduce) { .replace-image:disabled .icon { animation: none; } }
+
+/* Match the gentle movements burned into the Canvas export. */
+.visual-image { will-change: transform; animation-timing-function: ease-in-out; animation-iteration-count: infinite; animation-direction: alternate; }
+.visual-image.motion-zoom-in { animation-name: shot-zoom-in; }
+.visual-image.motion-zoom-out { animation-name: shot-zoom-out; }
+.visual-image.motion-pan-left { animation-name: shot-pan-left; }
+.visual-image.motion-pan-right { animation-name: shot-pan-right; }
+.visual-image.motion-drift-up { animation-name: shot-drift-up; }
+.visual-image.motion-drift-down { animation-name: shot-drift-down; }
+@keyframes shot-zoom-in { from { transform: scale(1.05); } to { transform: scale(1.14); } }
+@keyframes shot-zoom-out { from { transform: scale(1.14); } to { transform: scale(1.05); } }
+@keyframes shot-pan-left { from { transform: scale(1.10) translateX(1.5%); } to { transform: scale(1.10) translateX(-1.5%); } }
+@keyframes shot-pan-right { from { transform: scale(1.10) translateX(-1.5%); } to { transform: scale(1.10) translateX(1.5%); } }
+@keyframes shot-drift-up { from { transform: scale(1.10) translateY(1.5%); } to { transform: scale(1.10) translateY(-1.5%); } }
+@keyframes shot-drift-down { from { transform: scale(1.10) translateY(-1.5%); } to { transform: scale(1.10) translateY(1.5%); } }
+.voice-card { flex-wrap: wrap; }
+.caption-label textarea[readonly] { color: var(--muted); cursor: default; }
+@media (prefers-reduced-motion: reduce) { .visual-image { animation: none; transform: scale(1.05); } }

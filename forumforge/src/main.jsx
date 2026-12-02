@@ -4,6 +4,11 @@ import './styles.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, withLibraryImages } from './scene-images.js';
 import { findAnimeCatalogImages } from '../lib/anilist-images.js';
 import { selectAnimeSources } from '../lib/source-selection.js';
+import { narrationGroups } from '../lib/narration.js';
+import { spokenNarration as cleanNarration } from '../lib/narration-text.js';
+import { assembleSentenceAudio, encodeMonoWav, shotAtTime } from './audio-timeline.js';
+import { buildNarrationScenes, avoidAdjacentDuplicates } from './narration-scenes.js';
+import { imageMotionRect } from './image-motion.js';
 
 const DEMO_SOURCES = [];
 
@@ -127,6 +132,10 @@ function App() {
   const [voiceReady, setVoiceReady] = useState(false);
   const [voiceAudioUrl, setVoiceAudioUrl] = useState('');
   const voiceAudioRef = useRef(null);
+  const voiceCache = useRef(new Map());
+  const [voiceTimeline, setVoiceTimeline] = useState([]);
+  const [voiceProgress, setVoiceProgress] = useState('');
+  const [voicedScript, setVoicedScript] = useState('');
   const [imageSearchBusy, setImageSearchBusy] = useState(false);
   const [imageSearchDone, setImageSearchDone] = useState(false);
   const [replacingSceneIds, setReplacingSceneIds] = useState(new Set());
@@ -262,6 +271,9 @@ function App() {
     setVoiceReady(false);
     setVideoUrl('');
     if (manual) setWizardStep('script');
+    setVoiceTimeline([]);
+    setVoicedScript('');
+    setVoiceAudioUrl('');
   }
 
   function toggleSource(id) {
@@ -327,7 +339,7 @@ function App() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error([data.error, data.detail].filter(Boolean).join(' — ') || `Erreur d’analyse (${response.status}).`);
       setAnalysis(data.analysis || DEMO_ANALYSIS);
-      setScript(data.analysis?.script || DEMO_ANALYSIS.script);
+      editScript(cleanNarration(data.analysis?.script || DEMO_ANALYSIS.script));
       updateProviderState(data);
       setTab('analysis');
       setStage('analyze');
@@ -344,27 +356,87 @@ function App() {
     notify('Script sauvegardé dans le dossier de production');
   }
 
+  function editScript(value) {
+    setScript(value);
+    setVoiceReady(false);
+    setVoiceTimeline([]);
+    setVoiceAudioUrl('');
+    setVideoUrl('');
+    setVoicePlaying(false);
+    setVoicePaused(false);
+  }
+
   async function generateVoice() {
-    if (!script.trim()) return notify('Generate a script before creating the voice-over');
+    if (busy) return;
+    const spokenText = cleanNarration(script);
+    const groups = narrationGroups(spokenText);
+    if (!groups.length) return notify('Écrivez la narration avant de générer la voix off.');
+    const epoch = imageEpoch.current;
+    const controller = new AbortController();
+    let audioContext;
     setBusy(true);
+    setVoiceReady(false);
+    setVoiceProgress(`0 / ${groups.length} phrases`);
     try {
-      const spokenText = script.replace(/^\s*(?:#{1,6}\s*)?(?:\*\*)?\s*(HOOK|CONTEXT|DEVELOPMENT|TRANSITION|CONCLUSION)\s*(?:\*\*)?\s*:?[ \t]*/gim, '').replace(/\n{3,}/g, '\n\n').trim();
-      const response = await fetch('/api/voice', { method: 'POST', signal: AbortSignal.timeout(60_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: spokenText, language: 'en-US' }) });
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error([data.error, data.detail].filter(Boolean).join(' — ') || `Erreur vocale (${response.status}).`);
-      }
-      const blob = await response.blob();
-      if (!blob.type.startsWith('audio/')) throw new Error('Le serveur n’a pas renvoyé de fichier audio.');
-      if (voiceAudioUrl) URL.revokeObjectURL(voiceAudioUrl);
+      audioContext = new AudioContext({ sampleRate: 24000 });
+      const tracks = new Array(groups.length);
+      let cursor = 0;
+      let completed = 0;
+      // Two bounded requests, never a request for every phrase at once.
+      const worker = async () => {
+        while (cursor < groups.length && !controller.signal.aborted) {
+          const index = cursor++;
+          const text = groups[index];
+          let track = voiceCache.current.get(text);
+          if (!track) {
+            const response = await fetch('/api/voice', {
+              method: 'POST', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]),
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ text, language: 'en-US' }),
+            });
+            if (!response.ok) {
+              const failure = await response.json().catch(() => ({}));
+              throw new Error([failure.error, failure.detail].filter(Boolean).join(' — ') || `Erreur vocale (${response.status}).`);
+            }
+            const blob = await response.blob();
+            if (!blob.type.startsWith('audio/') || !blob.size) throw new Error('Le serveur n’a pas renvoyé de piste audio valide.');
+            const decoded = await audioContext.decodeAudioData(await blob.arrayBuffer());
+            const samples = new Float32Array(decoded.length);
+            for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
+              const values = decoded.getChannelData(channel);
+              for (let frame = 0; frame < samples.length; frame++) samples[frame] += values[frame] / decoded.numberOfChannels;
+            }
+            track = { text, samples, sampleRate: decoded.sampleRate };
+            voiceCache.current.set(text, track);
+          }
+          tracks[index] = track;
+          completed++;
+          if (epoch === imageEpoch.current) setVoiceProgress(`${completed} / ${groups.length} phrases`);
+        }
+      };
+      const workers = Array.from({ length: Math.min(2, groups.length) }, () => worker().catch((error) => { controller.abort(); throw error; }));
+      const results = await Promise.allSettled(workers);
+      const failed = results.find((result) => result.status === 'rejected');
+      if (failed) throw failed.reason;
+      if (epoch !== imageEpoch.current) return;
+      const assembled = assembleSentenceAudio(tracks);
+      const blob = new Blob([encodeMonoWav(assembled.samples, assembled.sampleRate)], { type: 'audio/wav' });
       setVoiceAudioUrl(URL.createObjectURL(blob));
+      setVoiceTimeline(assembled.timeline);
+      setVoicedScript(spokenText);
+      setScenes(buildNarrationScenes(assembled.timeline, scenes, anime.title));
+      setImageSearchDone(false);
+      setVideoUrl('');
       setVoiceReady(true);
+      setVoicePlaying(false);
       setVoicePaused(false);
-      notify('English voice-over generated and ready for the final video.');
+      notify(`Voix off prête · ${groups.length} plans calés sur les phrases, sans titres d’étapes.`);
     } catch (error) {
       setVoiceReady(false);
       notify(`Génération vocale impossible : ${error.message || 'connexion au serveur échouée.'}`);
     } finally {
+      if (audioContext) await audioContext.close();
+      setVoiceProgress('');
       setBusy(false);
     }
   }
@@ -425,19 +497,26 @@ function App() {
           return { id: scene.id, anime: title, images: rotated.filter((url) => !seen.has(url)) };
         }) };
       } else {
-        const response = await fetch('/api/images', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ anime: title, scenes: targetScenes.map((scene) => ({
-            id: scene.id, title: scene.title, narration: scene.narration,
-            excludeUrls: [...new Set([...(replace ? [scene.imageUrl] : []), ...(scene.imageHistory || [])].filter(Boolean))],
-          })) }),
-        });
-        if (!response.ok) throw new Error('Image search failed');
-        data = await response.json();
+        const imagesByScene = [];
+        for (let offset = 0; offset < targetScenes.length; offset += 20) {
+          if (epoch !== imageEpoch.current) return;
+          const batch = targetScenes.slice(offset, offset + 20);
+          const response = await fetch('/api/images', {
+            method: 'POST', signal: AbortSignal.timeout(60_000), headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ anime: title, scenes: batch.map((scene) => ({
+              id: scene.id, title: scene.title, narration: scene.narration,
+              excludeUrls: [...new Set([...(replace ? [scene.imageUrl] : []), ...(scene.imageHistory || [])].filter(Boolean))],
+            })) }),
+          });
+          if (!response.ok) throw new Error('Image search failed');
+          const result = await response.json();
+          imagesByScene.push(...(result.imagesByScene || []));
+        }
+        data = { imagesByScene };
       }
       if (epoch !== imageEpoch.current) return;
       const results = Array.isArray(data.imagesByScene) ? data.imagesByScene : [];
-      setScenes((current) => applySceneImageResults(current, results, title, targetScenes.map((scene) => scene.id), replace));
+      setScenes((current) => avoidAdjacentDuplicates(applySceneImageResults(current, results, title, targetScenes.map((scene) => scene.id), replace), title));
       setImageSearchDone(true);
       const hasImages = results.some((result) => animeIdentity(result.anime) === animeIdentity(title) && result.images?.length);
       notify(hasImages ? `Images de ${title} prêtes · une image par plan` : `Aucune image confirmée pour ${title}. Relancez la recherche pour réessayer.`);
@@ -477,134 +556,127 @@ function App() {
   }
 
   function discardBrokenImage(id, failedUrl) {
-    setScenes((current) => current.map((scene) => {
-      return scene.id === id ? discardSceneImage(scene, failedUrl, anime.title) : scene;
+    setScenes((current) => current.map((scene, index) => {
+      if (scene.id !== id) return scene;
+      const updated = discardSceneImage(scene, failedUrl, anime.title);
+      const neighbours = new Set([current[index - 1]?.imageUrl, current[index + 1]?.imageUrl]);
+      if (!updated.imageUrl || !neighbours.has(updated.imageUrl)) return updated;
+      const alternate = sceneImageCandidates(updated).find((url) => !neighbours.has(url));
+      return alternate ? selectSceneImage(updated, alternate, anime.title) : updated;
     }));
   }
 
   async function generateVideo() {
     if (renderingVideo) return;
-    if (!voiceAudioUrl) return notify('Generate the English voice-over before rendering the video.');
+    if (!voiceReady || !voiceAudioUrl || !voiceTimeline.length) return notify('Régénérez la voix off pour synchroniser chaque phrase avec son image.');
+    if (cleanNarration(script) !== voicedScript || scenes.length !== voiceTimeline.length || scenes.some((scene, index) => scene.narration !== voiceTimeline[index].text)) return notify('Le script a changé. Régénérez la voix off avant le rendu.');
     if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) return notify('Ce navigateur ne peut pas exporter la vidéo. Utilisez Chrome ou Edge.');
+    let audioContext;
+    let audioSource;
+    let stream;
+    let recorder;
+    let animationFrame;
     setRenderingVideo(true);
-    notify('Rendu vidéo en cours · création des scènes et des sous-titres');
+    notify('Rendu vidéo · une image par phrase avec zooms et déplacements doux.');
     try {
-      await fetch('/api/render', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scenes: scenesForApi(), script }) });
+      audioContext = new AudioContext();
+      await audioContext.resume();
       const canvas = document.createElement('canvas');
       canvas.width = 1280;
       canvas.height = 720;
       const context = canvas.getContext('2d');
       if (!context || !scenes.length) throw new Error('Storyboard vide');
-
-      const loadSafeImage = async (scene) => {
-        for (const url of sceneImageCandidates(scene)) {
-          const image = await new Promise((resolve) => {
-            const candidate = new Image();
-            const renderUrl = url.startsWith('data:') || url.startsWith('/') ? url : `/api/image-proxy?url=${encodeURIComponent(url)}`;
-            candidate.onload = () => {
-              try {
-                const probe = document.createElement('canvas');
-                probe.width = 2;
-                probe.height = 2;
-                const probeContext = probe.getContext('2d');
-                probeContext.drawImage(candidate, 0, 0, 2, 2);
-                probeContext.getImageData(0, 0, 1, 1);
-                resolve(candidate);
-              } catch {
-                resolve(null);
-              }
-            };
-            candidate.onerror = () => resolve(null);
-            candidate.src = renderUrl;
-          });
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = 'high';
+      const imagePromises = new Map();
+      const loadImage = (url) => {
+        if (!imagePromises.has(url)) imagePromises.set(url, new Promise((resolve) => {
+          const candidate = new Image();
+          const timer = setTimeout(() => { candidate.onload = null; candidate.onerror = null; resolve(null); }, 12000);
+          const finish = (result) => { clearTimeout(timer); resolve(result); };
+          candidate.onload = () => {
+            try {
+              const probe = document.createElement('canvas');
+              probe.width = 2; probe.height = 2;
+              const probeContext = probe.getContext('2d');
+              probeContext.drawImage(candidate, 0, 0, 2, 2);
+              probeContext.getImageData(0, 0, 1, 1);
+              finish(candidate);
+            } catch { finish(null); }
+          };
+          candidate.onerror = () => finish(null);
+          candidate.src = url.startsWith('data:') || url.startsWith('/') ? url : `/api/image-proxy?url=${encodeURIComponent(url)}`;
+        }));
+        return imagePromises.get(url);
+      };
+      const loadSafeImage = async (scene, previousUrl) => {
+        const candidates = sceneImageCandidates(scene);
+        const ordered = [...candidates.filter((url) => url !== previousUrl), ...candidates.filter((url) => url === previousUrl)];
+        for (const url of ordered) {
+          const image = await loadImage(url);
           if (image) return image;
         }
         return null;
       };
-      const loadedImages = new Map(await Promise.all(scenes.map(async (scene) => [scene.id, await loadSafeImage(scene)])));
-      const missingSceneTitles = scenes.filter((scene) => !loadedImages.get(scene.id)).map((scene) => scene.title || `#${scene.id}`);
-      if (missingSceneTitles.length) {
-        notify(`Rendu annulé pour éviter un écran noir : image introuvable pour ${missingSceneTitles.join(', ')}. Relancez la recherche d’images.`);
-        setRenderingVideo(false);
-        return;
+      const loadedImages = [];
+      for (const scene of scenes) {
+        const previousUrl = loadedImages.at(-1)?.getAttribute('src');
+        loadedImages.push(await loadSafeImage(scene, previousUrl));
       }
-      const audioContext = new AudioContext();
+      const missing = scenes.filter((scene, index) => !loadedImages[index]);
+      if (missing.length) throw new Error(`Image introuvable pour ${missing.map((scene) => scene.title).join(', ')}. Relancez la recherche d’images.`);
       const audioBuffer = await audioContext.decodeAudioData(await (await fetch(voiceAudioUrl)).arrayBuffer());
-      const baseDurations = scenes.map((scene) => Math.max(2, Number(scene.seconds) || 4));
-      const baseTotal = baseDurations.reduce((sum, seconds) => sum + seconds, 0);
-      const durationScale = Math.max(1, audioBuffer.duration / baseTotal);
-      const durations = baseDurations.map((seconds) => seconds * durationScale);
-      const totalDuration = durations.reduce((sum, seconds) => sum + seconds, 0) * 1000;
       const canvasStream = canvas.captureStream(30);
       const audioDestination = audioContext.createMediaStreamDestination();
-      const audioSource = audioContext.createBufferSource();
+      audioSource = audioContext.createBufferSource();
       audioSource.buffer = audioBuffer;
       audioSource.connect(audioDestination);
-      const stream = new MediaStream([...canvasStream.getVideoTracks(), ...audioDestination.stream.getAudioTracks()]);
-      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
-      const recorder = new MediaRecorder(stream, { mimeType });
+      stream = new MediaStream([...canvasStream.getVideoTracks(), ...audioDestination.stream.getAudioTracks()]);
+      const mimeType = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find((type) => MediaRecorder.isTypeSupported(type));
+      if (!mimeType) throw new Error('Ce navigateur ne prend pas en charge l’export WebM.');
+      recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 5000000 });
       const chunks = [];
-      const wrap = (text, maxChars) => {
-        const words = String(text || '').split(/\s+/);
-        const lines = [];
-        let line = '';
-        words.forEach((word) => {
-          if ((line + ' ' + word).trim().length > maxChars) {
-            if (line) lines.push(line);
-            line = word;
-          } else line = `${line} ${word}`.trim();
-        });
-        if (line) lines.push(line);
-        return lines.slice(0, 3);
+      const draw = (seconds) => {
+        const { index, progress } = shotAtTime(voiceTimeline, seconds);
+        const image = loadedImages[index];
+        const { x, y, width, height } = imageMotionRect(image.width, image.height, canvas.width, canvas.height, progress, index);
+        context.drawImage(image, x, y, width, height);
       };
-      const drawCover = (image) => {
-        const scale = Math.max(canvas.width / image.width, canvas.height / image.height);
-        const width = image.width * scale;
-        const height = image.height * scale;
-        context.drawImage(image, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
-      };
-      const draw = (elapsed) => {
-        let offset = 0;
-        let sceneIndex = scenes.length - 1;
-        scenes.some((scene, index) => {
-          const sceneDuration = durations[index] * 1000;
-          if (elapsed < offset + sceneDuration) { sceneIndex = index; return true; }
-          offset += sceneDuration;
-          return false;
-        });
-        const scene = scenes[sceneIndex] || scenes[0];
-        const image = loadedImages.get(scene.id);
-        context.fillStyle = '#000';
-        context.fillRect(0, 0, 1280, 720);
-        if (image) drawCover(image);
-      };
+      draw(0); // Capture a populated first frame, never a black canvas.
       const videoReady = new Promise((resolve, reject) => {
         recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
         recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
-        recorder.onerror = () => reject(new Error('Le navigateur a interrompu le rendu vidéo'));
+        recorder.onerror = () => reject(new Error('Le navigateur a interrompu le rendu vidéo.'));
       });
       recorder.start();
-      audioSource.start(0);
-      const started = performance.now();
-      const animate = (now) => {
-        const elapsed = now - started;
-        draw(elapsed);
-        if (elapsed < totalDuration) requestAnimationFrame(animate); else recorder.stop();
+      const started = audioContext.currentTime;
+      audioSource.start(started);
+      audioSource.onended = () => {
+        draw(audioBuffer.duration);
+        if (recorder.state !== 'inactive') recorder.stop();
       };
-      requestAnimationFrame(animate);
+      const animate = () => {
+        // Audio clock drives every cut; UI frame delays cannot shift narration.
+        draw(Math.max(0, audioContext.currentTime - started));
+        if (recorder.state !== 'inactive') animationFrame = requestAnimationFrame(animate);
+      };
+      animationFrame = requestAnimationFrame(animate);
       const blob = await videoReady;
-      stream.getTracks().forEach((track) => track.stop());
-      audioSource.stop();
-      await audioContext.close();
+      if (videoUrl) URL.revokeObjectURL(videoUrl);
       setVideoUrl(URL.createObjectURL(blob));
       setWizardStep('done');
       setStage('montage');
-      setRenderingVideo(false);
-      notify('Video ready · English narration is embedded in the WebM.');
+      notify('Vidéo prête · images animées et changements calés sur chaque phrase.');
     } catch (error) {
       console.error('[video]', error);
+      notify(`Rendu impossible : ${error.message || 'vérifiez les images et réessayez.'}`);
+    } finally {
+      if (animationFrame) cancelAnimationFrame(animationFrame);
+      if (recorder && recorder.state !== 'inactive') recorder.stop();
+      stream?.getTracks().forEach((track) => track.stop());
+      if (audioSource) { audioSource.onended = null; try { audioSource.stop(); } catch {} }
+      if (audioContext) await audioContext.close();
       setRenderingVideo(false);
-      notify('Rendu impossible · vérifiez les images (URL CORS ou fichiers locaux) et réessayez');
     }
   }
 
@@ -649,7 +721,7 @@ function App() {
     if (!source) return notify('Choisissez un article pour générer le script.');
     setBusy(true);
     try {
-      const analysisResponse = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: [source], anime: anime.title }) });
+      const analysisResponse = await fetch('/api/analyze', { method: 'POST', signal: AbortSignal.timeout(35_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: [source], anime: anime.title }) });
       if (!analysisResponse.ok) {
         const failure = await analysisResponse.json().catch(() => ({}));
         throw new Error(failure.detail ? `${failure.error || 'Analyse de l’article impossible'} (${failure.detail})` : (failure.error || 'Analyse de l’article impossible'));
@@ -658,7 +730,7 @@ function App() {
       if (epoch !== imageEpoch.current) return;
       setSelectedIds(new Set([source.id]));
       setAnalysis(result.analysis || DEMO_ANALYSIS);
-      setScript(result.analysis?.script || DEMO_ANALYSIS.script);
+      editScript(cleanNarration(result.analysis?.script || DEMO_ANALYSIS.script));
       if (!animeManuallySelected.current && result.analysis?.anime) changeAnime(result.analysis.anime, false);
       setScriptReady(true);
     } catch (error) {
@@ -670,7 +742,7 @@ function App() {
       setBusy(false);
     }
   }
-  return <div className="wizard-shell"><header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><span className="wizard-format">ANIME VIDEO · 16:9</span></header><main className="wizard-main"><div className="wizard-progress">{wizardSteps.map((step,i)=>{const reachable=i<=wizardIndex;return <button type="button" className={`wizard-progress-item ${wizardStep===step.id?'active':''} ${i<wizardIndex?'done':''}`} disabled={!reachable} onClick={()=>reachable&&setWizardStep(step.id)} key={step.id}><span>0{i+1}</span><b>{step.label}</b></button>})}</div>
+  return <div className="wizard-shell"><header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><span className="wizard-format">ANIME VIDEO · 16:9</span></header><main className="wizard-main"><div className="wizard-progress">{wizardSteps.map((step,i)=>{const reachable=i<=wizardIndex;return <button type="button" className={`wizard-progress-item ${wizardStep===step.id?'active':''} ${i<wizardIndex?'done':''}`} disabled={!reachable || busy || renderingVideo} onClick={()=>reachable&&setWizardStep(step.id)} key={step.id}><span>0{i+1}</span><b>{step.label}</b></button>})}</div>
   <section className={`wizard-anime ${!anime.coverUrl ? 'without-cover' : ''}`}>
     {anime.coverUrl && <img src={anime.coverUrl} alt={anime.title} onError={() => setAnime((current) => ({ ...current, coverUrl: '' }))} />}
     <div><span className="kicker">ANIME TRAITÉ</span><h1>{anime.title || 'Choisissez un anime'}</h1><p>{anime.synopsis}</p>
@@ -680,11 +752,11 @@ function App() {
       <div className="anime-choices" aria-label="Suggestions d’anime"><span>{animeChoices.length ? 'Anime détectés et suggestions à rechercher' : 'Suggestions à rechercher'}</span><div>{[...new Set([...animeChoices, ...ANIME_SUGGESTIONS])].map((title) => <button type="button" key={title} onClick={() => chooseDetectedAnime(title)} disabled={busy || renderingVideo}>{title}</button>)}</div></div>
     </div>
   </section>
-  {anime.title.trim() && wizardStep==='script'&&<section className="wizard-step"><span className="kicker">STEP 01</span><h2>Choose an article, then generate the script</h2><p className="step-intro">Tavily keeps only articles whose main title contains <b>{anime.title}</b>. Generate the video script from the article you choose.</p>{sources.length > 0 && !scriptReady && <div className="article-results" aria-label="Articles trouvés"><span>ARTICLES RETENUS · TITRE VÉRIFIÉ</span>{sources.map((source) => <article key={source.id}><a href={source.url} target="_blank" rel="noreferrer"><b>{source.title}</b><small>{source.domain} · Anime détecté : {source.anime || 'non identifié'}</small></a><button type="button" onClick={() => makeScript(source)} disabled={busy}>Générer le script vidéo <Icon name="arrow" size={15}/></button></article>)}</div>}{scriptReady&&<><textarea className="wizard-script" value={script} onChange={e=>setScript(e.target.value)}/><button className="main-action" onClick={()=>setWizardStep('voice')}>Continue to voice-over <Icon name="arrow"/></button></>}</section>}
-  {wizardStep==='voice'&&<section className="wizard-step"><span className="kicker">STEP 02</span><h2>Prepare the voice-over</h2><p className="step-intro">Generate an English narration, then listen when you are ready.</p><div className="voice-card"><button className="voice-action" onClick={generateVoice} disabled={busy}>{busy?'Generating…':voiceReady?'Regenerate voice-over':'Generate voice-over'}</button>{voiceReady&&<><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying?'pause':'play'}/> {voicePlaying?'Pause':voicePaused?'Resume':'Play'}</button><span>English · {wordCount} words</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); }} preload="auto" /></div><button className="main-action" onClick={()=>{if(!voiceReady)return notify('Generate the voice-over first');setWizardStep('visuals');if(!imageSearchDone) searchOnlineImages();}}>Continue to illustrations <Icon name="arrow"/></button></section>}
+  {anime.title.trim() && wizardStep==='script'&&<section className="wizard-step"><span className="kicker">STEP 01</span><h2>Choose an article, then generate the script</h2><p className="step-intro">Tavily keeps only articles whose main title contains <b>{anime.title}</b>. Generate the video script from the article you choose.</p>{sources.length > 0 && !scriptReady && <div className="article-results" aria-label="Articles trouvés"><span>ARTICLES RETENUS · TITRE VÉRIFIÉ</span>{sources.map((source) => <article key={source.id}><a href={source.url} target="_blank" rel="noreferrer"><b>{source.title}</b><small>{source.domain} · Anime détecté : {source.anime || 'non identifié'}</small></a><button type="button" onClick={() => makeScript(source)} disabled={busy}>Générer le script vidéo <Icon name="arrow" size={15}/></button></article>)}</div>}{scriptReady&&<><textarea className="wizard-script" value={script} onChange={e=>editScript(e.target.value)} disabled={busy || renderingVideo}/><button className="main-action" disabled={busy || renderingVideo} onClick={()=>setWizardStep('voice')}>Continue to voice-over <Icon name="arrow"/></button></>}</section>}
+  {wizardStep==='voice'&&<section className="wizard-step"><span className="kicker">STEP 02</span><h2>Prepare the voice-over</h2><p className="step-intro">Narration naturelle sans titres d’étapes. Chaque phrase reçoit sa durée audio réelle ; les fragments de trois mots ou moins sont regroupés. Une requête vocale par phrase, deux au maximum à la fois ; les phrases déjà générées sont réutilisées.</p><div className="voice-card"><button className="voice-action" onClick={generateVoice} disabled={busy}>{busy ? (voiceProgress || 'Generating…') : voiceReady ? 'Regenerate voice-over' : 'Generate voice-over'}</button>{voiceReady&&<><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying?'pause':'play'}/> {voicePlaying?'Pause':voicePaused?'Resume':'Play'}</button><span>English · {wordCount} words</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); }} preload="auto" /></div><button className="main-action" disabled={busy || !voiceReady} onClick={()=>{if(!voiceReady)return notify('Generate the voice-over first');setWizardStep('visuals');if(!imageSearchDone) searchOnlineImages();}}>Continue to illustrations <Icon name="arrow"/></button></section>}
   {wizardStep === 'visuals' && <section className="wizard-step">
-    <span className="kicker">STEP 03</span><h2>Une image par plan</h2>
-    <p className="step-intro">Les images de {anime.title} sont recherchées et ajoutées automatiquement. Cliquez sur l’icône ↻ d’un plan pour choisir une autre image.</p>
+    <span className="kicker">STEP 03</span><h2>Une image par phrase</h2>
+    <p className="step-intro">Les images de {anime.title} changent à la fin de chaque phrase et restent en mouvement : zoom, dézoom ou déplacement léger. Les phrases très courtes partagent leur plan avec la suivante. Cliquez sur ↻ pour changer une image.</p>
     <div className="image-search-bar" role="status">
       <span>{imageSearchBusy ? `Recherche d’images de ${anime.title}…` : `${anime.title} uniquement · aucun mélange de séries`}</span>
       {scenes.some((scene) => !scene.imageUrl) && <button type="button" onClick={searchOnlineImages} disabled={imageSearchBusy || replacingSceneIds.size > 0}>Rechercher les images manquantes</button>}
@@ -695,16 +767,16 @@ function App() {
         return <article className="visual-card" key={scene.id} aria-busy={loading}>
           <div className="visual-preview">
             {scene.imageUrl
-              ? <img className="visual-image" src={scene.imageUrl} alt={`${anime.title} — plan ${scene.id} : ${scene.title}`} onError={() => discardBrokenImage(scene.id, scene.imageUrl)} />
+              ? <img className={`visual-image motion-${scene.motion}`} style={{ animationDuration: `${scene.seconds || 4}s` }} src={scene.imageUrl} alt={`${anime.title} — plan ${scene.id} : ${scene.title}`} onError={() => discardBrokenImage(scene.id, scene.imageUrl)} />
               : <div className="visual-empty">{loading ? 'Recherche…' : `Aucune image confirmée de ${anime.title}`}</div>}
             <span className="scene-number">{String(scene.id).padStart(2, '0')}</span>
             <button className="replace-image" type="button" aria-label={`Changer l’image du plan ${scene.id}`} title={`Autre image de ${anime.title}`} disabled={loading} onClick={() => replaceSceneImage(scene.id)}>
               <Icon name="refresh" size={17} />
             </button>
-            {scene.imageUrl && <div className="scene-text-overlay"><span>TEXT TO ANIMATE</span><p>{scene.narration || scene.description}</p></div>}
+            {scene.imageUrl && <div className="scene-text-overlay"><span>PHRASE NARRÉE</span><p>{scene.narration || scene.description}</p></div>}
           </div>
-          <b>{scene.title}</b><small>{scene.imageSource === 'upload' ? 'Image importée' : anime.title} · 16:9</small>
-          <label className="caption-label">Animated text<textarea value={scene.narration || ''} onChange={(event) => updateScene(scene.id, 'narration', event.target.value)} /></label>
+          <b>{scene.title}</b><small>{scene.imageSource === 'upload' ? 'Image importée' : anime.title} · {Number(scene.seconds || 0).toFixed(2)} s · {scene.motion}</small>
+          <label className="caption-label">Phrase de voix off<textarea value={scene.narration || ''} readOnly title="Modifiez le script puis régénérez la voix off pour changer cette phrase." /></label>
         </article>;
       })}
     </div>

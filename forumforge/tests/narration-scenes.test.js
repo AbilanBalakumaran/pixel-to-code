@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildNarrationScenes, avoidAdjacentDuplicates } from '../src/narration-scenes.js';
+
+const timeline = Array.from({ length: 12 }, (_, index) => ({ text: `Narration sentence number ${index + 1}.`, start: index * 3, end: index * 3 + 3, seconds: 3 }));
+
+test('every narration group becomes a shot instead of stretching five fixed scenes', () => {
+  const scenes = buildNarrationScenes(timeline, [], 'Dragon Ball');
+  assert.equal(scenes.length, 12);
+  for (let index = 0; index < scenes.length; index++) {
+    assert.equal(scenes[index].narration, timeline[index].text);
+    assert.equal(scenes[index].seconds, 3);
+    assert.equal(scenes[index].start, timeline[index].start);
+    assert.match(scenes[index].imageUrl, /^\/anime-images\/dragon-ball\//);
+    if (index) assert.notEqual(scenes[index].imageUrl, scenes[index - 1].imageUrl);
+  }
+  assert.deepEqual(scenes.slice(0, 6).map((scene) => scene.motion), ['zoom-in', 'zoom-out', 'pan-left', 'pan-right', 'drift-up', 'drift-down']);
+});
+
+test('rebuilding narration cannot leak an image from a different anime', () => {
+  const previous = [{ id: 1, imageUrl: 'https://example.org/one-piece.jpg', imageSource: 'search', animeContext: 'One Piece', narration: timeline[0].text }];
+  const scenes = buildNarrationScenes(timeline, previous, 'Naruto');
+  assert.ok(scenes.every((scene) => !scene.imageUrl));
+});
+
+test('rebuilding retains the existing same-anime image choices where no bundled library is available', () => {
+  const previous = [1, 2].map((id) => ({ id, imageUrl: `https://example.org/naruto-${id}.jpg`, imageSource: 'search', animeContext: 'Naruto' }));
+  const scenes = buildNarrationScenes(timeline.slice(0, 3), previous, 'Naruto');
+  assert.ok(scenes.every((scene) => scene.animeContext === 'Naruto'));
+  assert.notEqual(scenes[0].imageUrl, scenes[1].imageUrl);
+  assert.notEqual(scenes[1].imageUrl, scenes[2].imageUrl);
+});
+
+
+test('fallback results cannot leave two identical neighbouring images if an alternative is available', () => {
+  const scenes = [
+    { id: 1, imageUrl: 'https://example.org/naruto-1.jpg', suggestions: ['https://example.org/naruto-1.jpg', 'https://example.org/naruto-2.jpg'] },
+    { id: 2, imageUrl: 'https://example.org/naruto-1.jpg', suggestions: ['https://example.org/naruto-1.jpg', 'https://example.org/naruto-2.jpg'] },
+  ];
+  const result = avoidAdjacentDuplicates(scenes, 'Naruto');
+  assert.notEqual(result[0].imageUrl, result[1].imageUrl);
+  assert.equal(result[1].animeContext, 'Naruto');
+  assert.equal(scenes[1].imageUrl, scenes[0].imageUrl);
+});

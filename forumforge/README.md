@@ -1,8 +1,8 @@
 # ForumForge
 
-ForumForge est un studio web qui transforme des échanges publics sur un anime en script vidéo, voix off de prévisualisation et storyboard de montage horizontal.
+ForumForge est un studio web qui transforme des échanges publics sur un anime en script vidéo, voix off et montage horizontal.
 
-Le parcours commence désormais par une bibliothèque de thèmes à aborder : l’utilisateur choisit un angle, lance la collecte, relit le script puis clique sur « Générer la vidéo ». Le navigateur produit un premier cut `.webm` horizontal avec scènes, titres, progression, images 16:9 disponibles et sous-titres téléchargeables. Les scènes acceptent une URL publique compatible CORS ou un fichier image local ; le projet et ses modifications sont conservés dans le stockage local du navigateur.
+L’utilisateur choisit un anime et un article, relit le script, génère la narration puis exporte une vidéo `.webm` horizontale avec les images liées à cet anime. Le script et les images restent conservés dans le stockage local du navigateur ; la voix off doit être régénérée après un rechargement.
 
 ## Démarrage
 
@@ -24,6 +24,14 @@ Ouvrir `http://localhost:3000`.
 - La route `/api/health` indique dans l’interface si Tavily, Gemini ou le fournisseur audio sont configurés.
 
 Les secrets de production doivent être injectés via les variables secrètes du fournisseur d’hébergement, notamment Cloudflare. Ne jamais créer de variable `VITE_*` pour une clé privée.
+
+## Narration et rythme des images
+
+La narration est écrite pour le public, sans titres d’étapes. Le nettoyage partagé retire aussi les titres des anciens scripts (`HOOK`, `CONCLUSION`, titres Markdown, etc.), mais conserve les transitions complètes comme « In conclusion, what would you choose? ».
+
+Chaque phrase devient un plan. Les fragments de trois mots ou moins sont rattachés à la phrase suivante, ou au plan précédent s’ils sont en fin de texte. Pour mesurer les coupes, le navigateur demande une piste TTS par groupe, avec deux requêtes simultanées maximum. Cela consomme plus de requêtes Gemini qu’une narration unique. Un compteur affiche la progression ; les phrases déjà générées sont mises en cache pendant la session, y compris après une erreur, pour éviter de les refacturer lors d’une nouvelle tentative.
+
+Les pistes sont assemblées en WAV avec leurs durées mesurées. Le rendu suit l’horloge audio et n’étire plus cinq plans fixes. Chaque image reçoit un zoom, un dézoom ou un déplacement doux, avec cadrage sans bord noir. Les mouvements sont présents dans le fichier exporté, pas seulement dans l’interface. Modifier le script invalide la voix et oblige à la régénérer pour conserver la synchronisation.
 
 ## Déploiement Cloudflare Pages
 

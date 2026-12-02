@@ -29,7 +29,7 @@ test('analysis uses one current default text model without first fetching the fu
   assert.equal(response.status, 200);
   assert.equal(body.model, 'gemini-3.5-flash-lite');
   assert.equal(body.analysis.anime, 'Naruto');
-  assert.equal(body.analysis.script, 'HOOK\nA test script');
+  assert.equal(body.analysis.script, 'A test script');
   assert.equal(callCount, 1);
 });
 
@@ -71,4 +71,12 @@ test('voice exposes provider status/detail but never echoes the API key', async 
   assert.match(body.detail, /Gemini TTS 403/);
   assert.match(body.detail, /Quota exceeded/);
   assert.doesNotMatch(JSON.stringify(body), /super-secret-test-key/);
+});
+
+test('voice strips legacy headings even when a client submits them, but keeps a spoken transition', async () => {
+  await withFetch(async (url, options) => {
+    const payload = JSON.parse(options.body);
+    assert.equal(payload.input[0].content[0].text, 'This story speaks to anime fans.\n\nIn conclusion, what would you choose?');
+    return Response.json({ steps: [{ type: 'model_output', content: [{ type: 'audio', mime_type: 'audio/wav', data: Buffer.from('RIFFtest').toString('base64') }] }] });
+  }, () => voice({ request: request('/api/voice', { text: '**HOOK**\nThis story speaks to anime fans.\n\n## CONCLUSION\nIn conclusion, what would you choose?' }), env: { GEMINI_API_KEY: 'test-key' } }));
 });

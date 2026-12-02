@@ -1,3 +1,4 @@
+import { spokenNarration as cleanNarration } from '../../lib/narration-text.js';
 import { json } from './_lib.js';
 
 async function providerError(response, label) {
@@ -8,7 +9,7 @@ async function providerError(response, label) {
 
 export async function onRequestPost({ request, env }) {
   const body = await request.json().catch(() => ({}));
-  const text = String(body.text || '').trim();
+  const text = cleanNarration(body.text);
   if (!text) return json({ error: 'Le script est vide.' }, 400);
   if (!env.GEMINI_API_KEY) return json({ error: 'La génération vocale n’est pas configurée sur le serveur.' }, 503);
   if (text.length > 12000) return json({ error: 'Le script est trop long pour une seule génération vocale. Réduisez-le à 12 000 caractères maximum.' }, 413);
@@ -23,7 +24,7 @@ export async function onRequestPost({ request, env }) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model,
-        input: [{ type: 'user_input', content: [{ type: 'text', text, annotations: [{ type: 'speech_metadata', style: 'Clear, natural English documentary narration with measured pacing.' }] }] }],
+        input: [{ type: 'user_input', content: [{ type: 'text', text, annotations: [{ type: 'speech_metadata', style: 'Conversational English addressed directly to anime fans, engaging and clear, as if speaking to an audience rather than reading a script. Consistent warm tone and lively but unhurried pace. Speak only the supplied transcript verbatim; never add stage labels or section titles.' }] }] }],
         response_format: { type: 'audio' },
         generation_config: { speech_config: [{ voice: 'Charon' }] },
       }),
