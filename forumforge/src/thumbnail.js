@@ -42,7 +42,6 @@ export function buildThumbnailSvg(images, { title, anime = '', brand = 'SukiAMV'
     layers[1] ? `<image href="${layers[1]}" x="590" y="0" width="690" height="720" clip-path="url(#rightPanel)" preserveAspectRatio="xMidYMid slice"/>` : '',
     layers[2] ? `<image href="${layers[2]}" x="818" y="320" width="445" height="330" clip-path="url(#insetPanel)" preserveAspectRatio="xMidYMid slice"/>` : '',
   ].filter(Boolean).join('\n');
-  const insetFrame = layers[2] ? '<path d="M818 320h430v330H818z" fill="none" stroke="#f4cf40" stroke-width="8" clip-path="url(#insetPanel)"/>' : '';
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-label="${escapeXml(title || fallbackVideoTitle(anime))}">
 <defs>
   <linearGradient id="shade" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#090909" stop-opacity=".28"/><stop offset=".48" stop-color="#090909" stop-opacity=".12"/><stop offset="1" stop-color="#090909" stop-opacity=".94"/></linearGradient>
@@ -55,9 +54,10 @@ export function buildThumbnailSvg(images, { title, anime = '', brand = 'SukiAMV'
 <rect width="1280" height="720" fill="${SVG_PALETTE.black}"/>
 ${imageMarkup}
 <rect width="1280" height="720" fill="url(#shade)"/>
-<path d="M680 0h54L590 720h-54z" fill="${SVG_PALETTE.yellow}" opacity=".94"/>
-<path d="M743 0h16L653 720h-16z" fill="${SVG_PALETTE.red}" opacity=".92"/>
-${insetFrame}
+  <path d="M720 0L690 170L765 410L600 720" fill="none" stroke="${SVG_PALETTE.black}" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M720 0L690 170L765 410L600 720" fill="none" stroke="${SVG_PALETTE.yellow}" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M720 0L690 170L765 410L600 720" fill="none" stroke="${SVG_PALETTE.red}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  ${layers[2] ? '<path d="M850 340H1245V625H850Z" fill="none" stroke="#090909" stroke-width="20"/><path d="M850 340H1245V625H850Z" fill="none" stroke="#f4cf40" stroke-width="9"/>' : ''}
 <rect x="0" y="365" width="940" height="355" fill="url(#headlineWash)"/>
 <rect x="72" y="436" width="95" height="8" rx="4" fill="url(#brand)"/>
 <text x="72" y="407" fill="${SVG_PALETTE.yellow}" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" letter-spacing="3">${escapeXml(anime || 'ANIME STORY').toUpperCase()}</text>

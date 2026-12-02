@@ -59,11 +59,17 @@ export function libraryImagesForScene(title, scene, offset = 0, options = {}) {
     ...(Array.isArray(options.excludeUrls) ? options.excludeUrls : []),
   ]);
   const text = normalize(`${scene?.title || ''} ${scene?.narration || ''}`);
-  // Rotate neutral shots to avoid five identical images, and prioritize explicitly
-  // named characters. The remaining choices stay hidden behind the refresh icon.
+  const matchesTag = (tag) => {
+    const normalizedTag = normalize(tag).trim();
+    if (!normalizedTag) return false;
+    const escaped = normalizedTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}($|[^\\p{L}\\p{N}])`, 'u').test(text);
+  };
+  // Compare complete words/phrases so a fragment like “go” cannot select Gojo.
+  // Character, arc and action tags share one ranking and can all guide the shot.
   const seed = hashSeed(`${options.seed ?? ''}:${offset}`);
   const rotated = [...library.slice(offset % library.length), ...library.slice(0, offset % library.length)];
-  const ranked = rotated.map((entry, index) => ({ entry, index, score: entry.tags.filter((tag) => text.includes(normalize(tag))).length,
+  const ranked = rotated.map((entry, index) => ({ entry, index, score: entry.tags.filter(matchesTag).length,
     tie: hashSeed(`${seed}:${entry.url}`) }));
   const used = new Set(options.usedUrls || []);
   return ranked

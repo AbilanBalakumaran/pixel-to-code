@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { ANIME_LIBRARIES } from '../lib/anime-library.js';
+import { ANIME_LIBRARIES, libraryImagesForScene } from '../lib/anime-library.js';
 import { findStoryboardImages } from '../lib/image-search.js';
 import { applySceneImageResults, nextSceneImage, selectSceneImage, isSceneImageUrl } from '../src/scene-images.js';
 
@@ -72,4 +72,14 @@ test('global and scene exclusions are honored and exhausted pool reuses only whe
   assert.deepEqual(result.body.imagesByScene[0].images, []);
   assert.ok(selected.every((url) => !excluded.slice(0, 7).includes(url)));
   assert.equal(selected.length, 1);
+});
+
+
+test('narration keywords prioritize the exact character, arc and action instead of substring matches', () => {
+  const gojo = libraryImagesForScene('Jujutsu Kaisen', { title: 'Gojo à Shibuya', narration: 'Satoru Gojo entre dans le combat.' }, 0);
+  assert.equal(gojo[0].url, '/anime-images/jujutsu-kaisen/06.jpg');
+  const egghead = libraryImagesForScene('One Piece', { narration: 'Luffy arrive à Egghead avec son équipage.' }, 0);
+  assert.equal(egghead[0].url, '/anime-images/one-piece/04.jpg');
+  const partial = libraryImagesForScene('Jujutsu Kaisen', { narration: 'go traverse la ville.' }, 0);
+  assert.notEqual(partial[0].url, '/anime-images/jujutsu-kaisen/06.jpg');
 });

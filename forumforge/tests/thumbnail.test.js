@@ -15,6 +15,9 @@ test('thumbnail SVG layers up to three embedded anime images and AutoShort color
   assert.match(svg, /#f4cf40/i);
   assert.match(svg, /#ef4658/i);
   assert.match(svg, /SukiAMV/);
+  assert.match(svg, /stroke-width=\"30\"/);
+  assert.match(svg, /M720 0L690 170L765 410L600 720/);
+  assert.match(svg, /M850 340H1245V625H850Z/);
   assert.match(svg, /&apos;/);
   assert.match(svg, /One Piece/);
   assert.doesNotMatch(svg, /<image href="https?:\/\//);

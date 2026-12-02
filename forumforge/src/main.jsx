@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, withLibraryImages } from './scene-images.js';
-import { findAnimeCatalogImages } from '../lib/anilist-images.js';
+import { saveVideoArchive, loadVideoArchive } from './video-archive.js';
+import { preloadSceneImages } from './video-images.js';
 import { selectAnimeSources } from '../lib/source-selection.js';
 import { narrationGroups } from '../lib/narration.js';
 import { spokenNarration as cleanNarration } from '../lib/narration-text.js';
@@ -195,6 +196,9 @@ function App() {
   const [generationHistory, setGenerationHistory] = useState([]);
   const [imageUseHistory, setImageUseHistory] = useState({});
   const [expandedHistoryId, setExpandedHistoryId] = useState('');
+  const [historyVideoUrls, setHistoryVideoUrls] = useState({});
+  const [historyVideoLoading, setHistoryVideoLoading] = useState('');
+  const activeGenerationId = useRef('');
   const [musicVolume, setMusicVolume] = useState(0.08);
   const [renderedMusicVolume, setRenderedMusicVolume] = useState(null);
 
@@ -620,36 +624,25 @@ function App() {
     const title = anime.title.trim();
     if (!title) return notify('Indiquez d’abord l’anime traité.');
     try {
-      // AniList supports browser CORS; some data-center/Worker requests can be
-      // filtered upstream. Use the public catalog directly before the server.
+      // L’API classe d’abord la bibliothèque vérifiée avec les mots du titre et de la phrase ;
+      // les images de catalogue générales ne doivent pas court-circuiter cette pertinence.
       const globallyExcluded = diversify ? imageUseHistory[animeIdentity(title)] || [] : [];
-      const catalog = diversify ? null : await findAnimeCatalogImages(title, null).catch(() => null);
-      let data;
-      if (catalog) {
-        data = { mode: 'anime-catalog', imagesByScene: targetScenes.map((scene, index) => {
-          const seen = new Set([scene.imageUrl, ...(scene.imageHistory || []), ...(scene.rejectedImages || [])]);
-          const offset = index % catalog.images.length;
-          const rotated = [...catalog.images.slice(offset), ...catalog.images.slice(0, offset)];
-          return { id: scene.id, anime: title, images: rotated.filter((url) => !seen.has(url)) };
-        }) };
-      } else {
-        const imagesByScene = [];
-        for (let offset = 0; offset < targetScenes.length; offset += 20) {
-          if (epoch !== imageEpoch.current) return;
-          const batch = targetScenes.slice(offset, offset + 20);
-          const response = await fetch('/api/images', {
-            method: 'POST', signal: AbortSignal.timeout(60_000), headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ anime: title, useLibrary: !diversify, useCatalog: !diversify, scenes: batch.map((scene) => ({
-              id: scene.id, title: scene.title, narration: scene.narration,
-              excludeUrls: [...new Set([...globallyExcluded, ...(replace ? [scene.imageUrl] : []), ...(scene.imageHistory || [])].filter(Boolean))],
-            })) }),
-          });
-          if (!response.ok) throw new Error('Image search failed');
-          const result = await response.json();
-          imagesByScene.push(...(result.imagesByScene || []));
-        }
-        data = { imagesByScene };
+      const imagesByScene = [];
+      for (let offset = 0; offset < targetScenes.length; offset += 20) {
+        if (epoch !== imageEpoch.current) return;
+        const batch = targetScenes.slice(offset, offset + 20);
+        const response = await fetch('/api/images', {
+          method: 'POST', signal: AbortSignal.timeout(60_000), headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ anime: title, useLibrary: !diversify, useCatalog: !diversify, scenes: batch.map((scene) => ({
+            id: scene.id, title: scene.title, narration: scene.narration,
+            excludeUrls: [...new Set([...globallyExcluded, ...(replace ? [scene.imageUrl] : []), ...(scene.imageHistory || [])].filter(Boolean))],
+          })) }),
+        });
+        if (!response.ok) throw new Error('Image search failed');
+        const result = await response.json();
+        imagesByScene.push(...(result.imagesByScene || []));
       }
+      const data = { imagesByScene };
       if (epoch !== imageEpoch.current) return;
       const results = Array.isArray(data.imagesByScene) ? data.imagesByScene : [];
       setScenes((current) => {
@@ -725,6 +718,7 @@ function App() {
     let recorder;
     let animationFrame;
     let stopTimer;
+    let watchdogTimer;
     let musicUnavailable = false;
     setRenderingVideo(true);
     notify('Rendu vidéo · une image par phrase avec zooms et déplacements doux.');
@@ -742,7 +736,7 @@ function App() {
       const loadImage = (url) => {
         if (!imagePromises.has(url)) imagePromises.set(url, new Promise((resolve) => {
           const candidate = new Image();
-          const timer = setTimeout(() => { candidate.onload = null; candidate.onerror = null; resolve(null); }, 12000);
+          const timer = setTimeout(() => { candidate.onload = null; candidate.onerror = null; candidate.removeAttribute('src'); resolve(null); }, 8000);
           const finish = (result) => { clearTimeout(timer); resolve(result); };
           candidate.onload = () => {
             try {
@@ -760,22 +754,7 @@ function App() {
         }));
         return imagePromises.get(url);
       };
-      const loadSafeImage = async (scene, previousUrl) => {
-        const candidates = sceneImageCandidates(scene);
-        const ordered = [...candidates.filter((url) => url !== previousUrl), ...candidates.filter((url) => url === previousUrl)];
-        for (const url of ordered) {
-          const image = await loadImage(url);
-          if (image) return image;
-        }
-        return null;
-      };
-      const loadedImages = [];
-      for (const scene of scenes) {
-        const previousUrl = loadedImages.at(-1)?.getAttribute('src');
-        loadedImages.push(await loadSafeImage(scene, previousUrl));
-      }
-      const missing = scenes.filter((scene, index) => !loadedImages[index]);
-      if (missing.length) throw new Error(`Image introuvable pour ${missing.map((scene) => scene.title).join(', ')}. Relancez la recherche d’images.`);
+      const loadedImages = await preloadSceneImages(scenes, loadImage, 4);
       const audioBuffer = await audioContext.decodeAudioData(await (await fetch(voiceAudioUrl)).arrayBuffer());
       const canvasStream = canvas.captureStream(30);
       const audioDestination = audioContext.createMediaStreamDestination();
@@ -812,7 +791,11 @@ function App() {
       draw(0); // Capture a populated first frame, never a black canvas.
       const videoReady = new Promise((resolve, reject) => {
         recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
-        recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
+        recorder.onstop = () => {
+          const blob = new Blob(chunks, { type: mimeType });
+          if (blob.size) resolve(blob);
+          else reject(new Error('Le navigateur a produit un fichier vidéo vide. Relancez le rendu.'));
+        };
         recorder.onerror = () => reject(new Error('Le navigateur a interrompu le rendu vidéo.'));
       });
       recorder.start();
@@ -845,10 +828,26 @@ function App() {
         if (recorder.state !== 'inactive') animationFrame = requestAnimationFrame(animate);
       };
       animationFrame = requestAnimationFrame(animate);
-      const blob = await videoReady;
+      const renderWatchdog = new Promise((_, reject) => {
+        watchdogTimer = window.setTimeout(() => reject(new Error('Le rendu vidéo a dépassé le délai de sécurité. Vérifiez que la voix se termine correctement puis réessayez.')), (audioBuffer.duration + 15) * 1000);
+      });
+      const blob = await Promise.race([videoReady, renderWatchdog]);
+      if (watchdogTimer) { window.clearTimeout(watchdogTimer); watchdogTimer = null; }
       if (videoUrl) URL.revokeObjectURL(videoUrl);
       setVideoUrl(URL.createObjectURL(blob));
-      setVideoTitle(String(analysis.suggestedTitle || '').trim() || fallbackVideoTitle(anime.title));
+      const renderedTitle = String(analysis.suggestedTitle || '').trim() || fallbackVideoTitle(anime.title);
+      setVideoTitle(renderedTitle);
+      const archiveId = activeGenerationId.current;
+      if (archiveId) {
+        try {
+          await saveVideoArchive(archiveId, blob);
+          setGenerationHistory((current) => current.map((entry) => entry.id === archiveId ? { ...entry, hasVideo: true, renderedAt: new Date().toISOString(), videoTitle: renderedTitle, videoSize: blob.size } : entry));
+          setHistoryVideoUrls((current) => ({ ...current, [archiveId]: URL.createObjectURL(blob) }));
+        } catch (archiveError) {
+          console.warn('[video archive]', archiveError);
+          notify('Vidéo prête, mais sa conservation dans l’historique a échoué (stockage local indisponible). Téléchargez-la pour la garder.');
+        }
+      }
       const thumbnailIndices = [...new Set([0, Math.floor((loadedImages.length - 1) / 2), loadedImages.length - 1])];
       try {
         const imageLayers = thumbnailIndices.map((index) => {
@@ -885,6 +884,7 @@ function App() {
     } finally {
       if (animationFrame) cancelAnimationFrame(animationFrame);
       if (stopTimer) window.clearTimeout(stopTimer);
+      if (watchdogTimer) window.clearTimeout(watchdogTimer);
       if (recorder && recorder.state !== 'inactive') recorder.stop();
       stream?.getTracks().forEach((track) => track.stop());
       if (audioSource) { audioSource.onended = null; try { audioSource.stop(); } catch {} }
@@ -958,7 +958,22 @@ function App() {
     }
   }
 
+  async function loadHistoryVideo(entry) {
+    if (!entry.hasVideo || historyVideoUrls[entry.id] || historyVideoLoading) return;
+    setHistoryVideoLoading(entry.id);
+    try {
+      const blob = await loadVideoArchive(entry.id);
+      if (!blob || !blob.size) throw new Error('Fichier vidéo absent de l’archive locale.');
+      setHistoryVideoUrls((current) => ({ ...current, [entry.id]: URL.createObjectURL(blob) }));
+    } catch (error) {
+      notify(error.message || 'Impossible de lire la vidéo de l’historique.');
+    } finally {
+      setHistoryVideoLoading('');
+    }
+  }
+
   function restoreGeneration(entry) {
+    activeGenerationId.current = entry.id;
     imageEpoch.current += 1;
     imageLocks.current.clear();
     imageVersions.current.clear();
@@ -1055,6 +1070,7 @@ function App() {
         suggestedTitle: result.analysis?.suggestedTitle || fallbackVideoTitle(generatedAnime),
         durationSeconds: targetDurationSeconds,
       };
+      activeGenerationId.current = entry.id;
       setGenerationHistory((current) => [entry, ...current].slice(0, 15));
     } catch (error) {
       if (epoch === imageEpoch.current) {
@@ -1125,8 +1141,8 @@ function App() {
         <div className="history-heading"><div><span className="kicker">ARCHIVE LOCALE</span><h2 id="generation-history-title">Historique des générations</h2></div><span>{generationHistory.length} / 15</span></div>
         {!generationHistory.length && <p className="step-note">Les scripts générés apparaîtront ici. L’historique reste consultable après rechargement de la page.</p>}
         <div className="history-list">{generationHistory.map((entry) => <article className="history-entry" key={entry.id}>
-          <button className="history-toggle" type="button" aria-expanded={expandedHistoryId === entry.id} onClick={() => setExpandedHistoryId((current) => current === entry.id ? '' : entry.id)}><span className="history-date">{new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.createdAt))}</span><b>{entry.anime} · {entry.sourceTitle || 'Script vidéo'}</b><Icon name="chevron" size={16}/></button>
-          {expandedHistoryId === entry.id && <div className="history-body">{entry.angle && <p>{entry.angle}</p>}{entry.sourceUrl && <a href={entry.sourceUrl} target="_blank" rel="noreferrer">Source d’origine : {entry.sourceTitle}</a>}<pre>{entry.script}</pre><button className="secondary-action" type="button" onClick={() => restoreGeneration(entry)}>Restaurer ce script dans la fiche</button></div>}
+          <button className="history-toggle" type="button" aria-expanded={expandedHistoryId === entry.id} onClick={() => { const opening = expandedHistoryId !== entry.id; setExpandedHistoryId(opening ? entry.id : ''); if (opening && entry.hasVideo) void loadHistoryVideo(entry); }}><span className="history-date">{new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.createdAt))}</span><b>{entry.anime} · {entry.sourceTitle || 'Script vidéo'}</b><Icon name="chevron" size={16}/></button>
+          {expandedHistoryId === entry.id && <div className="history-body">{entry.angle && <p>{entry.angle}</p>}{entry.sourceUrl && <a href={entry.sourceUrl} target="_blank" rel="noreferrer">Source d’origine : {entry.sourceTitle}</a>}{entry.hasVideo && <div className="history-video"><b>Rendu vidéo · {entry.renderedAt ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.renderedAt)) : 'archivé'}</b>{historyVideoUrls[entry.id] ? <><video className="final-video" controls preload="metadata" src={historyVideoUrls[entry.id]} /><a className="secondary-action" href={historyVideoUrls[entry.id]} download={`${entry.anime || 'anime'}-video.webm`}>Télécharger cette vidéo</a></> : <button className="secondary-action" type="button" disabled={historyVideoLoading === entry.id} onClick={() => void loadHistoryVideo(entry)}>{historyVideoLoading === entry.id ? 'Chargement…' : 'Afficher le rendu vidéo'}</button>}</div>}<pre>{entry.script}</pre><button className="secondary-action" type="button" onClick={() => restoreGeneration(entry)}>Restaurer ce script dans la fiche</button></div>}
         </article>)}</div>
       </section>
     </main>
