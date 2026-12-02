@@ -61,7 +61,7 @@ const SCENES = [
 const SOURCE_FILTERS = [
   { id: 'forums', label: 'Forums', types: ['Forum', 'Discussion'] },
   { id: 'comments', label: 'Commentaires', types: ['Commentaires'] },
-  { id: 'blogs', label: 'Blogs', types: ['Article', 'Blog'] },
+  { id: 'blogs', label: 'Articles', types: ['Article', 'Blog'] },
   { id: 'videos', label: 'Vidéos', types: ['Vidéo'] },
 ];
 const ANIME_SUGGESTIONS = ['One Piece', 'Naruto', 'Demon Slayer', 'Attack on Titan', 'My Hero Academia', 'Dragon Ball'];
@@ -116,7 +116,7 @@ function App() {
   const [query, setQuery] = useState('Anime discussion — the ending divides fans');
   const [sources, setSources] = useState(DEMO_SOURCES);
   const [selectedIds, setSelectedIds] = useState(new Set(DEMO_SOURCES.map((source) => source.id)));
-  const [activeFilters, setActiveFilters] = useState(new Set(['forums', 'comments']));
+  const [activeFilters, setActiveFilters] = useState(new Set(['blogs']));
   const [analysis, setAnalysis] = useState(DEMO_ANALYSIS);
   const [script, setScript] = useState(DEMO_ANALYSIS.script);
   const [stage, setStage] = useState('collect');
@@ -294,7 +294,7 @@ function App() {
 
   async function collectSources() {
     setBusy(true);
-    notify('Collecte en cours · lecture des discussions publiques');
+    notify('Collecte en cours · lecture des articles en ligne');
     try {
       const response = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, anime: anime.title.trim() }) });
       const data = await response.json();

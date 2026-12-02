@@ -16,38 +16,38 @@ const demoSources = [
   {
     id: 'reddit-01',
     title: 'La vraie question derrière une fin d’anime',
-    domain: 'reddit.com/r/anime',
-    url: 'https://www.reddit.com/r/anime/',
+    domain: 'animecorner.me',
+    url: 'https://animecorner.me/',
     excerpt: 'Les lecteurs opposent la cohérence émotionnelle d’une conclusion à la logique des règles établies par le manga.',
     date: 'il y a 2 jours',
-    type: 'Forum',
+    type: 'Article',
   },
   {
     id: 'myanimelist-02',
     title: 'Pourquoi cette décision divise autant les fans ?',
-    domain: 'myanimelist.net/forum',
-    url: 'https://myanimelist.net/forum/',
+    domain: 'cbr.com',
+    url: 'https://www.cbr.com/',
     excerpt: 'Un échange très suivi confronte les arguments sur le rythme, la mise en scène et les attentes construites pendant l’arc final.',
     date: 'il y a 5 jours',
-    type: 'Forum',
+    type: 'Article',
   },
   {
     id: 'anilist-03',
     title: 'Théories et contre-théories sur le dernier épisode',
-    domain: 'anilist.co',
-    url: 'https://anilist.co/forum/',
+    domain: 'screenrant.com',
+    url: 'https://screenrant.com/',
     excerpt: 'La communauté compare plusieurs lectures de la scène finale et repère les indices qui soutiennent chaque interprétation.',
     date: 'il y a 1 semaine',
-    type: 'Discussion',
+    type: 'Article',
   },
   {
     id: 'youtube-04',
     title: 'Les détails que la discussion oublie peut-être',
-    domain: 'youtube.com/comments',
-    url: 'https://www.youtube.com/',
+    domain: 'polygon.com',
+    url: 'https://www.polygon.com/',
     excerpt: 'Dans les commentaires, une minorité rappelle le contexte de production et propose une lecture moins binaire du débat.',
     date: 'il y a 1 semaine',
-    type: 'Commentaires',
+    type: 'Article',
   },
 ];
 
@@ -107,7 +107,7 @@ async function tavilySearch(query) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       api_key: process.env.TAVILY_API_KEY,
-      query: `${query} anime forum discussion arguments`,
+      query: `${query} anime article analysis`,
       search_depth: 'advanced',
       include_answer: false,
       include_raw_content: false,
@@ -141,13 +141,12 @@ function parseModelJson(raw) {
 }
 
 function inferAnimeFromSources(sources = []) {
-  const text = sources.map((source) => `${source?.title || ''} ${source?.excerpt || ''}`).join(' ').toLowerCase();
+  const text = sources.map((source) => String(source?.title || '')).join(' ').toLocaleLowerCase();
   const candidates = [
-    ['One Piece', ['one piece', 'luffy', 'zoro', 'straw hat', 'grand line']], ['Naruto', ['naruto', 'sasuke', 'konoha', 'hokage']],
-    ['Jujutsu Kaisen', ['jujutsu kaisen', 'sukuna', 'gojo', 'yuji itadori', 'cursed energy']], ['Attack on Titan', ['attack on titan', 'eren yeager', 'mikasa', 'survey corps', 'titans']],
-    ['Demon Slayer', ['demon slayer', 'tanjiro', 'nezuko', 'breathing style']], ['My Hero Academia', ['my hero academia', 'deku', 'bakugo', 'quirk']],
-    ['Dragon Ball', ['dragon ball', 'goku', 'vegeta', 'saiyan']], ['Bleach', ['bleach', 'ichigo kurosaki', 'soul society', 'bankai']],
-    ['Chainsaw Man', ['chainsaw man', 'denji', 'makima', 'pochita']], ['Frieren: Beyond Journey’s End', ['frieren', 'fern', 'himmel the hero']],
+    ['One Piece', ['one piece']], ['Naruto', ['naruto']], ['Jujutsu Kaisen', ['jujutsu kaisen']],
+    ['Attack on Titan', ['attack on titan']], ['Demon Slayer', ['demon slayer']],
+    ['My Hero Academia', ['my hero academia']], ['Dragon Ball', ['dragon ball']], ['Bleach', ['bleach']],
+    ['Chainsaw Man', ['chainsaw man']], ['Frieren: Beyond Journey’s End', ['frieren']],
   ];
   const ranked = candidates.map(([title, clues]) => ({ title, score: clues.reduce((sum, clue) => sum + (text.includes(clue) ? 1 : 0), 0) })).filter((item) => item.score).sort((a, b) => b.score - a.score);
   if (!ranked[0] || (ranked[1] && ranked[0].score <= ranked[1].score + 1)) return '';
@@ -156,6 +155,7 @@ function inferAnimeFromSources(sources = []) {
 
 function identifySources(sources = []) {
   return sources
+    .filter((source) => !source?.type || source.type === 'Article' || source.type === 'Blog')
     .map((source) => ({ ...source, anime: inferAnimeFromSources([source]) }))
     .filter((source) => source.anime);
 }
@@ -164,11 +164,9 @@ function classifySourcesForAnime(sources = [], requestedAnime = '') {
   const requested = String(requestedAnime || '').trim();
   if (!requested) return identifySources(sources);
   return sources.map((source) => {
-    const detected = inferAnimeFromSources([source]);
-    // Une discussion générique issue d’une recherche déjà ciblée est traitée
-    // comme le ferait un humain : elle hérite de l’anime recherché. Une source
-    // qui cite clairement une autre série reste exclue.
-    if (detected && detected.toLocaleLowerCase() !== requested.toLocaleLowerCase()) return null;
+    if (source?.type !== 'Article' && source?.type !== 'Blog') return null;
+    const title = String(source?.title || '').toLocaleLowerCase();
+    if (!title.includes(requested.toLocaleLowerCase())) return null;
     return { ...source, anime: requested };
   }).filter(Boolean);
 }
