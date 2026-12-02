@@ -29,6 +29,9 @@
 - L’export comprend le script, les sources et la structure de montage.
 - Chaque scène accepte une URL publique ou un import d’image local, avec aperçu 16:9.
 - Le rendu WebM navigateur utilise les images CORS/locales disponibles, ajoute des surimpressions et des sous-titres, puis conserve un fond de secours si une image distante est bloquée.
+- La fiche de production affiche l’anime identifié, son synopsis, sa source et son visuel de couverture.
+- Les scènes peuvent recevoir des visuels horizontaux publics ou importés, être réordonnées et recevoir un mouvement zoom avant, dézoom ou panoramique.
+- Le rendu WebM applique le mouvement Ken Burns sélectionné à chaque scène.
 
 ## Configurer les intégrations sans exposer de secret — livré
 - Les clés ne sont jamais incluses dans le bundle navigateur.
