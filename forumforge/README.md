@@ -2,6 +2,8 @@
 
 ForumForge est un studio web qui transforme des échanges publics sur un anime en script vidéo, voix off de prévisualisation et storyboard de montage horizontal.
 
+Le parcours commence désormais par une bibliothèque de thèmes à aborder : l’utilisateur choisit un angle, lance la collecte, relit le script puis clique sur « Générer la vidéo ». Le navigateur produit un premier cut `.webm` horizontal avec scènes, titres, progression et sous-titres téléchargeables.
+
 ## Démarrage
 
 ```bash

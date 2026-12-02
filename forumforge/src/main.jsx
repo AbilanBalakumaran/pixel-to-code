@@ -38,6 +38,15 @@ const SCENES = [
   { id: 5, tag: 'CONCLUSION', duration: '01:06 — 01:22', title: 'Deux façons de mesurer', description: 'Retour à la question initiale, call-to-action commentaire.', image: 'SPLIT / FRAME', imageUrl: '', narration: 'Et vous, de quel côté placez-vous la cohérence : dans l’émotion qui reste ou dans la mécanique qui tient ?', tone: 'coral' },
 ];
 
+const THEMES = [
+  { id: 'ending', index: '01', eyebrow: 'DÉBAT / FIN', title: 'Les fins qui divisent', description: 'Pourquoi une conclusion peut-elle rendre une communauté impossible à départager ?', query: 'anime fin controversée débat forum', tone: 'coral', meta: 'Débat · 5 scènes' },
+  { id: 'theory', index: '02', eyebrow: 'THÉORIE / INDICE', title: 'La théorie qui tient debout', description: 'Recouper les indices, les contre-arguments et le détail que tout le monde a oublié.', query: 'anime théorie indices explication forum', tone: 'ink', meta: 'Théorie · 4 scènes' },
+  { id: 'character', index: '03', eyebrow: 'PERSONNAGE / ARC', title: 'Le personnage sous-estimé', description: 'Faire émerger l’argument caché derrière un personnage que les discussions négligent.', query: 'anime personnage sous-estimé débat fans', tone: 'paper', meta: 'Analyse · 5 scènes' },
+  { id: 'powerscaling', index: '04', eyebrow: 'POWER SCALING', title: 'Qui gagnerait vraiment ?', description: 'Comparer les arguments de puissance sans laisser le bruit du fandom décider à la place des faits.', query: 'anime power scaling débat arguments forum', tone: 'red', meta: 'Comparaison · 6 scènes' },
+  { id: 'adaptation', index: '05', eyebrow: 'MANGA / ANIME', title: 'L’adaptation a-t-elle trahi l’idée ?', description: 'Mettre face à face la version papier, la mise en scène et les attentes de la communauté.', query: 'adaptation manga anime différence débat forum', tone: 'coral', meta: 'Adaptation · 5 scènes' },
+  { id: 'hidden', index: '06', eyebrow: 'DÉTAIL CACHÉ', title: 'Le détail que personne ne voit', description: 'Partir d’un commentaire, vérifier le raisonnement et construire un angle court et solide.', query: 'anime détail caché analyse commentaire forum', tone: 'ink', meta: 'Découverte · 4 scènes' },
+];
+
 function Icon({ name, size = 18 }) {
   const paths = {
     search: <><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.2 4.2" /></>,
@@ -53,6 +62,20 @@ function Icon({ name, size = 18 }) {
   return <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name] || paths.plus}</svg>;
 }
 
+function ThemeLibrary({ onSelect }) {
+  return <div className="theme-shell">
+    <header className="theme-topbar"><div className="brand"><span className="brand-mark">FF/</span><span>ForumForge</span></div><span className="theme-version">ANIME DEBATE LAB · v0.1</span></header>
+    <main className="theme-main">
+      <div className="theme-kicker"><span className="red-line" /> BIBLIOTHÈQUE DE SUJETS</div>
+      <h1>Choisis un thème.<br /><em>On fabrique le film.</em></h1>
+      <p className="theme-intro">Pars d’une question qui mérite une vidéo. ForumForge collecte les discussions, construit le raisonnement et prépare un montage horizontal.</p>
+      <div className="theme-toolbar"><span>6 angles prêts à lancer</span><span className="theme-toolbar-note">1 thème → 1 script → 1 vidéo</span></div>
+      <section className="theme-grid" aria-label="Thèmes à aborder">{THEMES.map((theme) => <button key={theme.id} className={`theme-card theme-tone-${theme.tone}`} onClick={() => onSelect(theme)}><div className="theme-card-top"><span>{theme.index}</span><span>{theme.eyebrow}</span></div><div className="theme-graphic"><span>{theme.id === 'ending' ? 'VS' : theme.id === 'theory' ? '?' : theme.id === 'character' ? '01' : theme.id === 'powerscaling' ? '∞' : theme.id === 'adaptation' ? '↔' : '◌'}</span></div><div className="theme-card-bottom"><h2>{theme.title}</h2><p>{theme.description}</p><div className="theme-meta"><span>{theme.meta}</span><Icon name="arrow" size={15} /></div></div></button>)}</section>
+      <footer className="theme-footer"><span><span className="brand-mark small">FF/</span> Une idée de communauté, racontée proprement.</span><span>Les sources restent traçables · les opinions restent des opinions</span></footer>
+    </main>
+  </div>;
+}
+
 function App() {
   const [query, setQuery] = useState('Jujutsu Kaisen — la fin divise les fans');
   const [sources, setSources] = useState(DEMO_SOURCES);
@@ -66,6 +89,9 @@ function App() {
   const [toast, setToast] = useState('Mode démo prêt · les clés API restent côté serveur');
   const [activeScene, setActiveScene] = useState(2);
   const [scenes, setScenes] = useState(SCENES);
+  const [view, setView] = useState('themes');
+  const [videoUrl, setVideoUrl] = useState('');
+  const [renderingVideo, setRenderingVideo] = useState(false);
 
   const selectedSources = useMemo(() => sources.filter((source) => selectedIds.has(source.id)), [sources, selectedIds]);
   const wordCount = script.trim() ? script.trim().split(/\s+/).length : 0;
@@ -85,6 +111,13 @@ function App() {
 
   function updateScene(id, field, value) {
     setScenes((current) => current.map((scene) => scene.id === id ? { ...scene, [field]: value } : scene));
+  }
+
+  function selectTheme(theme) {
+    setQuery(theme.query);
+    setView('studio');
+    setStage('collect');
+    notify(`Thème « ${theme.title} » sélectionné · prêt à lancer`);
   }
 
   function toggleSource(id) {
@@ -173,6 +206,75 @@ function App() {
     notify('Storyboard horizontal prêt · chaque scène peut recevoir son visuel');
   }
 
+  async function generateVideo() {
+    if (renderingVideo) return;
+    if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) return notify('Ce navigateur ne peut pas exporter la vidéo. Utilisez Chrome ou Edge.');
+    setRenderingVideo(true);
+    notify('Rendu vidéo en cours · création des scènes et des sous-titres');
+    try { await fetch('/api/render', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scenes, script }) }); } catch {}
+    const canvas = document.createElement('canvas');
+    canvas.width = 1280;
+    canvas.height = 720;
+    const context = canvas.getContext('2d');
+    const stream = canvas.captureStream(30);
+    const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
+    const recorder = new MediaRecorder(stream, { mimeType });
+    const chunks = [];
+    const duration = Math.max(7000, scenes.length * 1800);
+    const draw = (elapsed) => {
+      const sceneIndex = Math.min(scenes.length - 1, Math.floor(elapsed / 1800));
+      const scene = scenes[sceneIndex] || scenes[0];
+      const local = (elapsed % 1800) / 1800;
+      const hue = scene.tone === 'paper' ? '#b99b75' : scene.tone === 'red' ? '#823d42' : scene.tone === 'ink' ? '#1a1c27' : '#9d4f4a';
+      const gradient = context.createLinearGradient(0, 0, 1280, 720);
+      gradient.addColorStop(0, hue);
+      gradient.addColorStop(1, '#171717');
+      context.fillStyle = gradient;
+      context.fillRect(0, 0, 1280, 720);
+      context.fillStyle = 'rgba(0,0,0,.22)';
+      context.fillRect(0, 0, 1280, 720);
+      context.fillStyle = '#f2e8d5';
+      context.font = '600 22px monospace';
+      context.fillText(`FORUMFORGE  /  SCÈNE ${String(scene.id).padStart(2, '0')}`, 72, 75);
+      context.fillStyle = '#f38a74';
+      context.font = '700 18px monospace';
+      context.fillText(scene.tag, 72, 145);
+      context.fillStyle = '#fbf6ea';
+      context.font = '700 62px Arial';
+      const titleLines = scene.title.match(/.{1,28}(?:\s|$)/g) || [scene.title];
+      titleLines.slice(0, 2).forEach((line, index) => context.fillText(line.trim(), 72, 280 + (index * 75)));
+      context.fillStyle = 'rgba(251,246,234,.9)';
+      context.font = '26px Arial';
+      const narration = scene.narration || scene.description;
+      const narrationLine = narration.length > 86 ? `${narration.slice(0, 83)}…` : narration;
+      context.fillText(narrationLine, 72, 500);
+      context.fillStyle = 'rgba(242,232,213,.32)';
+      context.fillRect(72, 616, 1136, 3);
+      context.fillStyle = '#f38a74';
+      context.fillRect(72, 616, 1136 * ((sceneIndex + local) / scenes.length), 3);
+      context.font = '18px monospace';
+      context.fillStyle = '#f2e8d5';
+      context.fillText('16:9  ·  SOUS-TITRES INTÉGRÉS  ·  VOIX OFF À AJOUTER', 72, 670);
+    };
+    const videoReady = new Promise((resolve) => {
+      recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
+      recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
+    });
+    recorder.start();
+    const started = performance.now();
+    const animate = (now) => {
+      const elapsed = now - started;
+      draw(elapsed);
+      if (elapsed < duration) requestAnimationFrame(animate); else recorder.stop();
+    };
+    requestAnimationFrame(animate);
+    const blob = await videoReady;
+    setVideoUrl(URL.createObjectURL(blob));
+    setRenderingVideo(false);
+    setStage('montage');
+    notify('Vidéo prête · téléchargement WebM disponible');
+  }
+
   function exportProject() {
     const payload = { project: 'ForumForge', query, createdAt: new Date().toISOString(), sources: selectedSources, analysis, script, scenes, voice: { mode: 'browser-preview', durationEstimateSeconds: Math.round(wordCount / 2.3) } };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -186,6 +288,8 @@ function App() {
   }
 
   const activeStep = STEPS.findIndex((item) => item.id === stage);
+
+  if (view === 'themes') return <ThemeLibrary onSelect={selectTheme} />;
 
   return (
     <div className="app-shell">
@@ -206,7 +310,7 @@ function App() {
       </aside>
 
       <main className="main-content">
-        <header className="topbar"><div className="breadcrumbs"><span>STUDIO</span><span>/</span><strong>ANIME DEBATE LAB</strong></div><div className="top-actions"><button className="ghost-button" onClick={exportProject}><Icon name="download" size={15} /> Exporter le dossier</button><span className="version-stamp">v0.1 · brouillon</span></div></header>
+        <header className="topbar"><div className="breadcrumbs"><button className="back-to-themes" onClick={() => setView('themes')}>THÈMES</button><span>/</span><strong>ANIME DEBATE LAB</strong></div><div className="top-actions"><button className="ghost-button" onClick={exportProject}><Icon name="download" size={15} /> Exporter le dossier</button><span className="version-stamp">v0.1 · brouillon</span></div></header>
 
         <section className="hero"><div className="hero-kicker"><span className="red-line" /> FICHE D’ANGLE · 02.12.2026</div><h1>Le débat qui<br /><em>n’en finit pas.</em></h1><p className="hero-intro">On ne cherche pas la vérité d’un forum. On cherche le raisonnement qui mérite d’être raconté.</p><div className="hero-stats"><div><span>Sources retenues</span><strong>{selectedSources.length.toString().padStart(2, '0')}</strong></div><div><span>Arguments isolés</span><strong>{analysis.ideas?.length?.toString().padStart(2, '0') || '03'}</strong></div><div><span>Format de sortie</span><strong>16:9</strong></div></div></section>
 
@@ -232,7 +336,8 @@ function App() {
 
         <section className={`script-editor ${stage === 'script' ? 'is-open' : ''}`}><div className="script-editor-head"><div><span className="eyebrow">03 — ÉCRITURE</span><h2>Relire avant d’enregistrer.</h2></div><div className="editor-actions"><button className="ghost-button" onClick={previewVoice}><Icon name={voicePlaying ? 'pause' : 'play'} size={14} /> {voicePlaying ? 'Arrêter la voix' : 'Prévisualiser la voix'}</button><button className="primary-button" onClick={saveScript}>Sauvegarder le script <Icon name="check" size={15} /></button></div></div><textarea value={script} onChange={(event) => setScript(event.target.value)} aria-label="Script vidéo éditable" /><div className="editor-footer"><span>Structure détectée · accroche · contexte · développement · transition · conclusion</span><span><strong>{wordCount}</strong> mots · lecture estimée {readingTime} min</span></div></section>
 
-        <section className="storyboard-section"><div className="section-heading"><div><span className="eyebrow">04 — STORYBOARD</span><h2>Voir le film avant le rendu.</h2></div><button className="ghost-button" onClick={exportProject}><Icon name="download" size={15} /> Exporter le plan</button></div><div className="timeline">{scenes.map((scene) => <article key={scene.id} className={`scene-card tone-${scene.tone} ${activeScene === scene.id ? 'is-active' : ''}`} onClick={() => { setActiveScene(scene.id); setStage('montage'); }}><div className="scene-visual" style={scene.imageUrl ? { backgroundImage: `linear-gradient(140deg, rgba(0,0,0,.12), rgba(0,0,0,.68)), url(${scene.imageUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined}><span className="scene-number">{String(scene.id).padStart(2, '0')}</span><span className="scene-image-label">{scene.image}</span><span className="scene-overlay">{scene.imageUrl ? 'IMAGE ASSOCIÉE' : 'IMAGE À ASSOCIER'} <Icon name="plus" size={13} /></span></div><div className="scene-info"><div><span className="scene-tag">{scene.tag}</span><span className="scene-duration">{scene.duration}</span></div><h3>{scene.title}</h3><p>{scene.description}</p><div className="scene-edit-grid"><label className="scene-edit-field">IMAGE 16:9<input type="url" value={scene.imageUrl} placeholder="Coller une URL d’image" onClick={(event) => event.stopPropagation()} onChange={(event) => updateScene(scene.id, 'imageUrl', event.target.value)} /></label><label className="scene-edit-field">VOIX OFF<textarea value={scene.narration} rows="3" onClick={(event) => event.stopPropagation()} onChange={(event) => updateScene(scene.id, 'narration', event.target.value)} /></label></div></div></article>)}</div></section>
+        <section className="storyboard-section"><div className="section-heading"><div><span className="eyebrow">04 — STORYBOARD</span><h2>Voir le film avant le rendu.</h2></div><div className="storyboard-actions"><button className="ghost-button" onClick={exportProject}><Icon name="download" size={15} /> Exporter le plan</button><button className="primary-button" onClick={generateVideo} disabled={renderingVideo}>{renderingVideo ? 'Rendu en cours…' : 'Générer la vidéo'} <Icon name="play" size={14} /></button></div></div><div className="timeline">{scenes.map((scene) => <article key={scene.id} className={`scene-card tone-${scene.tone} ${activeScene === scene.id ? 'is-active' : ''}`} onClick={() => { setActiveScene(scene.id); setStage('montage'); }}><div className="scene-visual" style={scene.imageUrl ? { backgroundImage: `linear-gradient(140deg, rgba(0,0,0,.12), rgba(0,0,0,.68)), url(${scene.imageUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined}><span className="scene-number">{String(scene.id).padStart(2, '0')}</span><span className="scene-image-label">{scene.image}</span><span className="scene-overlay">{scene.imageUrl ? 'IMAGE ASSOCIÉE' : 'IMAGE À ASSOCIER'} <Icon name="plus" size={13} /></span></div><div className="scene-info"><div><span className="scene-tag">{scene.tag}</span><span className="scene-duration">{scene.duration}</span></div><h3>{scene.title}</h3><p>{scene.description}</p><div className="scene-edit-grid"><label className="scene-edit-field">IMAGE 16:9<input type="url" value={scene.imageUrl} placeholder="Coller une URL d’image" onClick={(event) => event.stopPropagation()} onChange={(event) => updateScene(scene.id, 'imageUrl', event.target.value)} /></label><label className="scene-edit-field">VOIX OFF<textarea value={scene.narration} rows="3" onClick={(event) => event.stopPropagation()} onChange={(event) => updateScene(scene.id, 'narration', event.target.value)} /></label></div></div></article>)}</div></section>
+        {videoUrl && <section className="video-output"><div><span className="eyebrow">SORTIE VIDÉO</span><h2>Le premier cut est prêt.</h2><p>Vidéo WebM générée avec les scènes, les titres et les sous-titres du storyboard.</p></div><video controls src={videoUrl} /><a className="primary-button" href={videoUrl} download="forumforge-video.webm"><Icon name="download" size={15} /> Télécharger la vidéo</a></section>}
         <footer className="page-footer"><span><span className="brand-mark small">FF/</span> ForumForge · atelier éditorial anime</span><span>Les sources restent traçables · les opinions restent des opinions</span></footer>
       </main>
       {toast && <div className="toast"><span className="toast-dot" />{toast}</div>}
