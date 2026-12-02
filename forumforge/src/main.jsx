@@ -31,12 +31,20 @@ const STEPS = [
 ];
 
 const SCENES = [
-  { id: 1, tag: 'OUVERTURE', duration: '00:00 — 00:08', title: 'Le paradoxe de la fin', description: 'Fond animé sombre, titre en surimpression et question d’accroche.', image: 'NIGHT / CITY', imageUrl: '', narration: 'Pourquoi une même fin peut-elle être brillante pour certains… et complètement ratée pour d’autres ?', tone: 'coral' },
-  { id: 2, tag: 'CONTEXTE', duration: '00:08 — 00:24', title: 'Le débat prend forme', description: 'Capture de forum stylisée, titres de discussions et citations courtes.', image: 'THREAD / BOARD', imageUrl: '', narration: 'Depuis la conclusion de l’arc final, les forums anime tournent autour d’un désaccord très précis.', tone: 'ink' },
-  { id: 3, tag: 'ARGUMENT 01', duration: '00:24 — 00:43', title: 'La lecture émotionnelle', description: 'Visuel horizontal de personnage en silhouette, texte de narration à gauche.', image: 'CHARACTER / SHADOW', imageUrl: '', narration: 'Le premier camp défend une lecture émotionnelle : une histoire n’est pas un contrat comptable.', tone: 'paper' },
-  { id: 4, tag: 'ARGUMENT 02', duration: '00:43 — 01:06', title: 'La lecture mécanique', description: 'Schéma de règles, flèches et indices relevés dans les échanges.', image: 'RULES / MAP', imageUrl: '', narration: 'En face, une autre lecture réclame une logique plus mécanique : les promesses narratives doivent aboutir.', tone: 'red' },
-  { id: 5, tag: 'CONCLUSION', duration: '01:06 — 01:22', title: 'Deux façons de mesurer', description: 'Retour à la question initiale, call-to-action commentaire.', image: 'SPLIT / FRAME', imageUrl: '', narration: 'Et vous, de quel côté placez-vous la cohérence : dans l’émotion qui reste ou dans la mécanique qui tient ?', tone: 'coral' },
+  { id: 1, tag: 'OUVERTURE', duration: '00:00 — 00:04', seconds: 4, title: 'Le paradoxe de la fin', description: 'Fond animé sombre, titre en surimpression et question d’accroche.', image: 'NIGHT / CITY', imageUrl: '', narration: 'Pourquoi une même fin peut-elle être brillante pour certains… et complètement ratée pour d’autres ?', tone: 'coral' },
+  { id: 2, tag: 'CONTEXTE', duration: '00:04 — 00:08', seconds: 4, title: 'Le débat prend forme', description: 'Capture de forum stylisée, titres de discussions et citations courtes.', image: 'THREAD / BOARD', imageUrl: '', narration: 'Depuis la conclusion de l’arc final, les forums anime tournent autour d’un désaccord très précis.', tone: 'ink' },
+  { id: 3, tag: 'ARGUMENT 01', duration: '00:08 — 00:12', seconds: 4, title: 'La lecture émotionnelle', description: 'Visuel horizontal de personnage en silhouette, texte de narration à gauche.', image: 'CHARACTER / SHADOW', imageUrl: '', narration: 'Le premier camp défend une lecture émotionnelle : une histoire n’est pas un contrat comptable.', tone: 'paper' },
+  { id: 4, tag: 'ARGUMENT 02', duration: '00:12 — 00:16', seconds: 4, title: 'La lecture mécanique', description: 'Schéma de règles, flèches et indices relevés dans les échanges.', image: 'RULES / MAP', imageUrl: '', narration: 'En face, une autre lecture réclame une logique plus mécanique : les promesses narratives doivent aboutir.', tone: 'red' },
+  { id: 5, tag: 'CONCLUSION', duration: '00:16 — 00:20', seconds: 4, title: 'Deux façons de mesurer', description: 'Retour à la question initiale, call-to-action commentaire.', image: 'SPLIT / FRAME', imageUrl: '', narration: 'Et vous, de quel côté placez-vous la cohérence : dans l’émotion qui reste ou dans la mécanique qui tient ?', tone: 'coral' },
 ];
+
+const SOURCE_FILTERS = [
+  { id: 'forums', label: 'Forums', types: ['Forum', 'Discussion'] },
+  { id: 'comments', label: 'Commentaires', types: ['Commentaires'] },
+  { id: 'blogs', label: 'Blogs', types: ['Article', 'Blog'] },
+  { id: 'videos', label: 'Vidéos', types: ['Vidéo'] },
+];
+const STORAGE_KEY = 'forumforge-project-v1';
 
 const THEMES = [
   { id: 'ending', index: '01', eyebrow: 'DÉBAT / FIN', title: 'Les fins qui divisent', description: 'Pourquoi une conclusion peut-elle rendre une communauté impossible à départager ?', query: 'anime fin controversée débat forum', tone: 'coral', meta: 'Débat · 5 scènes' },
@@ -80,6 +88,7 @@ function App() {
   const [query, setQuery] = useState('Jujutsu Kaisen — la fin divise les fans');
   const [sources, setSources] = useState(DEMO_SOURCES);
   const [selectedIds, setSelectedIds] = useState(new Set(DEMO_SOURCES.map((source) => source.id)));
+  const [activeFilters, setActiveFilters] = useState(new Set(['forums', 'comments']));
   const [analysis, setAnalysis] = useState(DEMO_ANALYSIS);
   const [script, setScript] = useState(DEMO_ANALYSIS.script);
   const [stage, setStage] = useState('collect');
@@ -92,10 +101,17 @@ function App() {
   const [view, setView] = useState('themes');
   const [videoUrl, setVideoUrl] = useState('');
   const [renderingVideo, setRenderingVideo] = useState(false);
+  const [providers, setProviders] = useState({ tavily: false, gemini: false, voice: false });
+  const [hydrated, setHydrated] = useState(false);
 
   const selectedSources = useMemo(() => sources.filter((source) => selectedIds.has(source.id)), [sources, selectedIds]);
+  const visibleSources = useMemo(() => {
+    const selectedTypes = new Set(SOURCE_FILTERS.filter((filter) => activeFilters.has(filter.id)).flatMap((filter) => filter.types));
+    return sources.filter((source) => !selectedTypes.size || selectedTypes.has(source.type));
+  }, [activeFilters, sources]);
   const wordCount = script.trim() ? script.trim().split(/\s+/).length : 0;
   const readingTime = Math.max(1, Math.round(wordCount / 140));
+  const projectName = query.split(/[—–-]/)[0].trim() || 'Projet sans titre';
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -105,12 +121,51 @@ function App() {
 
   useEffect(() => () => window.speechSynthesis?.cancel(), []);
 
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || 'null');
+      if (saved) {
+        setQuery(saved.query || query);
+        setSources(Array.isArray(saved.sources) && saved.sources.length ? saved.sources : DEMO_SOURCES);
+        setSelectedIds(new Set(Array.isArray(saved.selectedIds) ? saved.selectedIds : DEMO_SOURCES.map((source) => source.id)));
+        setAnalysis(saved.analysis || DEMO_ANALYSIS);
+        setScript(saved.script || DEMO_ANALYSIS.script);
+        setScenes(Array.isArray(saved.scenes) && saved.scenes.length ? saved.scenes : SCENES);
+        setStage(saved.stage || 'collect');
+      }
+    } catch {
+      // Une sauvegarde locale corrompue ne doit pas empêcher l’ouverture du studio.
+    } finally {
+      setHydrated(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetch('/api/health')
+      .then((response) => response.ok ? response.json() : null)
+      .then((data) => data?.providers && setProviders(data.providers))
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ query, sources, selectedIds: [...selectedIds], analysis, script, scenes, stage }));
+    } catch {
+      // Le studio reste utilisable même si le navigateur bloque le stockage local.
+    }
+  }, [analysis, hydrated, query, scenes, script, selectedIds, sources, stage]);
+
   function notify(message) {
     setToast(message);
   }
 
   function updateScene(id, field, value) {
     setScenes((current) => current.map((scene) => scene.id === id ? { ...scene, [field]: value } : scene));
+  }
+
+  function scenesForApi() {
+    return scenes.map((scene) => ({ ...scene, imageUrl: String(scene.imageUrl || '').startsWith('data:') ? '' : scene.imageUrl }));
   }
 
   function selectTheme(theme) {
@@ -128,6 +183,19 @@ function App() {
     });
   }
 
+  function toggleFilter(id) {
+    setActiveFilters((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+
+  function updateProviderState(data) {
+    if (data?.mode === 'tavily') setProviders((current) => ({ ...current, tavily: true }));
+    if (data?.mode === 'gemini') setProviders((current) => ({ ...current, gemini: true }));
+  }
+
   async function collectSources() {
     setBusy(true);
     notify('Collecte en cours · lecture des discussions publiques');
@@ -137,6 +205,7 @@ function App() {
       const nextSources = data.sources?.length ? data.sources : DEMO_SOURCES;
       setSources(nextSources);
       setSelectedIds(new Set(nextSources.map((source) => source.id)));
+      updateProviderState(data);
       setStage('collect');
       notify(data.mode === 'tavily' ? 'Collecte Tavily terminée · sélectionnez les sources fortes' : 'Mode démo · sources prêtes pour l’analyse');
     } catch {
@@ -157,6 +226,7 @@ function App() {
       const data = await response.json();
       setAnalysis(data.analysis || DEMO_ANALYSIS);
       setScript(data.analysis?.script || DEMO_ANALYSIS.script);
+      updateProviderState(data);
       setTab('analysis');
       setStage('analyze');
       notify(data.mode === 'gemini' ? 'Analyse Gemini terminée · angle éditorial trouvé' : 'Analyse démo terminée · angle éditorial trouvé');
@@ -200,10 +270,19 @@ function App() {
 
   async function prepareMontage() {
     setBusy(true);
-    try { await fetch('/api/render', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scenes, script }) }); } catch {}
+    try { await fetch('/api/render', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scenes: scenesForApi(), script }) }); } catch {}
     setStage('montage');
     setBusy(false);
     notify('Storyboard horizontal prêt · chaque scène peut recevoir son visuel');
+  }
+
+  function handleSceneImage(id, event) {
+    const file = event.target.files?.[0];
+    if (!file || !file.type.startsWith('image/')) return notify('Choisissez un fichier image valide');
+    if (file.size > 8 * 1024 * 1024) return notify('Image trop lourde · utilisez un fichier de moins de 8 Mo');
+    const reader = new FileReader();
+    reader.onload = () => updateScene(id, 'imageUrl', String(reader.result));
+    reader.readAsDataURL(file);
   }
 
   async function generateVideo() {
@@ -211,72 +290,129 @@ function App() {
     if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) return notify('Ce navigateur ne peut pas exporter la vidéo. Utilisez Chrome ou Edge.');
     setRenderingVideo(true);
     notify('Rendu vidéo en cours · création des scènes et des sous-titres');
-    try { await fetch('/api/render', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scenes, script }) }); } catch {}
-    const canvas = document.createElement('canvas');
-    canvas.width = 1280;
-    canvas.height = 720;
-    const context = canvas.getContext('2d');
-    const stream = canvas.captureStream(30);
-    const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
-    const recorder = new MediaRecorder(stream, { mimeType });
-    const chunks = [];
-    const duration = Math.max(7000, scenes.length * 1800);
-    const draw = (elapsed) => {
-      const sceneIndex = Math.min(scenes.length - 1, Math.floor(elapsed / 1800));
-      const scene = scenes[sceneIndex] || scenes[0];
-      const local = (elapsed % 1800) / 1800;
-      const hue = scene.tone === 'paper' ? '#b99b75' : scene.tone === 'red' ? '#823d42' : scene.tone === 'ink' ? '#1a1c27' : '#9d4f4a';
-      const gradient = context.createLinearGradient(0, 0, 1280, 720);
-      gradient.addColorStop(0, hue);
-      gradient.addColorStop(1, '#171717');
-      context.fillStyle = gradient;
-      context.fillRect(0, 0, 1280, 720);
-      context.fillStyle = 'rgba(0,0,0,.22)';
-      context.fillRect(0, 0, 1280, 720);
-      context.fillStyle = '#f2e8d5';
-      context.font = '600 22px monospace';
-      context.fillText(`FORUMFORGE  /  SCÈNE ${String(scene.id).padStart(2, '0')}`, 72, 75);
-      context.fillStyle = '#f38a74';
-      context.font = '700 18px monospace';
-      context.fillText(scene.tag, 72, 145);
-      context.fillStyle = '#fbf6ea';
-      context.font = '700 62px Arial';
-      const titleLines = scene.title.match(/.{1,28}(?:\s|$)/g) || [scene.title];
-      titleLines.slice(0, 2).forEach((line, index) => context.fillText(line.trim(), 72, 280 + (index * 75)));
-      context.fillStyle = 'rgba(251,246,234,.9)';
-      context.font = '26px Arial';
-      const narration = scene.narration || scene.description;
-      const narrationLine = narration.length > 86 ? `${narration.slice(0, 83)}…` : narration;
-      context.fillText(narrationLine, 72, 500);
-      context.fillStyle = 'rgba(242,232,213,.32)';
-      context.fillRect(72, 616, 1136, 3);
-      context.fillStyle = '#f38a74';
-      context.fillRect(72, 616, 1136 * ((sceneIndex + local) / scenes.length), 3);
-      context.font = '18px monospace';
-      context.fillStyle = '#f2e8d5';
-      context.fillText('16:9  ·  SOUS-TITRES INTÉGRÉS  ·  VOIX OFF À AJOUTER', 72, 670);
-    };
-    const videoReady = new Promise((resolve) => {
-      recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
-      recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
-    });
-    recorder.start();
-    const started = performance.now();
-    const animate = (now) => {
-      const elapsed = now - started;
-      draw(elapsed);
-      if (elapsed < duration) requestAnimationFrame(animate); else recorder.stop();
-    };
-    requestAnimationFrame(animate);
-    const blob = await videoReady;
-    setVideoUrl(URL.createObjectURL(blob));
-    setRenderingVideo(false);
-    setStage('montage');
-    notify('Vidéo prête · téléchargement WebM disponible');
+    try {
+      await fetch('/api/render', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scenes: scenesForApi(), script }) });
+      const canvas = document.createElement('canvas');
+      canvas.width = 1280;
+      canvas.height = 720;
+      const context = canvas.getContext('2d');
+      if (!context || !scenes.length) throw new Error('Storyboard vide');
+
+      const loadSafeImage = (url) => new Promise((resolve) => {
+        if (!url) return resolve(null);
+        const image = new Image();
+        if (!url.startsWith('data:')) image.crossOrigin = 'anonymous';
+        image.onload = () => {
+          try {
+            const probe = document.createElement('canvas');
+            probe.width = 2;
+            probe.height = 2;
+            probe.getContext('2d').drawImage(image, 0, 0, 2, 2);
+            probe.getContext('2d').getImageData(0, 0, 1, 1);
+            resolve(image);
+          } catch {
+            resolve(null);
+          }
+        };
+        image.onerror = () => resolve(null);
+        image.src = url;
+      });
+      const loadedImages = new Map(await Promise.all(scenes.map(async (scene) => [scene.id, await loadSafeImage(scene.imageUrl)])));
+      const durations = scenes.map((scene) => Math.max(2, Number(scene.seconds) || 4));
+      const totalDuration = durations.reduce((sum, seconds) => sum + seconds, 0) * 1000;
+      const stream = canvas.captureStream(30);
+      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
+      const recorder = new MediaRecorder(stream, { mimeType });
+      const chunks = [];
+      const wrap = (text, maxChars) => {
+        const words = String(text || '').split(/\s+/);
+        const lines = [];
+        let line = '';
+        words.forEach((word) => {
+          if ((line + ' ' + word).trim().length > maxChars) {
+            if (line) lines.push(line);
+            line = word;
+          } else line = `${line} ${word}`.trim();
+        });
+        if (line) lines.push(line);
+        return lines.slice(0, 3);
+      };
+      const drawCover = (image) => {
+        const scale = Math.max(canvas.width / image.width, canvas.height / image.height);
+        const width = image.width * scale;
+        const height = image.height * scale;
+        context.drawImage(image, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+      };
+      const draw = (elapsed) => {
+        let offset = 0;
+        let sceneIndex = scenes.length - 1;
+        scenes.some((scene, index) => {
+          const sceneDuration = durations[index] * 1000;
+          if (elapsed < offset + sceneDuration) { sceneIndex = index; return true; }
+          offset += sceneDuration;
+          return false;
+        });
+        const scene = scenes[sceneIndex] || scenes[0];
+        const image = loadedImages.get(scene.id);
+        const hue = scene.tone === 'paper' ? '#b99b75' : scene.tone === 'red' ? '#823d42' : scene.tone === 'ink' ? '#1a1c27' : '#9d4f4a';
+        const gradient = context.createLinearGradient(0, 0, 1280, 720);
+        gradient.addColorStop(0, hue);
+        gradient.addColorStop(1, '#171717');
+        context.fillStyle = gradient;
+        context.fillRect(0, 0, 1280, 720);
+        if (image) drawCover(image);
+        context.fillStyle = 'rgba(12, 12, 13, .55)';
+        context.fillRect(0, 0, 1280, 720);
+        context.fillStyle = 'rgba(12, 12, 13, .72)';
+        context.fillRect(0, 510, 1280, 210);
+        context.fillStyle = '#f2e8d5';
+        context.font = '600 22px monospace';
+        context.fillText(`FORUMFORGE  /  SCÈNE ${String(scene.id).padStart(2, '0')}`, 72, 75);
+        context.fillStyle = '#f38a74';
+        context.font = '700 18px monospace';
+        context.fillText(scene.tag, 72, 145);
+        context.fillStyle = '#fbf6ea';
+        context.font = '700 62px Arial';
+        wrap(scene.title, 26).slice(0, 2).forEach((line, index) => context.fillText(line, 72, 280 + (index * 75)));
+        context.fillStyle = 'rgba(251,246,234,.94)';
+        context.font = '26px Arial';
+        wrap(scene.narration || scene.description, 74).slice(0, 2).forEach((line, index) => context.fillText(line, 72, 575 + (index * 36)));
+        context.fillStyle = 'rgba(242,232,213,.34)';
+        context.fillRect(72, 654, 1136, 3);
+        context.fillStyle = '#f38a74';
+        context.fillRect(72, 654, 1136 * Math.min(1, elapsed / totalDuration), 3);
+        context.font = '18px monospace';
+        context.fillStyle = '#f2e8d5';
+        context.fillText(`${image ? 'IMAGE 16:9' : 'FOND DE SECOURS'}  ·  SOUS-TITRES INTÉGRÉS  ·  VOIX OFF À AJOUTER`, 72, 695);
+      };
+      const videoReady = new Promise((resolve, reject) => {
+        recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
+        recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
+        recorder.onerror = () => reject(new Error('Le navigateur a interrompu le rendu vidéo'));
+      });
+      recorder.start();
+      const started = performance.now();
+      const animate = (now) => {
+        const elapsed = now - started;
+        draw(elapsed);
+        if (elapsed < totalDuration) requestAnimationFrame(animate); else recorder.stop();
+      };
+      requestAnimationFrame(animate);
+      const blob = await videoReady;
+      stream.getTracks().forEach((track) => track.stop());
+      setVideoUrl(URL.createObjectURL(blob));
+      setStage('montage');
+      setRenderingVideo(false);
+      notify('Vidéo prête · images 16:9 et sous-titres intégrés');
+    } catch (error) {
+      console.error('[video]', error);
+      setRenderingVideo(false);
+      notify('Rendu impossible · vérifiez les images (URL CORS ou fichiers locaux) et réessayez');
+    }
   }
 
   function exportProject() {
-    const payload = { project: 'ForumForge', query, createdAt: new Date().toISOString(), sources: selectedSources, analysis, script, scenes, voice: { mode: 'browser-preview', durationEstimateSeconds: Math.round(wordCount / 2.3) } };
+    const payload = { project: 'ForumForge', query, createdAt: new Date().toISOString(), sources: selectedSources, analysis, script, scenes, voice: { mode: providers.voice ? 'provider-ready' : 'browser-preview', durationEstimateSeconds: Math.round(wordCount / 2.3) }, providers };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
@@ -297,7 +433,7 @@ function App() {
         <div className="brand"><span className="brand-mark">FF/</span><span>ForumForge</span></div>
         <div className="side-rule" />
         <div className="file-label">DOSSIER DE PRODUCTION</div>
-        <div className="project-card"><span className="project-number">#001</span><strong>Le débat qui<br />n’en finit pas</strong><span className="project-meta">Jujutsu Kaisen · 16:9</span></div>
+        <div className="project-card"><span className="project-number">#001</span><strong>{projectName}</strong><span className="project-meta">{query || 'Sujet à définir'} · 16:9</span></div>
         <nav className="step-nav" aria-label="Étapes de production">
           {STEPS.map((step, index) => (
             <button key={step.id} className={`step-item ${stage === step.id ? 'is-active' : ''} ${index < activeStep ? 'is-done' : ''}`} onClick={() => setStage(step.id)}>
@@ -306,37 +442,37 @@ function App() {
             </button>
           ))}
         </nav>
-        <div className="side-bottom"><div className="file-label">ÉTAT DU SYSTÈME</div><div className="system-status"><span className="status-dot" /> <span>Mode démo actif</span></div><p>Tavily et Gemini se branchent côté serveur. Aucun secret ne passe dans l’interface.</p></div>
+        <div className="side-bottom"><div className="file-label">ÉTAT DU SYSTÈME</div><div className="system-status"><span className={`status-dot ${providers.tavily || providers.gemini ? 'is-live' : ''}`} /> <span>{providers.tavily || providers.gemini ? 'Fournisseurs connectés' : 'Mode démo actif'}</span></div><p>{providers.tavily || providers.gemini ? 'Tavily et Gemini répondent côté serveur. Les clés restent invisibles.' : 'Tavily et Gemini se branchent côté serveur. Aucun secret ne passe dans l’interface.'}</p></div>
       </aside>
 
       <main className="main-content">
         <header className="topbar"><div className="breadcrumbs"><button className="back-to-themes" onClick={() => setView('themes')}>THÈMES</button><span>/</span><strong>ANIME DEBATE LAB</strong></div><div className="top-actions"><button className="ghost-button" onClick={exportProject}><Icon name="download" size={15} /> Exporter le dossier</button><span className="version-stamp">v0.1 · brouillon</span></div></header>
 
-        <section className="hero"><div className="hero-kicker"><span className="red-line" /> FICHE D’ANGLE · 02.12.2026</div><h1>Le débat qui<br /><em>n’en finit pas.</em></h1><p className="hero-intro">On ne cherche pas la vérité d’un forum. On cherche le raisonnement qui mérite d’être raconté.</p><div className="hero-stats"><div><span>Sources retenues</span><strong>{selectedSources.length.toString().padStart(2, '0')}</strong></div><div><span>Arguments isolés</span><strong>{analysis.ideas?.length?.toString().padStart(2, '0') || '03'}</strong></div><div><span>Format de sortie</span><strong>16:9</strong></div></div></section>
+        <section className="hero"><div className="hero-kicker"><span className="red-line" /> FICHE D’ANGLE · 02.12.2026</div><h1>{projectName}<br /><em>en débat.</em></h1><p className="hero-intro">On ne cherche pas la vérité d’un forum. On cherche le raisonnement qui mérite d’être raconté.</p><div className="hero-stats"><div><span>Sources retenues</span><strong>{selectedSources.length.toString().padStart(2, '0')}</strong></div><div><span>Arguments isolés</span><strong>{analysis.ideas?.length?.toString().padStart(2, '0') || '03'}</strong></div><div><span>Format de sortie</span><strong>16:9</strong></div></div></section>
 
         <section className="workspace-grid">
           <div className="workbench">
-            <div className="section-heading"><div><span className="eyebrow">01 — COLLECTE</span><h2>De quoi parlent-ils vraiment ?</h2></div><span className="source-count">{sources.length} sources trouvées</span></div>
+            <div className="section-heading"><div><span className="eyebrow">01 — COLLECTE</span><h2>De quoi parlent-ils vraiment ?</h2></div><span className="source-count">{visibleSources.length} / {sources.length} sources visibles</span></div>
             <div className="search-box"><Icon name="search" size={19} /><input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && collectSources()} aria-label="Sujet de recherche" /><button onClick={collectSources} disabled={busy}>{busy ? 'Collecte…' : 'Lancer la collecte'} <Icon name="arrow" size={16} /></button></div>
-            <div className="filter-row"><span className="filter-label">CHERCHER DANS</span><button className="filter-pill is-on">Forums</button><button className="filter-pill is-on">Commentaires</button><button className="filter-pill">Blogs</button><button className="filter-pill">Vidéos</button><span className="filter-note">Requête enrichie automatiquement</span></div>
+            <div className="filter-row"><span className="filter-label">CHERCHER DANS</span>{SOURCE_FILTERS.map((filter) => <button key={filter.id} className={`filter-pill ${activeFilters.has(filter.id) ? 'is-on' : ''}`} onClick={() => toggleFilter(filter.id)}>{filter.label}</button>)}<span className="filter-note">Cliquez pour filtrer · requête enrichie automatiquement</span></div>
 
             <div className="subnav"><button className={tab === 'sources' ? 'active' : ''} onClick={() => setTab('sources')}>Sources <span>{sources.length}</span></button><button className={tab === 'analysis' ? 'active' : ''} onClick={() => setTab('analysis')}>Carte des idées <span>{analysis.ideas?.length || 3}</span></button></div>
 
-            {tab === 'sources' ? <div className="source-list">{sources.map((source, index) => <article className={`source-card ${selectedIds.has(source.id) ? 'is-selected' : ''}`} key={source.id}><button className="select-box" onClick={() => toggleSource(source.id)} aria-label={`Sélectionner ${source.title}`}>{selectedIds.has(source.id) && <Icon name="check" size={14} />}</button><div className="source-index">0{index + 1}</div><div className="source-body"><div className="source-meta"><span className="source-type">{source.type}</span><span>{source.domain}</span><span>·</span><span>{source.date}</span></div><h3>{source.title}</h3><p>{source.excerpt}</p><a href={source.url} target="_blank" rel="noreferrer"><Icon name="link" size={13} /> Ouvrir la discussion</a></div></article>)}</div> : <div className="analysis-panel"><div className="angle-card"><span className="eyebrow">ANGLE ÉDITORIAL</span><p>{analysis.angle}</p></div><div className="idea-grid">{analysis.ideas?.map((idea, index) => <article className="idea-card" key={idea.label}><span className="idea-number">0{index + 1}</span><div><span className="idea-label">{idea.label}</span><p>{idea.text}</p></div></article>)}</div><div className="tension-box"><div className="eyebrow">POINT DE TENSION</div>{analysis.tensions?.map((tension) => <div className="tension-row" key={tension.side}><b>{tension.side}</b><span>{tension.text}</span></div>)}</div></div>}
+            {tab === 'sources' ? <div className="source-list">{visibleSources.map((source, index) => <article className={`source-card ${selectedIds.has(source.id) ? 'is-selected' : ''}`} key={source.id}><button className="select-box" onClick={() => toggleSource(source.id)} aria-label={`Sélectionner ${source.title}`}>{selectedIds.has(source.id) && <Icon name="check" size={14} />}</button><div className="source-index">{String(index + 1).padStart(2, '0')}</div><div className="source-body"><div className="source-meta"><span className="source-type">{source.type}</span><span>{source.domain}</span><span>·</span><span>{source.date}</span></div><h3>{source.title}</h3><p>{source.excerpt}</p><a href={source.url} target="_blank" rel="noreferrer"><Icon name="link" size={13} /> Ouvrir la discussion</a></div></article>)}{!visibleSources.length && <div className="empty-state">Aucune source dans ces filtres. Réactivez un canal de recherche.</div>}</div> : <div className="analysis-panel"><div className="angle-card"><span className="eyebrow">ANGLE ÉDITORIAL</span><p>{analysis.angle}</p></div><div className="idea-grid">{analysis.ideas?.map((idea, index) => <article className="idea-card" key={idea.label}><span className="idea-number">0{index + 1}</span><div><span className="idea-label">{idea.label}</span><p>{idea.text}</p></div></article>)}</div><div className="tension-box"><div className="eyebrow">POINT DE TENSION</div>{analysis.tensions?.map((tension) => <div className="tension-row" key={tension.side}><b>{tension.side}</b><span>{tension.text}</span></div>)}</div></div>}
 
             <div className="workbench-footer"><span><strong>{selectedSources.length}</strong> sources sélectionnées · <strong>{analysis.ideas?.length || 3}</strong> axes repérés</span><button className="primary-button" onClick={analyzeSources} disabled={busy || !selectedSources.length}>Transformer en raisonnement <Icon name="arrow" size={16} /></button></div>
           </div>
 
           <aside className="production-panel"><div className="panel-header"><div><span className="eyebrow">FICHE DE PRODUCTION</span><h2>Du fil au film.</h2></div><span className="panel-stamp">FF/001</span></div><div className="production-divider" />
             <div className="production-block"><div className="block-top"><span className="block-index">02</span><span className="block-label">SCRIPT VIDÉO</span><span className="block-status">{stage === 'script' || stage === 'montage' ? 'PRÊT' : 'À RELIRE'}</span></div><h3>Une fin, deux définitions<br />de la cohérence.</h3><p className="block-copy">Le script met en scène le désaccord sans choisir un camp à la place de la communauté.</p><div className="script-metrics"><div><strong>{wordCount}</strong><span>mots</span></div><div><strong>{readingTime}:0{Math.max(0, Math.round((wordCount / 140 % 1) * 60))}</strong><span>lecture</span></div><div><strong>FR</strong><span>langue</span></div></div><button className="outline-button" onClick={() => setStage('script')}>Ouvrir le script <Icon name="arrow" size={15} /></button></div>
-            <div className="production-block voice-block"><div className="block-top"><span className="block-index">03</span><span className="block-label">VOIX OFF</span><span className="block-status neutral">BROWSER PREVIEW</span></div><div className="voice-player"><button className="play-button" onClick={previewVoice}><Icon name={voicePlaying ? 'pause' : 'play'} size={17} /></button><div className="waveform" aria-hidden="true">{Array.from({ length: 28 }, (_, index) => <i key={index} style={{ height: `${12 + ((index * 17) % 25)}px` }} className={voicePlaying && index < 15 ? 'is-playing' : ''} />)}</div><span className="voice-time">{voicePlaying ? 'LIVE' : '01:22'}</span></div><p className="tiny-note">Prévisualisation locale · un fournisseur audio peut être injecté plus tard.</p></div>
+            <div className="production-block voice-block"><div className="block-top"><span className="block-index">03</span><span className="block-label">VOIX OFF</span><span className="block-status neutral">{providers.voice ? 'TTS CONFIGURABLE' : 'BROWSER PREVIEW'}</span></div><div className="voice-player"><button className="play-button" onClick={previewVoice}><Icon name={voicePlaying ? 'pause' : 'play'} size={17} /></button><div className="waveform" aria-hidden="true">{Array.from({ length: 28 }, (_, index) => <i key={index} style={{ height: `${12 + ((index * 17) % 25)}px` }} className={voicePlaying && index < 15 ? 'is-playing' : ''} />)}</div><span className="voice-time">{voicePlaying ? 'LIVE' : '01:22'}</span></div><p className="tiny-note">{providers.voice ? 'Le contrat audio est configuré côté serveur ; la prévisualisation utilise encore le navigateur.' : 'Prévisualisation locale · ajoutez un fournisseur TTS pour produire un fichier audio.'}</p></div>
             <div className="production-block montage-block"><div className="block-top"><span className="block-index">04</span><span className="block-label">MONTAGE HORIZONTAL</span><span className="block-status">{stage === 'montage' ? 'PRÊT' : '5 SCÈNES'}</span></div><div className="mini-storyboard">{scenes.slice(0, 3).map((scene) => <button key={scene.id} className={`mini-scene tone-${scene.tone} ${activeScene === scene.id ? 'active' : ''}`} onClick={() => { setActiveScene(scene.id); setStage('montage'); }}><span>{String(scene.id).padStart(2, '0')}</span><small>{scene.image}</small></button>)}</div><button className="primary-button full-button" onClick={prepareMontage} disabled={busy}>Préparer le storyboard <Icon name="arrow" size={16} /></button></div>
           </aside>
         </section>
 
         <section className={`script-editor ${stage === 'script' ? 'is-open' : ''}`}><div className="script-editor-head"><div><span className="eyebrow">03 — ÉCRITURE</span><h2>Relire avant d’enregistrer.</h2></div><div className="editor-actions"><button className="ghost-button" onClick={previewVoice}><Icon name={voicePlaying ? 'pause' : 'play'} size={14} /> {voicePlaying ? 'Arrêter la voix' : 'Prévisualiser la voix'}</button><button className="primary-button" onClick={saveScript}>Sauvegarder le script <Icon name="check" size={15} /></button></div></div><textarea value={script} onChange={(event) => setScript(event.target.value)} aria-label="Script vidéo éditable" /><div className="editor-footer"><span>Structure détectée · accroche · contexte · développement · transition · conclusion</span><span><strong>{wordCount}</strong> mots · lecture estimée {readingTime} min</span></div></section>
 
-        <section className="storyboard-section"><div className="section-heading"><div><span className="eyebrow">04 — STORYBOARD</span><h2>Voir le film avant le rendu.</h2></div><div className="storyboard-actions"><button className="ghost-button" onClick={exportProject}><Icon name="download" size={15} /> Exporter le plan</button><button className="primary-button" onClick={generateVideo} disabled={renderingVideo}>{renderingVideo ? 'Rendu en cours…' : 'Générer la vidéo'} <Icon name="play" size={14} /></button></div></div><div className="timeline">{scenes.map((scene) => <article key={scene.id} className={`scene-card tone-${scene.tone} ${activeScene === scene.id ? 'is-active' : ''}`} onClick={() => { setActiveScene(scene.id); setStage('montage'); }}><div className="scene-visual" style={scene.imageUrl ? { backgroundImage: `linear-gradient(140deg, rgba(0,0,0,.12), rgba(0,0,0,.68)), url(${scene.imageUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined}><span className="scene-number">{String(scene.id).padStart(2, '0')}</span><span className="scene-image-label">{scene.image}</span><span className="scene-overlay">{scene.imageUrl ? 'IMAGE ASSOCIÉE' : 'IMAGE À ASSOCIER'} <Icon name="plus" size={13} /></span></div><div className="scene-info"><div><span className="scene-tag">{scene.tag}</span><span className="scene-duration">{scene.duration}</span></div><h3>{scene.title}</h3><p>{scene.description}</p><div className="scene-edit-grid"><label className="scene-edit-field">IMAGE 16:9<input type="url" value={scene.imageUrl} placeholder="Coller une URL d’image" onClick={(event) => event.stopPropagation()} onChange={(event) => updateScene(scene.id, 'imageUrl', event.target.value)} /></label><label className="scene-edit-field">VOIX OFF<textarea value={scene.narration} rows="3" onClick={(event) => event.stopPropagation()} onChange={(event) => updateScene(scene.id, 'narration', event.target.value)} /></label></div></div></article>)}</div></section>
+        <section className="storyboard-section"><div className="section-heading"><div><span className="eyebrow">04 — STORYBOARD</span><h2>Voir le film avant le rendu.</h2></div><div className="storyboard-actions"><button className="ghost-button" onClick={exportProject}><Icon name="download" size={15} /> Exporter le plan</button><button className="primary-button" onClick={generateVideo} disabled={renderingVideo}>{renderingVideo ? 'Rendu en cours…' : 'Générer la vidéo'} <Icon name="play" size={14} /></button></div></div><div className="timeline">{scenes.map((scene) => <article key={scene.id} className={`scene-card tone-${scene.tone} ${activeScene === scene.id ? 'is-active' : ''}`} onClick={() => { setActiveScene(scene.id); setStage('montage'); }}><div className="scene-visual" style={scene.imageUrl ? { backgroundImage: `linear-gradient(140deg, rgba(0,0,0,.12), rgba(0,0,0,.68)), url(${scene.imageUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined}><span className="scene-number">{String(scene.id).padStart(2, '0')}</span><span className="scene-image-label">{scene.image}</span><span className="scene-overlay">{scene.imageUrl ? 'IMAGE ASSOCIÉE' : 'IMAGE À ASSOCIER'} <Icon name="plus" size={13} /></span></div><div className="scene-info"><div><span className="scene-tag">{scene.tag}</span><span className="scene-duration">{scene.duration}</span></div><h3>{scene.title}</h3><p>{scene.description}</p><div className="scene-edit-grid"><label className="scene-edit-field">IMAGE 16:9<input type="url" value={String(scene.imageUrl || '').startsWith('data:') ? '' : (scene.imageUrl || '')} placeholder="Coller une URL publique" onClick={(event) => event.stopPropagation()} onChange={(event) => updateScene(scene.id, 'imageUrl', event.target.value)} /></label><label className="scene-edit-field file-field">OU IMPORTER UN FICHIER<input type="file" accept="image/*" onClick={(event) => event.stopPropagation()} onChange={(event) => handleSceneImage(scene.id, event)} /></label><label className="scene-edit-field">VOIX OFF<textarea value={scene.narration} rows="3" onClick={(event) => event.stopPropagation()} onChange={(event) => updateScene(scene.id, 'narration', event.target.value)} /></label></div></div></article>)}</div></section>
         {videoUrl && <section className="video-output"><div><span className="eyebrow">SORTIE VIDÉO</span><h2>Le premier cut est prêt.</h2><p>Vidéo WebM générée avec les scènes, les titres et les sous-titres du storyboard.</p></div><video controls src={videoUrl} /><a className="primary-button" href={videoUrl} download="forumforge-video.webm"><Icon name="download" size={15} /> Télécharger la vidéo</a></section>}
         <footer className="page-footer"><span><span className="brand-mark small">FF/</span> ForumForge · atelier éditorial anime</span><span>Les sources restent traçables · les opinions restent des opinions</span></footer>
       </main>

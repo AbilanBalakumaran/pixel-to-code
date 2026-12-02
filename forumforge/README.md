@@ -2,7 +2,7 @@
 
 ForumForge est un studio web qui transforme des échanges publics sur un anime en script vidéo, voix off de prévisualisation et storyboard de montage horizontal.
 
-Le parcours commence désormais par une bibliothèque de thèmes à aborder : l’utilisateur choisit un angle, lance la collecte, relit le script puis clique sur « Générer la vidéo ». Le navigateur produit un premier cut `.webm` horizontal avec scènes, titres, progression et sous-titres téléchargeables.
+Le parcours commence désormais par une bibliothèque de thèmes à aborder : l’utilisateur choisit un angle, lance la collecte, relit le script puis clique sur « Générer la vidéo ». Le navigateur produit un premier cut `.webm` horizontal avec scènes, titres, progression, images 16:9 disponibles et sous-titres téléchargeables. Les scènes acceptent une URL publique compatible CORS ou un fichier image local ; le projet et ses modifications sont conservés dans le stockage local du navigateur.
 
 ## Démarrage
 
@@ -20,6 +20,7 @@ Ouvrir `http://localhost:3000`.
 - `GEMINI_API_KEY` active la génération d’analyse côté serveur.
 - Sans ces clés, l’application utilise un jeu de données de démonstration afin de rester testable.
 - La prévisualisation vocale utilise la Web Speech API du navigateur. Un fournisseur TTS peut être ajouté via `VOICE_PROVIDER` et `VOICE_PROVIDER_API_KEY` sans modifier l’interface.
+- La route `/api/health` indique dans l’interface si Tavily, Gemini ou le fournisseur audio sont configurés.
 
 Les secrets de production doivent être injectés via les variables secrètes du fournisseur d’hébergement, notamment Cloudflare. Ne jamais créer de variable `VITE_*` pour une clé privée.
 

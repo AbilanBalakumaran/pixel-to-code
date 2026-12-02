@@ -27,11 +27,14 @@ export function cleanSource(item, index) {
   const url = item.url || item.link || 'https://example.com';
   let domain = 'source web';
   try { domain = new URL(url).hostname.replace(/^www\./, ''); } catch {}
-  return { id: item.id || `source-${index + 1}`, title: item.title || 'Discussion sans titre', domain, url, excerpt: item.content || item.snippet || 'Extrait indisponible.', date: item.published_date ? new Date(item.published_date).toLocaleDateString('fr-FR') : 'source récente', type: domain.includes('reddit') || domain.includes('forum') ? 'Forum' : 'Article' };
+  const type = domain.includes('reddit') || domain.includes('forum') || domain.includes('myanimelist') ? 'Forum' : domain.includes('youtube') || domain.includes('tiktok') ? 'Commentaires' : 'Article';
+  const dateValue = item.published_date ? new Date(item.published_date) : null;
+  const date = dateValue && !Number.isNaN(dateValue.getTime()) ? dateValue.toLocaleDateString('fr-FR') : 'source récente';
+  return { id: item.id || `source-${index + 1}`, title: item.title || 'Discussion sans titre', domain, url, excerpt: item.content || item.snippet || 'Extrait indisponible.', date, type };
 }
 
 export async function tavilySearch(query, apiKey) {
-  const response = await fetch('https://api.tavily.com/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: apiKey, query: `${query} anime forum discussion arguments`, search_depth: 'advanced', include_answer: false, max_results: 8 }) });
+  const response = await fetch('https://api.tavily.com/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: apiKey, query: `${query} anime forum discussion arguments`, search_depth: 'advanced', include_answer: false, include_raw_content: false, max_results: 8 }) });
   if (!response.ok) throw new Error(`Tavily ${response.status}`);
   const data = await response.json();
   return (data.results || []).map(cleanSource);
@@ -39,8 +42,25 @@ export async function tavilySearch(query, apiKey) {
 
 export async function geminiGenerate(prompt, apiKey, model = 'gemini-2.0-flash') {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });
+  const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.35, responseMimeType: 'application/json' } }) });
   if (!response.ok) throw new Error(`Gemini ${response.status}`);
   const data = await response.json();
   return data.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('') || '';
+}
+
+export function parseModelJson(raw) {
+  const cleaned = String(raw || '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('Réponse JSON Gemini introuvable');
+  return JSON.parse(cleaned.slice(start, end + 1));
+}
+
+export function normalizeAnalysis(value) {
+  return {
+    angle: String(value?.angle || demoAnalysis.angle),
+    ideas: Array.isArray(value?.ideas) ? value.ideas.slice(0, 4).map((idea, index) => ({ label: String(idea?.label || `Axe ${index + 1}`), text: String(idea?.text || '') })).filter((idea) => idea.text) : demoAnalysis.ideas,
+    tensions: Array.isArray(value?.tensions) ? value.tensions.slice(0, 4).map((tension, index) => ({ side: String(tension?.side || (index ? 'CONTRE' : 'POUR')).toUpperCase(), text: String(tension?.text || '') })).filter((tension) => tension.text) : demoAnalysis.tensions,
+    script: String(value?.script || demoAnalysis.script),
+  };
 }

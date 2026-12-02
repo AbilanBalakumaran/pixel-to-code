@@ -9,7 +9,7 @@ const app = express();
 const port = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
 
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '4mb' }));
 
 const demoSources = [
   {
@@ -68,14 +68,17 @@ function cleanSource(item, index) {
   const url = item.url || item.link || 'https://example.com';
   let domain = 'source web';
   try { domain = new URL(url).hostname.replace(/^www\\./, ''); } catch {}
+  const type = domain.includes('reddit') || domain.includes('forum') || domain.includes('myanimelist') ? 'Forum' : domain.includes('youtube') || domain.includes('tiktok') ? 'Commentaires' : 'Article';
+  const dateValue = item.published_date ? new Date(item.published_date) : null;
+  const date = dateValue && !Number.isNaN(dateValue.getTime()) ? dateValue.toLocaleDateString('fr-FR') : 'source récente';
   return {
     id: item.id || `source-${index + 1}`,
     title: item.title || 'Discussion sans titre',
     domain,
     url,
     excerpt: item.content || item.snippet || 'Extrait indisponible.',
-    date: item.published_date ? new Date(item.published_date).toLocaleDateString('fr-FR') : 'source récente',
-    type: domain.includes('reddit') || domain.includes('forum') ? 'Forum' : 'Article',
+    date,
+    type,
   };
 }
 
@@ -88,6 +91,7 @@ async function tavilySearch(query) {
       query: `${query} anime forum discussion arguments`,
       search_depth: 'advanced',
       include_answer: false,
+      include_raw_content: false,
       max_results: 8,
     }),
   });
@@ -102,11 +106,28 @@ async function geminiGenerate(prompt) {
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.35, responseMimeType: 'application/json' } }),
   });
   if (!response.ok) throw new Error(`Gemini ${response.status}`);
   const data = await response.json();
   return data.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('') || '';
+}
+
+function parseModelJson(raw) {
+  const cleaned = String(raw || '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('Réponse JSON Gemini introuvable');
+  return JSON.parse(cleaned.slice(start, end + 1));
+}
+
+function normalizeAnalysis(value) {
+  return {
+    angle: String(value?.angle || demoAnalysis.angle),
+    ideas: Array.isArray(value?.ideas) ? value.ideas.slice(0, 4).map((idea, index) => ({ label: String(idea?.label || `Axe ${index + 1}`), text: String(idea?.text || '') })).filter((idea) => idea.text) : demoAnalysis.ideas,
+    tensions: Array.isArray(value?.tensions) ? value.tensions.slice(0, 4).map((tension, index) => ({ side: String(tension?.side || (index ? 'CONTRE' : 'POUR')).toUpperCase(), text: String(tension?.text || '') })).filter((tension) => tension.text) : demoAnalysis.tensions,
+    script: String(value?.script || demoAnalysis.script),
+  };
 }
 
 app.get('/api/health', (_req, res) => {
@@ -130,12 +151,11 @@ app.post('/api/analyze', async (req, res) => {
   const sources = Array.isArray(req.body?.sources) ? req.body.sources : [];
   if (!sources.length) return res.status(400).json({ error: 'Sélectionnez au moins une source.' });
   if (!process.env.GEMINI_API_KEY) return res.json({ mode: 'demo', analysis: demoAnalysis });
-  const sourceText = sources.map((source) => `TITRE: ${source.title}\nEXTRAIT: ${source.excerpt}\nURL: ${source.url}`).join('\n\n');
-  const prompt = `Tu es un éditeur vidéo spécialisé en analyse de communautés anime. À partir des sources ci-dessous, écris en français une réponse JSON stricte avec les clés angle (string), ideas (tableau de 3 objets label/text), tensions (tableau de 2 objets side/text) et script (string). Le script doit contenir les sections ACCROCHE, CONTEXTE, DÉVELOPPEMENT, TRANSITION et CONCLUSION. N’invente pas de faits absents des extraits et rappelle que ce sont des opinions de communauté.\n\n${sourceText}`;
+  const sourceText = sources.map((source) => `TITRE: ${source.title}\nEXTRAIT: ${String(source.excerpt || '').slice(0, 1800)}\nURL: ${source.url}`).join('\n\n').slice(0, 12000);
+  const prompt = `Tu es un éditeur vidéo spécialisé en analyse de communautés anime. À partir des sources ci-dessous, écris en français une réponse JSON stricte avec les clés angle (string), ideas (tableau de 3 objets label/text), tensions (tableau de 2 objets side/text) et script (string). Le script doit contenir les sections ACCROCHE, CONTEXTE, DÉVELOPPEMENT, TRANSITION et CONCLUSION. N’invente pas de faits absents des extraits, attribue les idées à la communauté et distingue toujours une opinion d’un fait vérifié.\n\n${sourceText}`;
   try {
     const raw = await geminiGenerate(prompt);
-    const parsed = JSON.parse(raw.replace(/^```json\s*/i, '').replace(/```$/i, '').trim());
-    return res.json({ mode: 'gemini', analysis: parsed });
+    return res.json({ mode: 'gemini', analysis: normalizeAnalysis(parseModelJson(raw)) });
   } catch (error) {
     console.error('[analyze]', error.message);
     return res.json({ mode: 'fallback', warning: 'Gemini indisponible, analyse de démonstration affichée.', analysis: demoAnalysis });

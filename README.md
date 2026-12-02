@@ -36,7 +36,7 @@ Ouvrez ensuite `http://localhost:8080`.
 
 ## ForumForge — studio de production vidéo anime
 
-Le sous-dossier [`forumforge/`](./forumforge/) contient un studio autonome qui collecte des discussions publiques, extrait les arguments, prépare un script vidéo en français, prévisualise une voix off et construit un storyboard horizontal. Il fonctionne en mode démo sans clé API, ou utilise Tavily et Gemini côté serveur via des variables d’environnement. Les secrets de production doivent être injectés par Cloudflare Pages/Workers et ne doivent jamais être ajoutés au dépôt.
+Le sous-dossier [`forumforge/`](./forumforge/) contient un studio autonome qui collecte des discussions publiques, extrait les arguments, prépare un script vidéo en français, prévisualise une voix off et construit un storyboard horizontal. Les sources peuvent être filtrées, le dossier est conservé localement, et chaque scène accepte une image 16:9 par URL publique ou import local. Le rendu WebM navigateur ajoute l’image disponible, les surimpressions et les sous-titres, avec un fond de secours si une URL distante ne permet pas le rendu Canvas. Il fonctionne en mode démo sans clé API, ou utilise Tavily et Gemini côté serveur via des variables d’environnement. Les secrets de production doivent être injectés par Cloudflare Pages/Workers et ne doivent jamais être ajoutés au dépôt.
 
 Pour le lancer :
 

@@ -30,6 +30,7 @@ button:disabled { cursor: wait; opacity: .55; }
 .side-bottom { margin-top: auto; border-top: 1px solid var(--line); padding-top: 18px; }
 .system-status { display: flex; gap: 8px; align-items: center; margin-top: 11px; font-family: 'IBM Plex Mono'; font-size: 10px; }
 .status-dot, .toast-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--olive); display: inline-block; box-shadow: 0 0 0 3px rgba(126, 134, 96, .16); }
+.status-dot.is-live { background: var(--red); box-shadow: 0 0 0 3px rgba(201, 76, 76, .16); }
 .side-bottom p { color: var(--muted); font-size: 10px; line-height: 1.45; margin: 12px 0 0; }
 .main-content { min-width: 0; flex: 1; padding: 0 48px 42px; max-width: 1500px; margin: 0 auto; width: 100%; }
 .topbar { height: 74px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); }
@@ -69,6 +70,7 @@ button:disabled { cursor: wait; opacity: .55; }
 .subnav button.active { color: var(--ink); border-color: var(--red); }
 .subnav span { color: var(--red); font: 10px 'IBM Plex Mono'; margin-left: 4px; }
 .source-list { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; }
+.empty-state { border: 1px dashed var(--line); color: var(--muted); padding: 24px; text-align: center; font: 10px 'IBM Plex Mono'; }
 .source-card { background: rgba(251, 246, 234, .55); border: 1px solid transparent; display: grid; grid-template-columns: 29px 27px 1fr; gap: 7px; padding: 15px 15px 14px 12px; transition: .2s ease; }
 .source-card:hover { background: var(--paper-light); border-color: var(--line); transform: translateX(3px); }
 .source-card.is-selected { border-left: 3px solid var(--red); padding-left: 10px; }
@@ -153,6 +155,8 @@ button:disabled { cursor: wait; opacity: .55; }
 .scene-edit-grid { display: grid; gap: 7px; margin-top: 13px; }
 .scene-edit-field { display: grid; gap: 4px; color: var(--muted); font: 8px 'IBM Plex Mono'; letter-spacing: .06em; }
 .scene-edit-field input, .scene-edit-field textarea { width: 100%; border: 1px solid var(--line); background: rgba(255, 255, 255, .45); color: var(--ink); padding: 7px 8px; outline: 0; font: 10px/1.35 'DM Sans'; resize: vertical; }
+.scene-edit-field input[type='file'] { padding: 5px; font-size: 9px; }
+.scene-edit-field.file-field { color: var(--red); }
 .scene-edit-field input:focus, .scene-edit-field textarea:focus { border-color: var(--red); box-shadow: 0 0 0 2px rgba(201, 76, 76, .1); }
 .back-to-themes { border: 0; background: transparent; padding: 0; color: var(--red); font: 10px 'IBM Plex Mono'; letter-spacing: .07em; }
 .storyboard-actions { display: flex; gap: 8px; align-items: center; }
