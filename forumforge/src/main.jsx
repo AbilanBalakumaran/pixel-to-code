@@ -659,7 +659,7 @@ function App() {
       const analysisResponse = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: [source], anime: anime.title }) });
       if (!analysisResponse.ok) {
         const failure = await analysisResponse.json().catch(() => ({}));
-        throw new Error(failure.error || 'Analyse de l’article impossible');
+        throw new Error(failure.detail ? `${failure.error || 'Analyse de l’article impossible'} (${failure.detail})` : (failure.error || 'Analyse de l’article impossible'));
       }
       const result = await analysisResponse.json();
       if (epoch !== imageEpoch.current) return;
