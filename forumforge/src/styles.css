@@ -14,6 +14,13 @@
 .anime-choices > div { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
 .anime-choices button { padding: 8px 10px; border: 1px solid var(--yellow); background: transparent; color: var(--yellow); font: 11px var(--body); }
 .anime-choices button:hover { background: var(--yellow); color: #000; }
+.article-results { display: grid; gap: 7px; margin-top: 18px; }
+.article-results > span { color: var(--yellow); font: 9px var(--mono); letter-spacing: .08em; }
+.article-results a { display: block; padding: 9px 10px; border-left: 2px solid var(--yellow); background: var(--bg); color: var(--text); text-decoration: none; }
+.article-results a:hover { background: #222228; }
+.article-results b, .article-results small { display: block; }
+.article-results b { font-size: 12px; line-height: 1.3; }
+.article-results small { margin-top: 4px; color: var(--dim); font: 9px var(--mono); }
 .visual-grid { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
 .visual-card { min-width: 0; padding: 10px; }
 .visual-preview { height: auto; aspect-ratio: 16 / 9; padding: 9px; }
