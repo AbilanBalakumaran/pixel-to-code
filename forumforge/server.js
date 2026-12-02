@@ -155,7 +155,7 @@ function normalizeAnalysis(value, requestedAnime = '') {
 demoAnalysis.anime = 'Jujutsu Kaisen';
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, providers: { tavily: Boolean(process.env.TAVILY_API_KEY), gemini: Boolean(process.env.GEMINI_API_KEY), voice: Boolean(process.env.VOICE_PROVIDER_API_KEY) } });
+  res.json({ ok: true, providers: { tavily: Boolean(process.env.TAVILY_API_KEY), gemini: Boolean(process.env.GEMINI_API_KEY), voice: Boolean(process.env.VOICE_PROVIDER_API_KEY || process.env.GEMINI_API_KEY) } });
 });
 
 app.post('/api/search', async (req, res) => {
@@ -183,10 +183,42 @@ app.post('/api/analyze', async (req, res) => {
   catch (error) { console.error('[analyze]', error.message); return res.json({ mode: 'fallback', analysis: normalizeAnalysis(demoAnalysis, anime) }); }
 });
 
-app.post('/api/voice', (req, res) => {
+function pcmToWav(base64, sampleRate = 24000, channels = 1, bitsPerSample = 16) {
+  const pcm = Buffer.from(base64, 'base64');
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0); header.writeUInt32LE(36 + pcm.length, 4); header.write('WAVE', 8);
+  header.write('fmt ', 12); header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20); header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24); header.writeUInt32LE(sampleRate * channels * bitsPerSample / 8, 28);
+  header.writeUInt16LE(channels * bitsPerSample / 8, 32); header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36); header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+
+async function geminiSpeech(text) {
+  if (!process.env.GEMINI_API_KEY) throw new Error('No Gemini key configured for TTS');
+  const model = process.env.GEMINI_TTS_MODEL || 'gemini-2.5-flash-preview-tts';
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`;
+  const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Charon' } } } } }) });
+  if (!response.ok) throw new Error(`Gemini TTS ${response.status}`);
+  const data = await response.json();
+  const audio = data.candidates?.[0]?.content?.parts?.find((part) => part.inlineData)?.inlineData;
+  if (!audio?.data) throw new Error('Gemini TTS returned no audio');
+  const mime = String(audio.mimeType || 'audio/L16;codec=pcm;rate=24000');
+  return mime.startsWith('audio/L16') ? pcmToWav(audio.data, Number(mime.match(/rate=(\d+)/)?.[1] || 24000)) : Buffer.from(audio.data, 'base64');
+}
+
+app.post('/api/voice', async (req, res) => {
   const text = String(req.body?.text || '').trim();
   if (!text) return res.status(400).json({ error: 'The script is empty.' });
-  res.json({ mode: process.env.VOICE_PROVIDER_API_KEY ? 'provider-ready' : 'browser-preview', durationEstimate: Math.max(10, Math.round(text.split(/\\s+/).length / 2.3)), text });
+  if (!process.env.GEMINI_API_KEY) return res.status(503).json({ error: 'English TTS is not configured.' });
+  try {
+    const audio = await geminiSpeech(text);
+    res.set({ 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store', 'X-Voice-Language': 'en-US' });
+    return res.send(audio);
+  } catch (error) {
+    console.error('[voice]', error.message);
+    return res.status(502).json({ error: 'English voice generation failed.' });
+  }
 });
 
 app.post('/api/render', (req, res) => {

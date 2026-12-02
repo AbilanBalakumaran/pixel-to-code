@@ -50,11 +50,11 @@ const STEPS = [
 ];
 
 const SCENES = [
-  { id: 1, tag: 'OUVERTURE', duration: '00:00 — 00:04', seconds: 4, title: 'Le paradoxe de la fin', description: 'Fond animé sombre, titre en surimpression et question d’accroche.', image: 'NIGHT / CITY', imageUrl: '', narration: 'Pourquoi une même fin peut-elle être brillante pour certains… et complètement ratée pour d’autres ?', tone: 'coral' },
-  { id: 2, tag: 'CONTEXTE', duration: '00:04 — 00:08', seconds: 4, title: 'Le débat prend forme', description: 'Capture de forum stylisée, titres de discussions et citations courtes.', image: 'THREAD / BOARD', imageUrl: '', narration: 'Depuis la conclusion de l’arc final, les forums anime tournent autour d’un désaccord très précis.', tone: 'ink' },
-  { id: 3, tag: 'ARGUMENT 01', duration: '00:08 — 00:12', seconds: 4, title: 'La lecture émotionnelle', description: 'Visuel horizontal de personnage en silhouette, texte de narration à gauche.', image: 'CHARACTER / SHADOW', imageUrl: '', narration: 'Le premier camp défend une lecture émotionnelle : une histoire n’est pas un contrat comptable.', tone: 'paper' },
-  { id: 4, tag: 'ARGUMENT 02', duration: '00:12 — 00:16', seconds: 4, title: 'La lecture mécanique', description: 'Schéma de règles, flèches et indices relevés dans les échanges.', image: 'RULES / MAP', imageUrl: '', narration: 'En face, une autre lecture réclame une logique plus mécanique : les promesses narratives doivent aboutir.', tone: 'red' },
-  { id: 5, tag: 'CONCLUSION', duration: '00:16 — 00:20', seconds: 4, title: 'Deux façons de mesurer', description: 'Retour à la question initiale, call-to-action commentaire.', image: 'SPLIT / FRAME', imageUrl: '', narration: 'Et vous, de quel côté placez-vous la cohérence : dans l’émotion qui reste ou dans la mécanique qui tient ?', tone: 'coral' },
+  { id: 1, tag: 'OPENING', duration: '00:00 — 00:04', seconds: 4, title: 'The ending paradox', description: 'Dark animated background, title overlay and opening question.', image: 'NIGHT / CITY', imageUrl: '', narration: 'Why can the same anime ending feel brilliant to one fan and completely broken to another?', tone: 'coral' },
+  { id: 2, tag: 'CONTEXT', duration: '00:04 — 00:08', seconds: 4, title: 'The debate takes shape', description: 'Stylized forum board with discussion titles and short quotes.', image: 'THREAD / BOARD', imageUrl: '', narration: 'Online discussions around the final arc reveal a precise disagreement.', tone: 'ink' },
+  { id: 3, tag: 'ARGUMENT 01', duration: '00:08 — 00:12', seconds: 4, title: 'The emotional reading', description: 'Horizontal character visual with narration on the left.', image: 'CHARACTER / SHADOW', imageUrl: '', narration: 'One side argues for an emotional reading: a story is not an accounting contract.', tone: 'paper' },
+  { id: 4, tag: 'ARGUMENT 02', duration: '00:12 — 00:16', seconds: 4, title: 'The mechanical reading', description: 'Rules, arrows and clues mapped from the discussion.', image: 'RULES / MAP', imageUrl: '', narration: 'The opposing view demands mechanical consistency: narrative promises must lead somewhere.', tone: 'red' },
+  { id: 5, tag: 'CONCLUSION', duration: '00:16 — 00:20', seconds: 4, title: 'Two ways to measure', description: 'Return to the opening question with a comment call to action.', image: 'SPLIT / FRAME', imageUrl: '', narration: 'Which side defines consistency for you: the emotion that stays, or the mechanism that holds?', tone: 'coral' },
 ];
 
 const SOURCE_FILTERS = [
@@ -122,6 +122,8 @@ function App() {
   const [voicePlaying, setVoicePlaying] = useState(false);
   const [voicePaused, setVoicePaused] = useState(false);
   const [voiceReady, setVoiceReady] = useState(false);
+  const [voiceAudioUrl, setVoiceAudioUrl] = useState('');
+  const voiceAudioRef = useRef(null);
   const [imageSearchBusy, setImageSearchBusy] = useState(false);
   const [imageSearchDone, setImageSearchDone] = useState(false);
   const [replacingSceneIds, setReplacingSceneIds] = useState(new Set());
@@ -158,7 +160,7 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  useEffect(() => () => window.speechSynthesis?.cancel(), []);
+  useEffect(() => () => { window.speechSynthesis?.cancel(); if (voiceAudioUrl) URL.revokeObjectURL(voiceAudioUrl); }, [voiceAudioUrl]);
 
   useEffect(() => {
     try {
@@ -327,14 +329,19 @@ function App() {
     if (!script.trim()) return notify('Generate a script before creating the voice-over');
     setBusy(true);
     try {
-      const response = await fetch('/api/voice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: script, language: 'en-US' }) });
+      const spokenText = script.replace(/^\s*(HOOK|CONTEXT|DEVELOPMENT|TRANSITION|CONCLUSION)\s*$/gim, '').replace(/\n{3,}/g, '\n\n').trim();
+      const response = await fetch('/api/voice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: spokenText, language: 'en-US' }) });
       if (!response.ok) throw new Error('Voice generation failed');
+      const blob = await response.blob();
+      if (!blob.type.startsWith('audio/')) throw new Error('The server did not return audio');
+      if (voiceAudioUrl) URL.revokeObjectURL(voiceAudioUrl);
+      setVoiceAudioUrl(URL.createObjectURL(blob));
       setVoiceReady(true);
       setVoicePaused(false);
-      notify('English voice-over generated. Press Play when you are ready.');
+      notify('English voice-over generated and ready for the final video.');
     } catch {
-      setVoiceReady(true);
-      notify('English browser voice-over is ready. Press Play when you are ready.');
+      setVoiceReady(false);
+      notify('English voice-over could not be generated. Please try again.');
     } finally {
       setBusy(false);
     }
@@ -342,27 +349,16 @@ function App() {
 
   function toggleVoicePlayback() {
     if (!voiceReady) return notify('Generate the voice-over first');
-    if (!window.speechSynthesis) return notify('Voice playback requires your browser Web Speech API');
-    if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
-      window.speechSynthesis.pause();
+    const audio = voiceAudioRef.current;
+    if (!audio) return notify('Generate the voice-over first');
+    if (!audio.paused) {
+      audio.pause();
       setVoicePlaying(false);
       setVoicePaused(true);
       return;
     }
-    if (window.speechSynthesis.speaking && window.speechSynthesis.paused) {
-      window.speechSynthesis.resume();
-      setVoicePlaying(true);
-      setVoicePaused(false);
-      return;
-    }
-    const utterance = new SpeechSynthesisUtterance(script.replace(/^[A-ZÀ-Ÿ ]+$/gm, '').replace(/\n+/g, ' '));
-    utterance.lang = 'en-US';
-    utterance.rate = 0.94;
-    utterance.pitch = 0.98;
-    utterance.onend = () => { setVoicePlaying(false); setVoicePaused(false); };
-    utterance.onerror = () => { setVoicePlaying(false); setVoicePaused(false); };
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(utterance);
+    if (audio.ended) audio.currentTime = 0;
+    audio.play().catch(() => notify('Press Play again to start the English narration.'));
     setVoicePlaying(true);
     setVoicePaused(false);
   }
@@ -485,6 +481,7 @@ function App() {
 
   async function generateVideo() {
     if (renderingVideo) return;
+    if (!voiceAudioUrl) return notify('Generate the English voice-over before rendering the video.');
     if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) return notify('Ce navigateur ne peut pas exporter la vidéo. Utilisez Chrome ou Edge.');
     setRenderingVideo(true);
     notify('Rendu vidéo en cours · création des scènes et des sous-titres');
@@ -516,9 +513,19 @@ function App() {
         image.src = url;
       });
       const loadedImages = new Map(await Promise.all(scenes.map(async (scene) => [scene.id, await loadSafeImage(scene.imageUrl)])));
-      const durations = scenes.map((scene) => Math.max(2, Number(scene.seconds) || 4));
+      const audioContext = new AudioContext();
+      const audioBuffer = await audioContext.decodeAudioData(await (await fetch(voiceAudioUrl)).arrayBuffer());
+      const baseDurations = scenes.map((scene) => Math.max(2, Number(scene.seconds) || 4));
+      const baseTotal = baseDurations.reduce((sum, seconds) => sum + seconds, 0);
+      const durationScale = Math.max(1, audioBuffer.duration / baseTotal);
+      const durations = baseDurations.map((seconds) => seconds * durationScale);
       const totalDuration = durations.reduce((sum, seconds) => sum + seconds, 0) * 1000;
-      const stream = canvas.captureStream(30);
+      const canvasStream = canvas.captureStream(30);
+      const audioDestination = audioContext.createMediaStreamDestination();
+      const audioSource = audioContext.createBufferSource();
+      audioSource.buffer = audioBuffer;
+      audioSource.connect(audioDestination);
+      const stream = new MediaStream([...canvasStream.getVideoTracks(), ...audioDestination.stream.getAudioTracks()]);
       const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
       const recorder = new MediaRecorder(stream, { mimeType });
       const chunks = [];
@@ -581,7 +588,7 @@ function App() {
         context.fillRect(72, 654, 1136 * Math.min(1, elapsed / totalDuration), 3);
         context.font = '18px monospace';
         context.fillStyle = '#f2e8d5';
-        context.fillText(`${image ? 'IMAGE 16:9' : 'FOND DE SECOURS'}  ·  SOUS-TITRES INTÉGRÉS  ·  VOIX OFF À AJOUTER`, 72, 695);
+        context.fillText(`${image ? 'IMAGE 16:9' : 'BACKUP BACKGROUND'}  ·  ENGLISH SUBTITLES  ·  ENGLISH VOICE-OVER`, 72, 695);
       };
       const videoReady = new Promise((resolve, reject) => {
         recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
@@ -589,6 +596,7 @@ function App() {
         recorder.onerror = () => reject(new Error('Le navigateur a interrompu le rendu vidéo'));
       });
       recorder.start();
+      audioSource.start(0);
       const started = performance.now();
       const animate = (now) => {
         const elapsed = now - started;
@@ -598,11 +606,13 @@ function App() {
       requestAnimationFrame(animate);
       const blob = await videoReady;
       stream.getTracks().forEach((track) => track.stop());
+      audioSource.stop();
+      await audioContext.close();
       setVideoUrl(URL.createObjectURL(blob));
       setWizardStep('done');
       setStage('montage');
       setRenderingVideo(false);
-      notify('Vidéo prête · images 16:9 et sous-titres intégrés');
+      notify('Video ready · English narration is embedded in the WebM.');
     } catch (error) {
       console.error('[video]', error);
       setRenderingVideo(false);
@@ -663,7 +673,7 @@ function App() {
     </div>
   </section>
   {wizardStep==='script'&&<section className="wizard-step"><span className="kicker">STEP 01</span><h2>Generate the script</h2><p className="step-intro">Public discussions are analyzed in the background to build a clear narrative.</p>{!scriptReady?<button className="main-action" onClick={makeScript} disabled={busy}>{busy?'Generating…':'Generate the script'} <Icon name="arrow"/></button>:<><textarea className="wizard-script" value={script} onChange={e=>setScript(e.target.value)}/><button className="main-action" onClick={()=>setWizardStep('voice')}>Continue to voice-over <Icon name="arrow"/></button></>}</section>}
-  {wizardStep==='voice'&&<section className="wizard-step"><span className="kicker">STEP 02</span><h2>Prepare the voice-over</h2><p className="step-intro">Generate an English narration, then listen when you are ready.</p><div className="voice-card"><button className="voice-action" onClick={generateVoice} disabled={busy}>{busy?'Generating…':voiceReady?'Regenerate voice-over':'Generate voice-over'}</button>{voiceReady&&<><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying?'pause':'play'}/> {voicePlaying?'Pause':voicePaused?'Resume':'Play'}</button><span>English · {wordCount} words</span></>}</div><button className="main-action" onClick={()=>{if(!voiceReady)return notify('Generate the voice-over first');setWizardStep('visuals');if(!imageSearchDone) searchOnlineImages();}}>Continue to illustrations <Icon name="arrow"/></button></section>}
+  {wizardStep==='voice'&&<section className="wizard-step"><span className="kicker">STEP 02</span><h2>Prepare the voice-over</h2><p className="step-intro">Generate an English narration, then listen when you are ready.</p><div className="voice-card"><button className="voice-action" onClick={generateVoice} disabled={busy}>{busy?'Generating…':voiceReady?'Regenerate voice-over':'Generate voice-over'}</button>{voiceReady&&<><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying?'pause':'play'}/> {voicePlaying?'Pause':voicePaused?'Resume':'Play'}</button><span>English · {wordCount} words</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); }} preload="auto" /></div><button className="main-action" onClick={()=>{if(!voiceReady)return notify('Generate the voice-over first');setWizardStep('visuals');if(!imageSearchDone) searchOnlineImages();}}>Continue to illustrations <Icon name="arrow"/></button></section>}
   {wizardStep === 'visuals' && <section className="wizard-step">
     <span className="kicker">STEP 03</span><h2>Une image par plan</h2>
     <p className="step-intro">Uniquement {anime.title}. Cliquez sur l’icône ↻ d’un plan pour changer son image.</p>
