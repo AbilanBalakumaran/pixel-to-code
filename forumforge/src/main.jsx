@@ -351,7 +351,7 @@ function App() {
     if (!script.trim()) return notify('Generate a script before creating the voice-over');
     setBusy(true);
     try {
-      const spokenText = script.replace(/^\s*(HOOK|CONTEXT|DEVELOPMENT|TRANSITION|CONCLUSION)\s*$/gim, '').replace(/\n{3,}/g, '\n\n').trim();
+      const spokenText = script.replace(/^\s*(?:#{1,6}\s*)?(?:\*\*)?\s*(HOOK|CONTEXT|DEVELOPMENT|TRANSITION|CONCLUSION)\s*(?:\*\*)?\s*:?[ \t]*/gim, '').replace(/\n{3,}/g, '\n\n').trim();
       const response = await fetch('/api/voice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: spokenText, language: 'en-US' }) });
       if (!response.ok) throw new Error('Voice generation failed');
       const blob = await response.blob();
