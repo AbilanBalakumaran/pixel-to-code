@@ -48,6 +48,8 @@ npm run dev
 
 La configuration Cloudflare doit utiliser `forumforge` comme répertoire racine et `npm run build` comme commande de build, avec les variables `TAVILY_API_KEY`, `GEMINI_API_KEY` et `GEMINI_MODEL` déclarées comme secrets.
 
+Le déploiement automatique est configuré dans [`.github/workflows/deploy-forumforge.yml`](./.github/workflows/deploy-forumforge.yml). La procédure de création du projet Pages et d’ajout des secrets GitHub est décrite dans [`forumforge/docs/cloudflare-deployment.md`](./forumforge/docs/cloudflare-deployment.md).
+
 ## Héberger sur GitHub Pages
 
 1. Poussez ce dossier sur votre dépôt GitHub (`main`).
