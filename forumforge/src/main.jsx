@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import './styles.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, selectSceneImage, withLibraryImages } from './scene-images.js';
 import { findAnimeCatalogImages } from '../lib/anilist-images.js';
+import { selectAnimeSources } from '../lib/source-selection.js';
 
 const DEMO_SOURCES = [
   { id: 'reddit-01', title: 'La vraie question derrière la fin de Jujutsu Kaisen', domain: 'reddit.com/r/anime', url: 'https://www.reddit.com/r/anime/', excerpt: 'Les lecteurs opposent la cohérence émotionnelle de la conclusion à la logique des règles établies par le manga.', date: 'il y a 2 jours', type: 'Forum' },
@@ -293,7 +294,7 @@ function App() {
     try {
       const response = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query }) });
       const data = await response.json();
-      const nextSources = Array.isArray(data.sources) ? data.sources.filter((source) => source.anime) : [];
+      const nextSources = Array.isArray(data.sources) ? selectAnimeSources(data.sources, anime.title) : [];
       if (!nextSources.length) {
         setSources([]);
         setSelectedIds(new Set());
@@ -631,7 +632,7 @@ function App() {
       const response = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query }) });
       if (!response.ok) throw new Error('Source search failed');
       const data = await response.json();
-      const found = Array.isArray(data.sources) ? data.sources.filter((source) => source.anime) : [];
+      const found = Array.isArray(data.sources) ? selectAnimeSources(data.sources, anime.title) : [];
       if (!found.length) {
         setSources([]);
         setSelectedIds(new Set());

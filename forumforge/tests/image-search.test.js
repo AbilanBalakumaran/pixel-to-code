@@ -11,6 +11,7 @@ import {
 } from '../lib/image-search.js';
 import { onRequestPost as cloudflareImages } from '../functions/api/images.js';
 import { onRequestPost as cloudflareAnalyze } from '../functions/api/analyze.js';
+import { selectAnimeSources } from '../lib/source-selection.js';
 
 // Exercise the provider branch explicitly. Real production routes and the
 // bundled reserve are checked separately, without mocking their image bytes.
@@ -63,6 +64,26 @@ async function withFetch(fetchImpl, operation) {
   try { return await operation(); } finally { globalThis.fetch = original; }
 }
 const cfRequest = (body) => new Request('https://forumforge.test/api/images', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+test('anime source selection rejects ties, keeps the clear dominant series, and honors manual choice', () => {
+  const tie = selectAnimeSources([
+    { id: 'n1', anime: 'Naruto' }, { id: 'n2', anime: 'Naruto' },
+    { id: 'j1', anime: 'Jujutsu Kaisen' }, { id: 'j2', anime: 'Jujutsu Kaisen' },
+  ]);
+  assert.deepEqual(tie, []);
+
+  const dominant = selectAnimeSources([
+    ...Array.from({ length: 8 }, (_, index) => ({ id: `op-${index}`, anime: 'One Piece' })),
+    { id: 'other', anime: 'Naruto' },
+  ]);
+  assert.equal(dominant.length, 8);
+  assert.ok(dominant.every((source) => source.anime === 'One Piece'));
+
+  const manual = selectAnimeSources([
+    { id: 'op', anime: 'One Piece' }, { id: 'naruto', anime: 'Naruto' },
+  ], 'naruto');
+  assert.deepEqual(manual.map((source) => source.id), ['naruto']);
+});
 
 test('identity is exact, supports aliases and rejects themes/placeholders/unknown titles', () => {
   assert.equal(resolveAnimeIdentity('One Piece')?.title, 'One Piece');
