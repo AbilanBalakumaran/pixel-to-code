@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage } from '../src/scene-images.js';
+import { animeIdentity, applySceneImageResults, discardSceneImage, isSceneImageUrl, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, withLibraryImages } from '../src/scene-images.js';
+import { libraryImagesForScene } from '../lib/anime-library.js';
 
 const one = 'https://images.example/one-piece-1.jpg';
 const two = 'https://images.example/one-piece-2.jpg';
@@ -55,6 +56,25 @@ test('replacement consumes unseen alternatives without cycling through used imag
 
 test('video rendering can fall back to other scene images when the primary URL fails', () => {
   assert.deepEqual(sceneImageCandidates({ ...scene, rejectedImages: [two] }), [one, three]);
+});
+
+test('Dragon Ball uses a local image library for Dragon Ball, DBZ and Super', () => {
+  const standard = libraryImagesForScene('Dragon Ball', scene);
+  const z = libraryImagesForScene('Dragon Ball Z', scene);
+  const dragonBallSuper = libraryImagesForScene('Dragon Ball Super', scene);
+  assert.equal(standard.length, 8);
+  assert.deepEqual(z, standard);
+  assert.deepEqual(dragonBallSuper, standard);
+  assert.ok(standard.every((image) => image.url.startsWith('/anime-images/dragon-ball/')));
+});
+
+test('Dragon Ball local images are accepted and old CDN scenes migrate to bundled files', () => {
+  assert.equal(isSceneImageUrl('/anime-images/dragon-ball/06.jpg', 'Dragon Ball Z'), true);
+  assert.equal(isSceneImageUrl('/anime-images/dragon-ball/09.jpg', 'Dragon Ball'), false);
+  const stale = { ...scene, imageUrl: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/813.jpg', imageSource: 'search', animeContext: 'Dragon Ball' };
+  const [migrated] = withLibraryImages([stale], 'Dragon Ball');
+  assert.match(migrated.imageUrl, /^\/anime-images\/dragon-ball\/0[1-8]\.jpg$/);
+  assert.equal(migrated.imageSource, 'search');
 });
 
 test('restoring a legacy gallery removes all unverified images', () => {

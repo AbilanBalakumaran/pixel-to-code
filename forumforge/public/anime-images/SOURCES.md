@@ -13,3 +13,9 @@ La série et ses captures d’épisodes sont également identifiées sur le site
 Les fichiers `one-piece/01.jpg` à `08.jpg` correspondent, dans l’ordre, aux résultats intitulés « Luffy's Gear 5 Broke The Internet, Now He Breaks One Piece », « One Piece's New Fish-Man Island OP Confirms Just How Beautiful The Remaster Will Be », « Anime News, Top Stories & In-Depth Anime Insights - Crunchyroll News », « All The Major One Piece Egghead Spoilers New Intro Teases », « The One Piece anime remake shares official release info and episode count », « One Piece: Every Member Of The Straw Hats (& How They Joined The Crew) », « September 1 Will Be a Sad Day for One Piece Fans » et « One Piece's Wano Arc is Peak, Straw Hats' Character Development Proves it ».
 
 La fiche officielle de la série est https://www.toei-animation.com/catalog/one-piece/ . Les images restent la propriété de leurs ayants droit (Eiichiro Oda, Shueisha et Toei Animation, et les ayants droit des adaptations concernées). Cette liste ne constitue pas une autorisation de réutilisation pour tous usages ; l’utilisateur reste responsable des droits nécessaires à son montage et à sa diffusion.
+
+## Dragon Ball / Dragon Ball Z
+
+Les fichiers `dragon-ball/01.jpg` à `08.jpg` sont des captures d’épisodes affichées dans l’article Anime Reporter « Dragonball Z Season 09 review » : https://animereporter.wordpress.com/2014/02/20/dragonballzseason9/ . Chaque fichier correspond à une capture de la série Dragon Ball Z, téléchargée depuis les images liées à cette page puis servie depuis `public/` pour éviter les pannes du proxy et les blocages de hotlink.
+
+Les images restent la propriété de leurs ayants droit respectifs, notamment Akira Toriyama, Shueisha et Toei Animation. Leur inclusion dans cette réserve technique ne constitue pas une autorisation de réutilisation commerciale ou de diffusion ; l’utilisateur reste responsable des droits nécessaires à son montage et à sa publication.

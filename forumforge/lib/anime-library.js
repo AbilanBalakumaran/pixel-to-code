@@ -27,6 +27,16 @@ export const ANIME_LIBRARIES = {
     image('one-piece', 7, 'Équipage réuni — illustration animée de One Piece', ['chopper', 'équipage', 'crew']),
     image('one-piece', 8, 'Luffy et son équipage à Wano — image de One Piece', ['luffy', 'wano', 'équipage']),
   ],
+  'Dragon Ball': [
+    image('dragon-ball', 1, 'Goku et Vegeta face à face — capture Dragon Ball Z', ['goku', 'vegeta', 'tension', 'confrontation']),
+    image('dragon-ball', 2, 'Majin Buu dans une scène de combat — capture Dragon Ball Z', ['buu', 'majin buu', 'combat', 'saga']),
+    image('dragon-ball', 3, 'Goku Super Saiyan 3 sous le ciel nocturne — capture Dragon Ball Z', ['goku', 'super saiyan', 'nuit', 'émotion']),
+    image('dragon-ball', 4, 'Goku Super Saiyan en gros plan — capture Dragon Ball Z', ['goku', 'super saiyan', 'personnage', 'émotion']),
+    image('dragon-ball', 5, 'Cell face aux combattants — capture Dragon Ball Z', ['cell', 'combat', 'ennemi', 'confrontation']),
+    image('dragon-ball', 6, 'Goku entouré d’une aura rouge — capture Dragon Ball Z', ['goku', 'combat', 'action', 'puissance']),
+    image('dragon-ball', 7, 'Un Saiyan bouleversé — capture Dragon Ball Z', ['gohan', 'émotion', 'tristesse', 'personnage']),
+    image('dragon-ball', 8, 'Kid Buu en gros plan — capture Dragon Ball Z', ['buu', 'majin buu', 'antagoniste', 'émotion']),
+  ],
 };
 
 const normalize = (value) => String(value || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
@@ -34,7 +44,8 @@ const normalize = (value) => String(value || '').normalize('NFKD').replace(/\p{M
 export function libraryImagesForScene(title, scene, offset = 0) {
   const key = normalize(title).trim();
   const canonical = ['jujutsu kaisen', 'jjk', '呪術廻戦'].includes(key) ? 'Jujutsu Kaisen'
-    : ['one piece', 'ワンピース'].includes(key) ? 'One Piece' : title;
+    : ['one piece', 'ワンピース'].includes(key) ? 'One Piece'
+      : ['dragon ball', 'dragon ball z', 'dragon ball super', 'dbz', 'ドラゴンボール'].includes(key) ? 'Dragon Ball' : title;
   const library = ANIME_LIBRARIES[canonical];
   if (!library?.length) return [];
   const excluded = new Set(Array.isArray(scene?.excludeUrls) ? scene.excludeUrls : []);

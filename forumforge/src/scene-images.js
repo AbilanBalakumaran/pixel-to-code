@@ -9,8 +9,10 @@ export function isSceneImageUrl(url, anime) {
   if (/^https:\/\//i.test(url)) return true;
   const title = animeIdentity(anime);
   const slug = ['jujutsu kaisen', 'jjk', '呪術廻戦'].includes(title) ? 'jujutsu-kaisen'
-    : ['one piece', 'ワンピース'].includes(title) ? 'one-piece' : '';
-  return Boolean(slug && new RegExp(`^/anime-images/${slug}/0[1-8]\\.jpg$`).test(url));
+    : ['one piece', 'ワンピース'].includes(title) ? 'one-piece'
+      : ['dragon ball', 'dragon ball z', 'dragon ball super', 'dbz', 'ドラゴンボール'].includes(title) ? 'dragon-ball' : '';
+  const maxImage = 8;
+  return Boolean(slug && new RegExp(`^/anime-images/${slug}/0[1-${maxImage}]\\.jpg$`).test(url));
 }
 
 export function resetSceneImage(scene) {
@@ -89,10 +91,14 @@ export function applySceneImageResults(scenes, results, anime, targetIds, replac
 }
 
 export function withLibraryImages(scenes, anime) {
-  const missing = scenes.filter((scene) => !scene.imageUrl);
+  const hasBundledLibrary = libraryImagesForScene(anime, {}, 0).length > 0;
+  const preparedScenes = hasBundledLibrary
+    ? scenes.map((scene) => scene.imageSource === 'upload' ? scene : resetSceneImage(scene))
+    : scenes;
+  const missing = preparedScenes.filter((scene) => !scene.imageUrl);
   const results = missing.map((scene, index) => ({
     id: scene.id, anime,
     images: libraryImagesForScene(anime, scene, Number(scene.id) > 0 ? Number(scene.id) - 1 : index).map((image) => image.url),
   }));
-  return applySceneImageResults(scenes, results, anime, missing.map((scene) => scene.id));
+  return applySceneImageResults(preparedScenes, results, anime, missing.map((scene) => scene.id));
 }
