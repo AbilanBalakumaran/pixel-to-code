@@ -1,9 +1,20 @@
+import { libraryImagesForScene } from '../lib/anime-library.js';
+
 export function animeIdentity(title) {
   return String(title || '').normalize('NFKC').trim().toLocaleLowerCase().replace(/[\s_-]+/g, ' ');
 }
 
+export function isSceneImageUrl(url, anime) {
+  if (typeof url !== 'string') return false;
+  if (/^https:\/\//i.test(url)) return true;
+  const title = animeIdentity(anime);
+  const slug = ['jujutsu kaisen', 'jjk', '呪術廻戦'].includes(title) ? 'jujutsu-kaisen'
+    : ['one piece', 'ワンピース'].includes(title) ? 'one-piece' : '';
+  return Boolean(slug && new RegExp(`^/anime-images/${slug}/0[1-8]\\.jpg$`).test(url));
+}
+
 export function resetSceneImage(scene) {
-  return { ...scene, imageUrl: '', imageSource: '', animeContext: '', suggestions: [], imageHistory: [] };
+  return { ...scene, imageUrl: '', imageSource: '', animeContext: '', suggestions: [], imageHistory: [], rejectedImages: [] };
 }
 
 export function restoreSceneImage(scene, anime) {
@@ -17,7 +28,18 @@ export function restoreSceneImage(scene, anime) {
 export function nextSceneImage(scene, anime) {
   if (animeIdentity(scene.animeContext) !== animeIdentity(anime)) return '';
   const seen = new Set([scene.imageUrl, ...(scene.imageHistory || [])]);
-  return (scene.suggestions || []).find((url) => /^https:\/\//i.test(url) && !seen.has(url)) || '';
+  const rejected = new Set(scene.rejectedImages || []);
+  const candidates = (scene.suggestions || []).filter((url) => isSceneImageUrl(url, anime) && !rejected.has(url));
+  const unseen = candidates.find((url) => !seen.has(url));
+  if (unseen) return unseen;
+  // Reuse a confirmed image only after all alternatives were viewed, never the
+  // currently displayed image or one which previously failed to load.
+  const currentIndex = candidates.indexOf(scene.imageUrl);
+  for (let step = 1; step <= candidates.length; step++) {
+    const candidate = candidates[(currentIndex + step) % candidates.length];
+    if (candidate !== scene.imageUrl) return candidate;
+  }
+  return '';
 }
 
 export function selectSceneImage(scene, imageUrl, anime) {
@@ -36,6 +58,7 @@ export function discardSceneImage(scene, failedUrl, anime) {
     ...scene,
     suggestions: (scene.suggestions || []).filter((url) => url !== failedUrl),
     imageHistory: [...new Set([...(scene.imageHistory || []), failedUrl].filter(Boolean))].slice(-40),
+    rejectedImages: [...new Set([...(scene.rejectedImages || []), failedUrl].filter(Boolean))],
   };
   const next = nextSceneImage(clean, anime);
   return next ? selectSceneImage(clean, next, anime) : { ...clean, imageUrl: '' };
@@ -48,7 +71,7 @@ export function applySceneImageResults(scenes, results, anime, targetIds, replac
     const result = results.find((item) => String(item.id) === String(scene.id));
     const matchesAnime = result && animeIdentity(result.anime) === animeIdentity(anime);
     const images = matchesAnime && Array.isArray(result.images)
-      ? [...new Set(result.images.filter((url) => typeof url === 'string' && /^https:\/\//i.test(url)))]
+      ? [...new Set(result.images.filter((url) => isSceneImageUrl(url, anime) && !(scene.rejectedImages || []).includes(url)))]
       : [];
     const previous = restoreSceneImage(scene, anime);
     if (!replace && previous.imageSource === 'upload') return previous;
@@ -57,4 +80,13 @@ export function applySceneImageResults(scenes, results, anime, targetIds, replac
     const nextUrl = replace ? nextSceneImage(updated, anime) : previous.imageUrl || images[0];
     return nextUrl ? selectSceneImage(updated, nextUrl, anime) : updated;
   });
+}
+
+export function withLibraryImages(scenes, anime) {
+  const missing = scenes.filter((scene) => !scene.imageUrl);
+  const results = missing.map((scene, index) => ({
+    id: scene.id, anime,
+    images: libraryImagesForScene(anime, scene, Number(scene.id) > 0 ? Number(scene.id) - 1 : index).map((image) => image.url),
+  }));
+  return applySceneImageResults(scenes, results, anime, missing.map((scene) => scene.id));
 }

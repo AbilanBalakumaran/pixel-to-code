@@ -1,3 +1,6 @@
+import { libraryImagesForScene } from './anime-library.js';
+import { findAnimeCatalogImages } from './anilist-images.js';
+
 // Shared by Express and Cloudflare Pages. No generated/demo image fallback.
 // Metadata is evidence, not visual proof. When Gemini is configured, a positive
 // pixel-level verdict is required; unavailable/uncertain verification fails closed.
@@ -257,13 +260,43 @@ export async function validateImageWithGemini(image, identity, { apiKey, model =
     && resolveAnimeIdentity(result.series)?.title === identity.title;
 }
 
-export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch } = {}) {
+export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, useLibrary = true, useCatalog = true } = {}) {
   const requestedAnime = clean(body?.anime, 200);
   const scenes = Array.isArray(body?.scenes) ? body.scenes : [];
   if (!requestedAnime || !scenes.length) return { status: 400, body: { error: 'Anime and scenes are required.' } };
   if (scenes.length > MAX_SCENES) return { status: 400, body: { error: `At most ${MAX_SCENES} scenes are allowed.` } };
   const identity = resolveAnimeIdentity(requestedAnime);
   const anime = requestedAnime;
+  if (useLibrary && identity && libraryImagesForScene(identity.title, {}).length) {
+    return { status: 200, body: {
+      mode: 'curated-library',
+      limitation: 'Images vérifiées de la série, servies directement par le site ; sélectionnez le plan pour changer de visuel.',
+      imagesByScene: scenes.map((scene, index) => {
+        const sceneOffset = Number.isInteger(Number(scene?.id)) && Number(scene.id) > 0 ? Number(scene.id) - 1 : index;
+        const choices = libraryImagesForScene(identity.title, scene, sceneOffset);
+        return {
+          id: scene?.id, anime, images: choices.map((entry) => entry.url),
+          imageDetails: choices.map(({ url, description }) => ({ url, description, sourceTitle: `${identity.title} — réserve vérifiée` })),
+          reason: choices.length ? 'ok' : 'no_unused_library_images', validation: 'curated-library',
+        };
+      }),
+    } };
+  }
+  if (useCatalog) {
+    try {
+      const catalog = await findAnimeCatalogImages(requestedAnime, identity, { fetchImpl });
+      if (catalog) return { status: 200, body: {
+        mode: 'anime-catalog',
+        limitation: 'Images associées à la fiche anime AniList ; certaines sont des couvertures ou des bannières recadrées en 16:9.',
+        imagesByScene: scenes.map((scene, index) => {
+          const excluded = new Set(Array.isArray(scene?.excludeUrls) ? scene.excludeUrls : []);
+          const offset = index % catalog.images.length;
+          const images = [...catalog.images.slice(offset), ...catalog.images.slice(0, offset)].filter((url) => !excluded.has(url));
+          return { id: scene?.id, anime, images, reason: images.length ? 'ok' : 'no_unused_catalog_images', validation: 'catalog-id', catalogId: catalog.id };
+        }),
+      } };
+    } catch { /* A catalog outage must not disable the remaining search provider. */ }
+  }
   const validation = env.GEMINI_API_KEY ? 'gemini-vision' : 'metadata-only';
   const limitation = validation === 'metadata-only'
     ? 'Series identity inferred from strict metadata; pixels are not semantically verified. No visual certainty is claimed.'

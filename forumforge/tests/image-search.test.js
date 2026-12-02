@@ -7,10 +7,14 @@ import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
 import {
   assessCandidate, buildImageQuery, downloadCandidateImage, extractImageCandidates,
-  findStoryboardImages, resolveAnimeIdentity, safeImageUrl,
+  findStoryboardImages as findProductionImages, resolveAnimeIdentity, safeImageUrl,
 } from '../lib/image-search.js';
 import { onRequestPost as cloudflareImages } from '../functions/api/images.js';
 import { onRequestPost as cloudflareAnalyze } from '../functions/api/analyze.js';
+
+// Exercise the provider branch explicitly. Real production routes and the
+// bundled reserve are checked separately, without mocking their image bytes.
+const findStoryboardImages = (body, env, options = {}) => findProductionImages(body, env, { ...options, useLibrary: false, useCatalog: false });
 
 const URL_A = 'https://static.wikia.nocookie.net/onepiece/images/a/ab/Luffy_scene.png';
 const URL_B = 'https://static.wikia.nocookie.net/onepiece/images/b/bc/Zoro_scene.png';
@@ -263,13 +267,14 @@ test('vision requests and input size are bounded', async () => {
   assert.equal(invalid.status, 400);
 });
 
-test('Cloudflare entry point uses the shared policy and preserves status and reasons', async () => {
-  const mock = mockFetch({ images: [candidate(URL_JJK, 'Jujutsu Kaisen episode screenshot'), candidate()] });
-  const response = await withFetch(mock.fetchImpl, () => cloudflareImages({ request: cfRequest(requestBody()), env: apiEnv }));
+test('Cloudflare serves confirmed One Piece images even if all external providers are down', async () => {
+  const response = await withFetch(() => assert.fail('No external network expected'), () => cloudflareImages({ request: cfRequest(requestBody()), env: apiEnv }));
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('cache-control'), 'no-store');
   const body = await response.json();
-  assert.deepEqual(body.imagesByScene[0].images, [URL_A]);
+  assert.equal(body.mode, 'curated-library');
+  assert.equal(body.imagesByScene[0].images.length, 8);
+  assert.ok(body.imagesByScene[0].images.every((url) => url.startsWith('/anime-images/one-piece/')));
   assert.equal(body.imagesByScene[0].anime, 'One Piece');
   const invalid = await cloudflareImages({ request: cfRequest({}), env: {} });
   assert.equal(invalid.status, 400);
@@ -309,8 +314,8 @@ test('Express HTTP routes keep One Piece in image and analysis responses without
   const post = async (path, body) => (await fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
   const images = await post('/api/images', requestBody());
   assert.equal(images.imagesByScene[0].anime, 'One Piece');
-  assert.deepEqual(images.imagesByScene[0].images, []);
-  assert.equal(images.imagesByScene[0].reason, 'search_not_configured');
+  assert.equal(images.imagesByScene[0].images.length, 8);
+  assert.equal(images.imagesByScene[0].validation, 'curated-library');
   const analysis = await post('/api/analyze', { anime: 'One Piece', sources: [{ title: 'One Piece', excerpt: 'A community debate' }] });
   assert.equal(analysis.analysis.anime, 'One Piece');
 });

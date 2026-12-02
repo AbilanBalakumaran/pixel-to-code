@@ -1,0 +1,50 @@
+// These real anime images are bundled in public/anime-images, not hotlinked.
+// The series of every image was checked visually against the search catalog.
+const image = (series, number, description, tags = []) => ({
+  url: `/anime-images/${series}/${String(number).padStart(2, '0')}.jpg`,
+  description,
+  tags,
+});
+
+export const ANIME_LIBRARIES = {
+  'Jujutsu Kaisen': [
+    image('jujutsu-kaisen', 1, 'Megumi Fushiguro — capture de Jujutsu Kaisen', ['megumi', 'fushiguro']),
+    image('jujutsu-kaisen', 2, 'Ryomen Sukuna — capture de Jujutsu Kaisen', ['sukuna', 'ryomen', 'combat']),
+    image('jujutsu-kaisen', 3, 'Megumi Fushiguro de profil — capture de Jujutsu Kaisen', ['megumi', 'fushiguro', 'émotion']),
+    image('jujutsu-kaisen', 4, 'Kento Nanami — capture de Jujutsu Kaisen', ['nanami', 'kento']),
+    image('jujutsu-kaisen', 5, 'Kamo — capture de Jujutsu Kaisen', ['kamo', 'noritoshi']),
+    image('jujutsu-kaisen', 6, 'Satoru Gojo à Shibuya — capture de Jujutsu Kaisen', ['gojo', 'satoru', 'shibuya']),
+    image('jujutsu-kaisen', 7, 'Yuji Itadori au combat — capture de Jujutsu Kaisen', ['yuji', 'itadori', 'combat']),
+    image('jujutsu-kaisen', 8, 'Yuji Itadori à Shibuya — capture de Jujutsu Kaisen', ['yuji', 'itadori', 'shibuya', 'émotion']),
+  ],
+  'One Piece': [
+    image('one-piece', 1, 'Luffy en Gear 5 — image de One Piece', ['luffy', 'gear', 'combat']),
+    image('one-piece', 2, 'Équipage du Chapeau de paille — image de One Piece', ['équipage', 'crew', 'nami', 'luffy']),
+    image('one-piece', 3, 'Personnages de One Piece — illustration animée', ['équipage', 'crew', 'amis']),
+    image('one-piece', 4, 'Luffy et les Chapeaux de paille à Egghead — image de One Piece', ['luffy', 'egghead', 'équipage']),
+    image('one-piece', 5, 'Les Chapeaux de paille face à la mer — image animée de One Piece', ['zoro', 'nami', 'sanji', 'mer', 'départ']),
+    image('one-piece', 6, 'Luffy et les membres de son équipage — image de One Piece', ['luffy', 'équipage', 'crew']),
+    image('one-piece', 7, 'Équipage réuni — illustration animée de One Piece', ['chopper', 'équipage', 'crew']),
+    image('one-piece', 8, 'Luffy et son équipage à Wano — image de One Piece', ['luffy', 'wano', 'équipage']),
+  ],
+};
+
+const normalize = (value) => String(value || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+
+export function libraryImagesForScene(title, scene, offset = 0) {
+  const key = normalize(title).trim();
+  const canonical = ['jujutsu kaisen', 'jjk', '呪術廻戦'].includes(key) ? 'Jujutsu Kaisen'
+    : ['one piece', 'ワンピース'].includes(key) ? 'One Piece' : title;
+  const library = ANIME_LIBRARIES[canonical];
+  if (!library?.length) return [];
+  const excluded = new Set(Array.isArray(scene?.excludeUrls) ? scene.excludeUrls : []);
+  const text = normalize(`${scene?.title || ''} ${scene?.narration || ''}`);
+  // Rotate neutral shots to avoid five identical images, and prioritize explicitly
+  // named characters. The remaining choices stay hidden behind the refresh icon.
+  const rotated = [...library.slice(offset % library.length), ...library.slice(0, offset % library.length)];
+  return rotated
+    .map((entry, index) => ({ entry, index, score: entry.tags.filter((tag) => text.includes(normalize(tag))).length }))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map(({ entry }) => entry)
+    .filter((entry) => !excluded.has(entry.url));
+}

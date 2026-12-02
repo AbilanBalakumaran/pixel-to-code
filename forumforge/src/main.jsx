@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
-import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, selectSceneImage } from './scene-images.js';
+import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, selectSceneImage, withLibraryImages } from './scene-images.js';
 
 const DEMO_SOURCES = [
   { id: 'reddit-01', title: 'La vraie question derrière la fin de Jujutsu Kaisen', domain: 'reddit.com/r/anime', url: 'https://www.reddit.com/r/anime/', excerpt: 'Les lecteurs opposent la cohérence émotionnelle de la conclusion à la logique des règles établies par le manga.', date: 'il y a 2 jours', type: 'Forum' },
@@ -172,7 +172,7 @@ function App() {
         setAnime(savedAnime);
         animeManuallySelected.current = Boolean(saved.animeManuallySelected);
         setScenes(Array.isArray(saved.scenes) && saved.scenes.length
-          ? saved.scenes.map((scene) => restoreSceneImage(scene, savedAnime.title)) : SCENES);
+          ? withLibraryImages(saved.scenes.map((scene) => restoreSceneImage(scene, savedAnime.title)), savedAnime.title) : withLibraryImages(SCENES, savedAnime.title));
         setStage(saved.stage || 'collect');
       }
     } catch {
@@ -218,7 +218,7 @@ function App() {
     const currentAnime = anime.title.trim() ? anime : DEMO_ANIME;
     setQuery(`${currentAnime.title} — ${theme.query}`);
     setAnime({ ...currentAnime, synopsis: theme.description });
-    setScenes(SCENES.map(resetSceneImage));
+    setScenes(withLibraryImages(SCENES.map(resetSceneImage), currentAnime.title));
     setView('studio');
     setSection('production');
     setStage('collect');
@@ -242,7 +242,7 @@ function App() {
     setReplacingSceneIds(new Set());
     setImageSearchBusy(false);
     setImageSearchDone(false);
-    setScenes((current) => current.map(resetSceneImage));
+    setScenes((current) => withLibraryImages(current.map(resetSceneImage), title));
     setAnime((current) => ({ ...current, title, coverUrl: animeIdentity(title) === animeIdentity(DEMO_ANIME.title) ? DEMO_ANIME.coverUrl : '' }));
     setQuery((current) => `${title} — ${current.split(' — ').slice(1).join(' — ') || 'anime forum discussion'}`);
     setScriptReady(false);
@@ -416,9 +416,11 @@ function App() {
 
   async function searchOnlineImages() {
     if (imageSearchBusy || imageLocks.current.size) return;
+    const missing = scenes.filter((scene) => !scene.imageUrl);
+    if (!missing.length) { setImageSearchDone(true); return; }
     const epoch = imageEpoch.current;
     setImageSearchBusy(true);
-    await requestSceneImages(scenes.filter((scene) => !scene.imageUrl));
+    await requestSceneImages(missing);
     if (epoch === imageEpoch.current) setImageSearchBusy(false);
   }
 
