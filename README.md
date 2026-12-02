@@ -34,6 +34,20 @@ python -m http.server 8080
 
 Ouvrez ensuite `http://localhost:8080`.
 
+## ForumForge — studio de production vidéo anime
+
+Le sous-dossier [`forumforge/`](./forumforge/) contient un studio autonome qui collecte des discussions publiques, extrait les arguments, prépare un script vidéo en français, prévisualise une voix off et construit un storyboard horizontal. Il fonctionne en mode démo sans clé API, ou utilise Tavily et Gemini côté serveur via des variables d’environnement. Les secrets de production doivent être injectés par Cloudflare Pages/Workers et ne doivent jamais être ajoutés au dépôt.
+
+Pour le lancer :
+
+```bash
+cd forumforge
+npm install
+npm run dev
+```
+
+La configuration Cloudflare doit utiliser `forumforge` comme répertoire racine et `npm run build` comme commande de build, avec les variables `TAVILY_API_KEY`, `GEMINI_API_KEY` et `GEMINI_MODEL` déclarées comme secrets.
+
 ## Héberger sur GitHub Pages
 
 1. Poussez ce dossier sur votre dépôt GitHub (`main`).
