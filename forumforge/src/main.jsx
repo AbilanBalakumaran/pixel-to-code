@@ -293,7 +293,12 @@ function App() {
     try {
       const response = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query }) });
       const data = await response.json();
-      const nextSources = data.sources?.length ? data.sources : DEMO_SOURCES;
+      const nextSources = Array.isArray(data.sources) ? data.sources.filter((source) => source.anime) : [];
+      if (!nextSources.length) {
+        setSources([]);
+        setSelectedIds(new Set());
+        return notify('Aucune conversation identifiable trouvée · les discussions génériques ont été exclues.');
+      }
       setSources(nextSources);
       setSelectedIds(new Set(nextSources.map((source) => source.id)));
       updateProviderState(data);
@@ -626,7 +631,13 @@ function App() {
       const response = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query }) });
       if (!response.ok) throw new Error('Source search failed');
       const data = await response.json();
-      const found = data.sources?.length ? data.sources : DEMO_SOURCES;
+      const found = Array.isArray(data.sources) ? data.sources.filter((source) => source.anime) : [];
+      if (!found.length) {
+        setSources([]);
+        setSelectedIds(new Set());
+        setBusy(false);
+        return notify('Aucune conversation ne permet d’identifier un anime avec certitude. Les discussions génériques ont été exclues.');
+      }
       const analysisResponse = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: found, anime: anime.title }) });
       if (!analysisResponse.ok) throw new Error('Analysis failed');
       const result = await analysisResponse.json();
@@ -638,9 +649,10 @@ function App() {
       setScriptReady(true);
     } catch {
       if (epoch === imageEpoch.current) {
-        setScript(DEMO_ANALYSIS.script);
-        setScriptReady(true);
-        notify('Script de démonstration prêt · vérifiez le sujet avant de continuer.');
+        setSources([]);
+        setSelectedIds(new Set());
+        setScriptReady(false);
+        notify('Recherche des forums indisponible · aucune discussion de démonstration ne sera utilisée.');
       }
     } finally {
       setBusy(false);

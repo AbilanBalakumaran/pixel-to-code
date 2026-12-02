@@ -174,8 +174,9 @@ app.get('/api/health', (_req, res) => {
 app.post('/api/search', async (req, res) => {
   const query = String(req.body?.query || '').trim();
   if (!query) return res.status(400).json({ error: 'A search query is required.' });
-  if (!process.env.TAVILY_API_KEY) return res.json({ mode: 'demo', query, sources: demoSources });
-  try { return res.json({ mode: 'tavily', query, sources: (await tavilySearch(query)).slice(0, 8) || demoSources }); }
+  const identifySources = (sources) => sources.map((source) => ({ ...source, anime: inferAnimeFromSources([source]) })).filter((source) => source.anime);
+  if (!process.env.TAVILY_API_KEY) return res.json({ mode: 'demo', query, sources: identifySources(demoSources) });
+  try { return res.json({ mode: 'tavily', query, sources: identifySources((await tavilySearch(query)).slice(0, 12)) }); }
   catch (error) { console.error('[search]', error.message); return res.json({ mode: 'fallback', query, sources: demoSources }); }
 });
 
