@@ -136,7 +136,7 @@ function App() {
   const [toast, setToast] = useState('Mode démo prêt · les clés API restent côté serveur');
   const [activeScene, setActiveScene] = useState(2);
   const [scenes, setScenes] = useState(SCENES);
-  const [view, setView] = useState('themes');
+  const [view, setView] = useState('studio');
   const [section, setSection] = useState('subjects');
   const [anime, setAnime] = useState({ ...DEMO_ANIME, title: '', coverUrl: '' });
   const [visuals, setVisuals] = useState([]);
@@ -664,8 +664,7 @@ function App() {
       setBusy(false);
     }
   }
-  if (view === 'themes') return <ThemeLibrary onSelect={selectTheme} />;
-  return <div className="wizard-shell"><header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><span className="wizard-format">ANIME VIDEO · 16:9</span><button className="back-link" onClick={()=>setView('themes')}>Change theme</button></header><main className="wizard-main"><div className="wizard-progress">{wizardSteps.map((step,i)=>{const reachable=i<=wizardIndex;return <button type="button" className={`wizard-progress-item ${wizardStep===step.id?'active':''} ${i<wizardIndex?'done':''}`} disabled={!reachable} onClick={()=>reachable&&setWizardStep(step.id)} key={step.id}><span>0{i+1}</span><b>{step.label}</b></button>})}</div>
+  return <div className="wizard-shell"><header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><span className="wizard-format">ANIME VIDEO · 16:9</span></header><main className="wizard-main"><div className="wizard-progress">{wizardSteps.map((step,i)=>{const reachable=i<=wizardIndex;return <button type="button" className={`wizard-progress-item ${wizardStep===step.id?'active':''} ${i<wizardIndex?'done':''}`} disabled={!reachable} onClick={()=>reachable&&setWizardStep(step.id)} key={step.id}><span>0{i+1}</span><b>{step.label}</b></button>})}</div>
   <section className={`wizard-anime ${!anime.coverUrl ? 'without-cover' : ''}`}>
     {anime.coverUrl && <img src={anime.coverUrl} alt={anime.title} onError={() => setAnime((current) => ({ ...current, coverUrl: '' }))} />}
     <div><span className="kicker">ANIME TRAITÉ</span><h1>{anime.title || 'Choisissez un anime'}</h1><p>{anime.synopsis}</p>
@@ -676,7 +675,7 @@ function App() {
       {sources.length > 0 && <div className="article-results" aria-label="Articles trouvés"><span>ARTICLES RETENUS · TITRE VÉRIFIÉ</span>{sources.map((source) => <a key={source.id} href={source.url} target="_blank" rel="noreferrer"><b>{source.title}</b><small>{source.domain} · Anime détecté : {source.anime || 'non identifié'}</small></a>)}</div>}
     </div>
   </section>
-  {wizardStep==='script'&&<section className="wizard-step"><span className="kicker">STEP 01</span><h2>Generate the script</h2><p className="step-intro">Articles are searched with Tavily and kept only when the anime appears in the main title.</p>{!scriptReady?<button className="main-action" onClick={makeScript} disabled={busy}>{busy?'Searching articles…':'Search articles and generate the script'} <Icon name="arrow"/></button>:<><textarea className="wizard-script" value={script} onChange={e=>setScript(e.target.value)}/><button className="main-action" onClick={()=>setWizardStep('voice')}>Continue to voice-over <Icon name="arrow"/></button></>}</section>}
+  {anime.title.trim() && wizardStep==='script'&&<section className="wizard-step"><span className="kicker">STEP 01</span><h2>Generate the script</h2><p className="step-intro">Articles are searched with Tavily and kept only when the anime appears in the main title.</p>{!scriptReady?<button className="main-action" onClick={makeScript} disabled={busy}>{busy?'Searching articles…':'Search articles and generate the script'} <Icon name="arrow"/></button>:<><textarea className="wizard-script" value={script} onChange={e=>setScript(e.target.value)}/><button className="main-action" onClick={()=>setWizardStep('voice')}>Continue to voice-over <Icon name="arrow"/></button></>}</section>}
   {wizardStep==='voice'&&<section className="wizard-step"><span className="kicker">STEP 02</span><h2>Prepare the voice-over</h2><p className="step-intro">Generate an English narration, then listen when you are ready.</p><div className="voice-card"><button className="voice-action" onClick={generateVoice} disabled={busy}>{busy?'Generating…':voiceReady?'Regenerate voice-over':'Generate voice-over'}</button>{voiceReady&&<><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying?'pause':'play'}/> {voicePlaying?'Pause':voicePaused?'Resume':'Play'}</button><span>English · {wordCount} words</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); }} preload="auto" /></div><button className="main-action" onClick={()=>{if(!voiceReady)return notify('Generate the voice-over first');setWizardStep('visuals');if(!imageSearchDone) searchOnlineImages();}}>Continue to illustrations <Icon name="arrow"/></button></section>}
   {wizardStep === 'visuals' && <section className="wizard-step">
     <span className="kicker">STEP 03</span><h2>Une image par plan</h2>
