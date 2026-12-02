@@ -30,10 +30,10 @@
 
 Vérifié : 35 tests automatisés réussis, compilation Vite réussie, parcours Chromium avec API simulées (image unique, remplacement isolé, réponse d’une autre série refusée, import local, import lent invalidé et mobile sans débordement). Les limites du filtrage et de la reconnaissance visuelle sont décrites dans `docs/image-selection.md`.
 
-## Disponibilité des illustrations — en cours
+## Disponibilité des illustrations — livré
 - [x] Jujutsu Kaisen et One Piece affichent immédiatement des images de leur propre série même si Tavily/Gemini sont indisponibles ou refusent les résultats.
 - [x] Les images de réserve sont de vraies images d’anime vérifiées, servies par le site et non des URL externes fragiles.
 - [x] Une seule image reste visible par plan ; l’icône permet de changer d’image, y compris après avoir parcouru toute la réserve.
-- [ ] Vérifier la route en production et le chargement réel des images, pas uniquement des réponses simulées.
+- [x] Vérifier la route en production et le chargement réel des images, pas uniquement des réponses simulées.
 
-Vérification locale : 46 tests réussis, compilation réussie, Chromium sans simulation des routes d’images (cinq vrais visuels chargés pour chaque série, dix-huit remplacements consécutifs). AniList a renvoyé une vraie fiche Naruto et trois URL d’images par appel sans clé.
+Vérification : 46 tests réussis, compilation réussie, Chromium sans simulation des routes d’images (cinq vrais visuels chargés pour chaque série, dix-huit remplacements consécutifs). AniList a renvoyé une vraie fiche Naruto et trois URL d’images par appel sans clé. En production, l’API renvoie cinq premières images distinctes pour chaque série ; les seize JPEG ont été téléchargés et décodés avec succès.

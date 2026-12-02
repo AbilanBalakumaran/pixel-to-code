@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, selectSceneImage, withLibraryImages } from './scene-images.js';
+import { findAnimeCatalogImages } from '../lib/anilist-images.js';
 
 const DEMO_SOURCES = [
   { id: 'reddit-01', title: 'La vraie question derrière la fin de Jujutsu Kaisen', domain: 'reddit.com/r/anime', url: 'https://www.reddit.com/r/anime/', excerpt: 'Les lecteurs opposent la cohérence émotionnelle de la conclusion à la logique des règles établies par le manga.', date: 'il y a 2 jours', type: 'Forum' },
@@ -394,15 +395,28 @@ function App() {
     const title = anime.title.trim();
     if (!title) return notify('Indiquez d’abord l’anime traité.');
     try {
-      const response = await fetch('/api/images', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ anime: title, scenes: targetScenes.map((scene) => ({
-          id: scene.id, title: scene.title, narration: scene.narration,
-          excludeUrls: [...new Set([...(replace ? [scene.imageUrl] : []), ...(scene.imageHistory || [])].filter(Boolean))],
-        })) }),
-      });
-      if (!response.ok) throw new Error('Image search failed');
-      const data = await response.json();
+      // AniList supports browser CORS; some data-center/Worker requests can be
+      // filtered upstream. Use the public catalog directly before the server.
+      const catalog = await findAnimeCatalogImages(title, null).catch(() => null);
+      let data;
+      if (catalog) {
+        data = { mode: 'anime-catalog', imagesByScene: targetScenes.map((scene, index) => {
+          const seen = new Set([scene.imageUrl, ...(scene.imageHistory || []), ...(scene.rejectedImages || [])]);
+          const offset = index % catalog.images.length;
+          const rotated = [...catalog.images.slice(offset), ...catalog.images.slice(0, offset)];
+          return { id: scene.id, anime: title, images: rotated.filter((url) => !seen.has(url)) };
+        }) };
+      } else {
+        const response = await fetch('/api/images', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ anime: title, scenes: targetScenes.map((scene) => ({
+            id: scene.id, title: scene.title, narration: scene.narration,
+            excludeUrls: [...new Set([...(replace ? [scene.imageUrl] : []), ...(scene.imageHistory || [])].filter(Boolean))],
+          })) }),
+        });
+        if (!response.ok) throw new Error('Image search failed');
+        data = await response.json();
+      }
       if (epoch !== imageEpoch.current) return;
       const results = Array.isArray(data.imagesByScene) ? data.imagesByScene : [];
       setScenes((current) => applySceneImageResults(current, results, title, targetScenes.map((scene) => scene.id), replace));
