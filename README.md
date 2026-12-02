@@ -52,6 +52,6 @@ Le déploiement automatique est configuré dans [`.github/workflows/deploy-forum
 
 ## Héberger sur GitHub Pages
 
-1. Poussez ce dossier sur votre dépôt GitHub (`main`).
-2. Dans **Settings → Pages → Build and deployment**, choisissez **GitHub Actions** (le workflow [pages.yml](.github/workflows/pages.yml) est déjà inclus) ou **Deploy from a branch (`main` / `/root`)**.
-3. Votre chatbot SVG sera accessible à l'adresse `https://<VOTRE_COMPTE>.github.io/<VOTRE_REPO>/`.
+La racine GitHub Pages redirige désormais vers ForumForge : [`https://abilanbalakumaran.github.io/pixel-to-code/`](https://abilanbalakumaran.github.io/pixel-to-code/). L’ancien studio SVG reste accessible à [`kinetisvg.html`](./kinetisvg.html) dans le même dépôt.
+
+ForumForge complet et ses routes API sont déployés sur [Cloudflare Pages](https://forumforge.pages.dev/), car GitHub Pages ne peut pas exécuter le serveur Express ni les Pages Functions.
