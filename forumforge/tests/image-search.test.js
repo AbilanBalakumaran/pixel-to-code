@@ -11,6 +11,7 @@ import {
 } from '../lib/image-search.js';
 import { onRequestPost as cloudflareImages } from '../functions/api/images.js';
 import { onRequestPost as cloudflareAnalyze } from '../functions/api/analyze.js';
+import { inferAnimeFromSources } from '../functions/api/_lib.js';
 import { selectAnimeSources } from '../lib/source-selection.js';
 
 // Exercise the provider branch explicitly. Real production routes and the
@@ -83,6 +84,14 @@ test('anime source selection rejects ties, keeps the clear dominant series, and 
     { id: 'op', anime: 'One Piece' }, { id: 'naruto', anime: 'Naruto' },
   ], 'naruto');
   assert.deepEqual(manual.map((source) => source.id), ['naruto']);
+});
+
+test('anime inference rejects a generic article that cites competing series', () => {
+  const anime = inferAnimeFromSources([{
+    title: 'Anime endings that split fans',
+    excerpt: 'Dragon Ball, Attack on Titan, My Hero Academia and Death Note all have different controversial conclusions.',
+  }]);
+  assert.equal(anime, '');
 });
 
 test('identity is exact, supports aliases and rejects themes/placeholders/unknown titles', () => {

@@ -75,7 +75,8 @@ export function inferAnimeFromSources(sources = []) {
     ['Frieren: Beyond Journey’s End', ['frieren', 'fern', 'himmel the hero']],
   ];
   const ranked = candidates.map(([title, clues]) => ({ title, score: clues.reduce((sum, clue) => sum + (text.includes(clue) ? 1 : 0), 0) })).filter((item) => item.score).sort((a, b) => b.score - a.score);
-  return ranked[0]?.title || '';
+  if (!ranked[0] || (ranked[1] && ranked[0].score <= ranked[1].score + 1)) return '';
+  return ranked[0].title;
 }
 
 export function normalizeAnalysis(value, requestedAnime = '') {
