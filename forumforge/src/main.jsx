@@ -25,6 +25,11 @@ const DEMO_ANALYSIS = {
   script: `ACCROCHE\nPourquoi une même fin peut-elle être brillante pour certains… et complètement ratée pour d’autres ?\n\nCONTEXTE\nDepuis la conclusion de l’arc final, les forums anime tournent autour d’un désaccord très précis : faut-il juger une fin sur l’émotion qu’elle produit, ou sur les règles qu’elle a elle-même établies ?\n\nDÉVELOPPEMENT\nLe premier camp défend une lecture émotionnelle. Pour lui, une histoire n’est pas un contrat comptable. Si la dernière décision respecte la trajectoire des personnages, les zones d’ombre deviennent une partie du propos.\n\nEn face, une autre lecture réclame une logique plus mécanique. Les indices, les pouvoirs et les promesses narratives doivent aboutir. Sinon, la surprise ressemble moins à un choix qu’à une sortie de secours.\n\nTRANSITION\nLe détail intéressant, c’est que les deux camps emploient le même mot : cohérence. Mais ils ne mesurent pas la même chose.\n\nCONCLUSION\nLe débat ne permet donc pas de trancher définitivement la qualité de la fin. Il montre surtout ce que chacun attend d’un anime : une émotion qui reste, ou une mécanique qui tient. Et vous, de quel côté placez-vous la cohérence ?`,
 };
 
+function looksFrench(text) {
+  const value = String(text || '').toLowerCase();
+  return /\b(pourquoi|depuis|conclusion|débat|émotion|histoire|règles|premier|camp|lecture|cohérence|vous|côté|mécanique)\b/.test(value) || /[àâçéèêëîïôùûüÿœ]/.test(value);
+}
+
 DEMO_ANALYSIS.script = `HOOK
 Why can the same anime ending feel brilliant to one fan and completely broken to another?
 
@@ -169,13 +174,18 @@ function App() {
         setQuery(saved.query || query);
         setSources(Array.isArray(saved.sources) && saved.sources.length ? saved.sources : DEMO_SOURCES);
         setSelectedIds(new Set(Array.isArray(saved.selectedIds) ? saved.selectedIds : DEMO_SOURCES.map((source) => source.id)));
-        setAnalysis(saved.analysis || DEMO_ANALYSIS);
-        setScript(saved.script || DEMO_ANALYSIS.script);
+        const savedScript = saved.script && !looksFrench(saved.script) ? saved.script : DEMO_ANALYSIS.script;
+        setAnalysis(saved.analysis && !looksFrench(`${saved.analysis.angle || ''} ${saved.analysis.script || ''}`) ? saved.analysis : DEMO_ANALYSIS);
+        setScript(savedScript);
         const savedAnime = saved.anime?.title ? saved.anime : DEMO_ANIME;
         setAnime(savedAnime);
         animeManuallySelected.current = Boolean(saved.animeManuallySelected);
-        setScenes(Array.isArray(saved.scenes) && saved.scenes.length
-          ? withLibraryImages(saved.scenes.map((scene) => restoreSceneImage(scene, savedAnime.title)), savedAnime.title) : withLibraryImages(SCENES, savedAnime.title));
+        const storedScenes = Array.isArray(saved.scenes) && saved.scenes.length ? saved.scenes : SCENES;
+        const migratedScenes = storedScenes.map((scene) => {
+          const englishScene = SCENES.find((candidate) => candidate.id === scene.id) || {};
+          return looksFrench(`${scene.title || ''} ${scene.narration || ''}`) ? { ...scene, title: englishScene.title, description: englishScene.description, narration: englishScene.narration, tag: englishScene.tag } : scene;
+        });
+        setScenes(withLibraryImages(migratedScenes.map((scene) => restoreSceneImage(scene, savedAnime.title)), savedAnime.title));
         setStage(saved.stage || 'collect');
       }
     } catch {
