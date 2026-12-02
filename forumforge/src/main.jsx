@@ -115,7 +115,7 @@ function ThemeLibrary({ onSelect }) {
 }
 
 function App() {
-  const [query, setQuery] = useState('Jujutsu Kaisen — the ending divides fans');
+  const [query, setQuery] = useState('Anime discussion — the ending divides fans');
   const [sources, setSources] = useState(DEMO_SOURCES);
   const [selectedIds, setSelectedIds] = useState(new Set(DEMO_SOURCES.map((source) => source.id)));
   const [activeFilters, setActiveFilters] = useState(new Set(['forums', 'comments']));
@@ -141,7 +141,7 @@ function App() {
   const [scenes, setScenes] = useState(SCENES);
   const [view, setView] = useState('themes');
   const [section, setSection] = useState('subjects');
-  const [anime, setAnime] = useState(DEMO_ANIME);
+  const [anime, setAnime] = useState({ ...DEMO_ANIME, title: '', coverUrl: '' });
   const [visuals, setVisuals] = useState([]);
   const [wizardStep, setWizardStep] = useState('script');
   const [scriptReady, setScriptReady] = useState(false);
@@ -177,7 +177,8 @@ function App() {
         const savedScript = saved.script && !looksFrench(saved.script) ? saved.script : DEMO_ANALYSIS.script;
         setAnalysis(saved.analysis && !looksFrench(`${saved.analysis.angle || ''} ${saved.analysis.script || ''}`) ? saved.analysis : DEMO_ANALYSIS);
         setScript(savedScript);
-        const savedAnime = saved.anime?.title ? saved.anime : DEMO_ANIME;
+        const implicitDemoAnime = saved.anime?.title && animeIdentity(saved.anime.title) === animeIdentity(DEMO_ANIME.title) && !saved.animeManuallySelected;
+        const savedAnime = saved.anime?.title && !implicitDemoAnime ? saved.anime : { ...DEMO_ANIME, title: '', coverUrl: '' };
         setAnime(savedAnime);
         animeManuallySelected.current = Boolean(saved.animeManuallySelected);
         const storedScenes = Array.isArray(saved.scenes) && saved.scenes.length ? saved.scenes : SCENES;
