@@ -261,7 +261,7 @@ export async function validateImageWithGemini(image, identity, { apiKey, model =
 }
 
 export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, useLibrary = true, useCatalog = true } = {}) {
-  useLibrary = body?.skipLibrary === true || body?.skipCatalog === true || body?.useLibrary === false || body?.useCatalog === false ? false : useLibrary;
+  useLibrary = body?.skipLibrary === true || body?.useLibrary === false ? false : useLibrary;
   useCatalog = body?.skipCatalog === true || body?.useCatalog === false ? false : useCatalog;
   const requestedAnime = clean(body?.anime, 200);
   const scenes = Array.isArray(body?.scenes) ? body.scenes : [];

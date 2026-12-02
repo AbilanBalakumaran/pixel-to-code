@@ -90,7 +90,7 @@ test('One Piece diversification keeps verified same-series alternatives after ex
     { id: 1, title: 'Luffy à Egghead', narration: 'Luffy arrive à Egghead.', excludeUrls: previouslyUsed },
     { id: 2, title: 'Luffy à Wano', narration: 'Luffy et son équipage visitent Wano.', excludeUrls: previouslyUsed },
   ];
-  const { body } = await findStoryboardImages({ anime: 'One Piece', scenes }, {}, { useLibrary: true, useCatalog: false });
+  const { body } = await findStoryboardImages({ anime: 'One Piece', useLibrary: true, useCatalog: false, scenes }, {}, { useLibrary: true, useCatalog: false });
   assert.equal(body.mode, 'curated-library');
   assert.ok(body.imagesByScene.every((scene) => scene.images.length > 0));
   assert.ok(body.imagesByScene.every((scene) => scene.images.every((url) => !previouslyUsed.includes(url))));

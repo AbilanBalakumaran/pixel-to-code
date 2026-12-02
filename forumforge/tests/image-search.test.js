@@ -310,6 +310,16 @@ test('Cloudflare serves confirmed One Piece images even if all external provider
   assert.equal(invalid.status, 400);
 });
 
+test('Cloudflare can disable AniList catalog and still serve the verified One Piece library', async () => {
+  const response = await withFetch(() => assert.fail('Curated images require no external API'), () => cloudflareImages({
+    request: cfRequest({ ...requestBody(), useLibrary: true, useCatalog: false }),
+    env: {},
+  }));
+  const body = await response.json();
+  assert.equal(body.mode, 'curated-library');
+  assert.equal(body.imagesByScene[0].images.length, 8);
+});
+
 test('Cloudflare image route honors explicit diversity bypass flags and keeps excludeUrls', async () => {
   const mock = mockFetch({ images: [candidate()] });
   const response = await withFetch(mock.fetchImpl, () => cloudflareImages({
