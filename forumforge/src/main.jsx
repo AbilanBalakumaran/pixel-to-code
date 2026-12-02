@@ -130,6 +130,8 @@ function App() {
   const [voicePlaying, setVoicePlaying] = useState(false);
   const [voicePaused, setVoicePaused] = useState(false);
   const [voiceReady, setVoiceReady] = useState(false);
+  const [imageSearchBusy, setImageSearchBusy] = useState(false);
+  const [imageSearchDone, setImageSearchDone] = useState(false);
   const [toast, setToast] = useState('Mode démo prêt · les clés API restent côté serveur');
   const [activeScene, setActiveScene] = useState(2);
   const [scenes, setScenes] = useState(SCENES);
@@ -221,6 +223,7 @@ function App() {
     setVoiceReady(false);
     setVoicePaused(false);
     setVideoUrl('');
+    setImageSearchDone(false);
     notify(`Theme “${theme.title}” selected`);
   }
 
@@ -360,6 +363,28 @@ function App() {
       [next[index], next[nextIndex]] = [next[nextIndex], next[index]];
       return next;
     });
+  }
+
+  async function searchOnlineImages() {
+    if (imageSearchBusy) return;
+    setImageSearchBusy(true);
+    notify('Searching online anime images for every scene…');
+    try {
+      const response = await fetch('/api/images', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ anime: anime.title, scenes: scenes.map((scene) => ({ id: scene.id, title: scene.title, narration: scene.narration })) }) });
+      const data = await response.json();
+      setScenes((current) => current.map((scene) => {
+        const result = data.imagesByScene?.find((item) => item.id === scene.id);
+        const images = result?.images?.length ? result.images : (scene.suggestions || IMAGE_SUGGESTIONS);
+        return { ...scene, suggestions: images, imageUrl: images.includes(scene.imageUrl) ? scene.imageUrl : images[0] };
+      }));
+      setImageSearchDone(true);
+      notify(data.mode === 'tavily' ? 'Online images found · choose one for each scene' : 'Suggested images ready · online image search is unavailable');
+    } catch {
+      setImageSearchDone(true);
+      notify('Image search unavailable · default suggestions are ready');
+    } finally {
+      setImageSearchBusy(false);
+    }
   }
 
   function handleSceneImage(id, event) {
@@ -516,8 +541,8 @@ function App() {
   if (view === 'themes') return <ThemeLibrary onSelect={selectTheme} />;
   return <div className="wizard-shell"><header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><span className="wizard-format">ANIME VIDEO · 16:9</span><button className="back-link" onClick={()=>setView('themes')}>Change theme</button></header><main className="wizard-main"><div className="wizard-progress">{wizardSteps.map((step,i)=>{const reachable=i<=wizardIndex;return <button type="button" className={`wizard-progress-item ${wizardStep===step.id?'active':''} ${i<wizardIndex?'done':''}`} disabled={!reachable} onClick={()=>reachable&&setWizardStep(step.id)} key={step.id}><span>0{i+1}</span><b>{step.label}</b></button>})}</div><section className="wizard-anime"><img src={anime.coverUrl} alt={anime.title}/><div><span className="kicker">SELECTED THEME</span><h1>{anime.title}</h1><p>{anime.synopsis}</p></div></section>
   {wizardStep==='script'&&<section className="wizard-step"><span className="kicker">STEP 01</span><h2>Generate the script</h2><p className="step-intro">Public discussions are analyzed in the background to build a clear narrative.</p>{!scriptReady?<button className="main-action" onClick={makeScript} disabled={busy}>{busy?'Generating…':'Generate the script'} <Icon name="arrow"/></button>:<><textarea className="wizard-script" value={script} onChange={e=>setScript(e.target.value)}/><button className="main-action" onClick={()=>setWizardStep('voice')}>Continue to voice-over <Icon name="arrow"/></button></>}</section>}
-  {wizardStep==='voice'&&<section className="wizard-step"><span className="kicker">STEP 02</span><h2>Prepare the voice-over</h2><p className="step-intro">Generate an English narration, then listen when you are ready.</p><div className="voice-card"><button className="voice-action" onClick={generateVoice} disabled={busy}>{busy?'Generating…':voiceReady?'Regenerate voice-over':'Generate voice-over'}</button>{voiceReady&&<><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying?'pause':'play'}/> {voicePlaying?'Pause':voicePaused?'Resume':'Play'}</button><span>English · {wordCount} words</span></>}</div><button className="main-action" onClick={()=>{if(!voiceReady)return notify('Generate the voice-over first');setWizardStep('visuals');setScenes((list)=>list.map((scene)=>({...scene,imageUrl:scene.imageUrl||anime.coverUrl})));}}>Continue to illustrations <Icon name="arrow"/></button></section>}
-  {wizardStep==='visuals'&&<section className="wizard-step"><span className="kicker">STEP 03</span><h2>Choose illustrations</h2><p className="step-intro">Horizontal anime images will accompany each scene with zoom and dolly motion.</p><div className="visual-grid">{scenes.map(scene=><article className="visual-card" key={scene.id}><div className="visual-preview" style={scene.imageUrl?{backgroundImage:`url(${scene.imageUrl})`}:{}}><span>{String(scene.id).padStart(2,'0')}</span></div><b>{scene.title}</b><small>Zoom / dolly motion</small><div className="image-options">{(scene.suggestions||IMAGE_SUGGESTIONS).filter(Boolean).map((url,index)=><button type="button" className={`image-option ${scene.imageUrl===url?'selected':''}`} key={url} onClick={()=>updateScene(scene.id,'imageUrl',url)}><img src={url} alt={`Suggested image ${index+1}`}/><span>{scene.imageUrl===url?'Selected':'Use image'}</span></button>)}</div><label className="upload-label">Upload your own<input type="file" accept="image/*" onChange={e=>handleSceneImage(scene.id,e)}/></label></article>)}</div><button className="main-action" onClick={generateVideo} disabled={renderingVideo}>{renderingVideo?'Rendering…':'Generate final video'} <Icon name="play"/></button></section>}
+  {wizardStep==='voice'&&<section className="wizard-step"><span className="kicker">STEP 02</span><h2>Prepare the voice-over</h2><p className="step-intro">Generate an English narration, then listen when you are ready.</p><div className="voice-card"><button className="voice-action" onClick={generateVoice} disabled={busy}>{busy?'Generating…':voiceReady?'Regenerate voice-over':'Generate voice-over'}</button>{voiceReady&&<><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying?'pause':'play'}/> {voicePlaying?'Pause':voicePaused?'Resume':'Play'}</button><span>English · {wordCount} words</span></>}</div><button className="main-action" onClick={()=>{if(!voiceReady)return notify('Generate the voice-over first');setWizardStep('visuals');if(!imageSearchDone) searchOnlineImages();}}>Continue to illustrations <Icon name="arrow"/></button></section>}
+  {wizardStep==='visuals'&&<section className="wizard-step"><span className="kicker">STEP 03</span><h2>Choose illustrations</h2><p className="step-intro">Horizontal anime images will accompany each scene with zoom and dolly motion.</p><div className="image-search-bar"><span>{imageSearchBusy?'Searching Tavily for online images…':'Online images selected for this anime'}</span><button type="button" onClick={searchOnlineImages} disabled={imageSearchBusy}>{imageSearchBusy?'Searching…':'Refresh online images'}</button></div><div className="visual-grid">{scenes.map(scene=><article className="visual-card" key={scene.id}><div className="visual-preview" style={scene.imageUrl?{backgroundImage:`url(${scene.imageUrl})`}:{}}><span>{String(scene.id).padStart(2,'0')}</span></div><b>{scene.title}</b><small>Zoom / dolly motion</small><div className="image-options">{(scene.suggestions||IMAGE_SUGGESTIONS).filter(Boolean).map((url,index)=><button type="button" className={`image-option ${scene.imageUrl===url?'selected':''}`} key={url} onClick={()=>updateScene(scene.id,'imageUrl',url)}><img src={url} alt={`Online suggestion ${index+1}`}/><span>{scene.imageUrl===url?'Selected':'Use image'}</span></button>)}</div><label className="upload-label">Upload your own<input type="file" accept="image/*" onChange={e=>handleSceneImage(scene.id,e)}/></label></article>)}</div><button className="main-action" onClick={generateVideo} disabled={renderingVideo}>{renderingVideo?'Rendering…':'Generate final video'} <Icon name="play"/></button></section>}
   {wizardStep==='done'&&videoUrl&&<section className="wizard-step"><span className="kicker">STEP 04 · COMPLETE</span><h2>Your video is ready</h2><p className="step-intro">Your landscape edit includes the illustrations and English voice-over.</p><video className="final-video" controls src={videoUrl}/><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Download video</a></section>}</main>{toast&&<div className="toast">{toast}</div>}</div>;
 }
 

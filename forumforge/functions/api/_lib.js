@@ -40,6 +40,14 @@ export async function tavilySearch(query, apiKey) {
   return (data.results || []).map(cleanSource);
 }
 
+export async function tavilyImages(query, apiKey) {
+  const response = await fetch('https://api.tavily.com/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: apiKey, query, search_depth: 'advanced', include_images: true, include_image_descriptions: true, include_answer: false, max_results: 5 }) });
+  if (!response.ok) throw new Error(`Tavily images ${response.status}`);
+  const data = await response.json();
+  const values = [...(data.images || []), ...(data.results || []).flatMap((result) => result.images || [])];
+  return [...new Set(values.map((image) => typeof image === 'string' ? image : image?.url).filter((url) => /^https?:\/\//i.test(String(url))))].slice(0, 8);
+}
+
 export async function geminiGenerate(prompt, apiKey, model = 'gemini-2.0-flash') {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.35, responseMimeType: 'application/json' } }) });

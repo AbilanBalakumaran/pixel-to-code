@@ -100,6 +100,18 @@ function cleanSource(item, index) {
   };
 }
 
+async function tavilyImageSearch(query) {
+  const response = await fetch('https://api.tavily.com/search', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ api_key: process.env.TAVILY_API_KEY, query, search_depth: 'advanced', include_images: true, include_image_descriptions: true, include_answer: false, max_results: 5 }),
+  });
+  if (!response.ok) throw new Error(`Tavily images ${response.status}`);
+  const data = await response.json();
+  const values = [...(data.images || []), ...(data.results || []).flatMap((result) => result.images || [])];
+  return [...new Set(values.map((image) => typeof image === 'string' ? image : image?.url).filter((url) => /^https?:\/\//i.test(String(url))))].slice(0, 8);
+}
+
 async function tavilySearch(query) {
   const response = await fetch('https://api.tavily.com/search', {
     method: 'POST',
@@ -162,6 +174,20 @@ app.post('/api/search', async (req, res) => {
   } catch (error) {
     console.error('[search]', error.message);
     return res.json({ mode: 'fallback', query, warning: 'Tavily indisponible, jeu de démonstration affiché.', sources: demoSources });
+  }
+});
+
+app.post('/api/images', async (req, res) => {
+  const anime = String(req.body?.anime || '').trim();
+  const scenes = Array.isArray(req.body?.scenes) ? req.body.scenes : [];
+  if (!anime || !scenes.length) return res.status(400).json({ error: 'Anime and scenes are required.' });
+  if (!process.env.TAVILY_API_KEY) return res.json({ mode: 'demo', imagesByScene: scenes.map((scene) => ({ id: scene.id, images: [] })) });
+  try {
+    const imagesByScene = await Promise.all(scenes.map(async (scene) => ({ id: scene.id, images: await tavilyImageSearch(`${anime} anime horizontal scene ${scene.title} ${scene.narration || ''}`) })));
+    return res.json({ mode: 'tavily', imagesByScene });
+  } catch (error) {
+    console.error('[images]', error.message);
+    return res.json({ mode: 'fallback', imagesByScene: scenes.map((scene) => ({ id: scene.id, images: [] })) });
   }
 });
 
