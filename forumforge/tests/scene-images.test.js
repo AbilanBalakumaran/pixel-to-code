@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, selectSceneImage } from '../src/scene-images.js';
+
+const one = 'https://images.example/one-piece-1.jpg';
+const two = 'https://images.example/one-piece-2.jpg';
+const three = 'https://images.example/one-piece-3.jpg';
+const scene = { id: 1, title: 'Le départ', narration: 'Luffy prend la mer.', imageUrl: one, imageSource: 'search', animeContext: 'One Piece', suggestions: [one, two, three], imageHistory: [one] };
+
+test('normalizes title case and whitespace without mixing different anime', () => {
+  assert.equal(animeIdentity('  ONE   PIECE '), animeIdentity('One Piece'));
+  assert.notEqual(animeIdentity('One Piece'), animeIdentity('Jujutsu Kaisen'));
+});
+
+test('replacement changes only the requested shot and preserves its narration', () => {
+  const other = { ...scene, id: 2 };
+  const [changed, untouched] = applySceneImageResults([scene, other], [{ id: 1, anime: 'One Piece', images: [two] }], 'One Piece', [1], true);
+  assert.equal(changed.imageUrl, two);
+  assert.equal(changed.narration, scene.narration);
+  assert.equal(untouched, other);
+});
+
+test('an unrelated anime response cannot populate an empty shot', () => {
+  const empty = resetSceneImage(scene);
+  const [result] = applySceneImageResults([empty], [{ id: 1, anime: 'Jujutsu Kaisen', images: [two] }], 'One Piece', [1]);
+  assert.equal(result.imageUrl, '');
+  assert.deepEqual(result.suggestions, []);
+});
+
+test('empty or unavailable search never inserts generic images', () => {
+  const empty = resetSceneImage(scene);
+  const [result] = applySceneImageResults([empty], [], 'One Piece', [1]);
+  assert.equal(result.imageUrl, '');
+  assert.deepEqual(result.suggestions, []);
+});
+
+test('a failed replacement keeps an existing confirmed image', () => {
+  const previous = { ...scene, suggestions: [one] };
+  const [result] = applySceneImageResults([previous], [], 'One Piece', [1], true);
+  assert.equal(result.imageUrl, one);
+});
+
+test('missing-image search preserves a local upload', () => {
+  const uploaded = { ...scene, imageSource: 'upload', imageUrl: 'data:image/png;base64,abc' };
+  const [result] = applySceneImageResults([uploaded], [{ id: 1, anime: 'One Piece', images: [two] }], 'One Piece', [1]);
+  assert.equal(result, uploaded);
+});
+
+test('replacement consumes unseen alternatives without cycling through used images', () => {
+  const next = selectSceneImage(scene, nextSceneImage(scene, 'One Piece'), 'One Piece');
+  assert.equal(next.imageUrl, two);
+  assert.equal(nextSceneImage(next, 'One Piece'), three);
+  assert.equal(nextSceneImage(next, 'Jujutsu Kaisen'), '');
+});
+
+test('restoring a legacy gallery removes all unverified images', () => {
+  const legacy = { ...scene, imageSource: undefined };
+  const restored = restoreSceneImage(legacy, 'One Piece');
+  assert.equal(restored.imageUrl, '');
+  assert.deepEqual(restored.suggestions, []);
+  assert.equal(restored.narration, scene.narration);
+});
+
+test('changing anime invalidates old online choices', () => {
+  assert.equal(restoreSceneImage(scene, 'Naruto').imageUrl, '');
+});
+
+test('successive broken images are recorded and excluded from future replacements', () => {
+  const firstFailure = discardSceneImage(scene, one, 'One Piece');
+  assert.equal(firstFailure.imageUrl, two);
+  const secondFailure = discardSceneImage(firstFailure, two, 'One Piece');
+  assert.equal(secondFailure.imageUrl, three);
+  const exhausted = discardSceneImage(secondFailure, three, 'One Piece');
+  assert.equal(exhausted.imageUrl, '');
+  assert.deepEqual(exhausted.imageHistory, [one, two, three]);
+  assert.deepEqual(exhausted.suggestions, []);
+  assert.equal(exhausted.narration, scene.narration);
+  assert.equal(discardSceneImage(scene, 'https://old.example/image.png', 'One Piece'), scene);
+});
+
+test('unsafe URLs and a response without an anime identity are rejected', () => {
+  const empty = resetSceneImage(scene);
+  const [safe] = applySceneImageResults([empty], [{ id: '1', anime: 'One Piece', images: ['javascript:alert(1)', 'http://untrusted.example/image.png', two, two] }], 'One Piece', ['1']);
+  assert.equal(safe.imageUrl, two);
+  assert.deepEqual(safe.suggestions, [two]);
+  const [unknown] = applySceneImageResults([empty], [{ id: 1, images: [two] }], 'One Piece', [1]);
+  assert.equal(unknown.imageUrl, '');
+});

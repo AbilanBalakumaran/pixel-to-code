@@ -20,3 +20,12 @@
 ## Limites connues
 - La prévisualisation vocale navigateur n’embarque pas encore de piste audio dans le WebM ; le contrat TTS serveur est prêt.
 - Une URL d’image distante peut nécessiter CORS ; l’import local reste disponible comme solution fiable.
+
+## Illustrations ciblées — livré
+- [x] Afficher une seule image par plan, sans galerie de propositions sous les cartes.
+- [x] Ajouter une icône accessible pour changer uniquement l’image du plan concerné, sans modifier son texte ni les autres plans.
+- [x] Utiliser le véritable anime traité, pas le titre du thème éditorial : pour One Piece, ne proposer que des images de One Piece.
+- [x] Supprimer les images de secours issues d’autres séries ; si aucune image pertinente n’est trouvée, afficher un état vide explicite et conserver l’import local.
+- [x] Éviter les images cassées et garder une sélection cohérente lors du remplacement d’une image ou du changement d’anime.
+
+Vérifié : 35 tests automatisés réussis, compilation Vite réussie, parcours Chromium avec API simulées (image unique, remplacement isolé, réponse d’une autre série refusée, import local, import lent invalidé et mobile sans débordement). Les limites du filtrage et de la reconnaissance visuelle sont décrites dans `docs/image-selection.md`.

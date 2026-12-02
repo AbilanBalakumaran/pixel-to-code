@@ -1,3 +1,5 @@
+export { findStoryboardImages, searchTavilyImages as tavilyImages } from '../../lib/image-search.js';
+
 export const demoSources = [
   { id: 'reddit-01', title: 'La vraie question derrière la fin de Jujutsu Kaisen', domain: 'reddit.com/r/anime', url: 'https://www.reddit.com/r/anime/', excerpt: 'Les lecteurs opposent la cohérence émotionnelle de la conclusion à la logique des règles établies par le manga.', date: 'il y a 2 jours', type: 'Forum' },
   { id: 'myanimelist-02', title: 'Pourquoi cette décision divise autant les fans ?', domain: 'myanimelist.net/forum', url: 'https://myanimelist.net/forum/', excerpt: 'Un échange très suivi confronte les arguments sur le rythme, la mise en scène et les attentes construites pendant l’arc final.', date: 'il y a 5 jours', type: 'Forum' },
@@ -42,31 +44,12 @@ export async function tavilySearch(query, apiKey) {
   return (data.results || []).map(cleanSource);
 }
 
-export async function tavilyImages(query, apiKey) {
-  const response = await fetch('https://api.tavily.com/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: apiKey, query, search_depth: 'advanced', include_images: true, include_image_descriptions: true, include_answer: false, max_results: 5 }) });
-  if (!response.ok) throw new Error(`Tavily images ${response.status}`);
-  const data = await response.json();
-  const values = [...(data.images || []), ...(data.results || []).flatMap((result) => result.images || [])];
-  return [...new Set(values.map((image) => typeof image === 'string' ? image : image?.url).filter((url) => /^https?:\/\//i.test(String(url))))].slice(0, 8);
-}
-
 export async function geminiGenerate(prompt, apiKey, model = 'gemini-2.0-flash') {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.35, responseMimeType: 'application/json' } }) });
   if (!response.ok) throw new Error(`Gemini ${response.status}`);
   const data = await response.json();
   return data.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('') || '';
-}
-
-export async function detectSceneAnime(baseAnime, scenes, apiKey, model = 'gemini-2.0-flash') {
-  const fallback = scenes.map((scene) => ({ id: scene.id, anime: baseAnime }));
-  if (!apiKey) return fallback;
-  const sceneText = scenes.map((scene) => `ID: ${scene.id}\nTEXT: ${scene.narration || scene.title}`).join('\n\n');
-  const prompt = `Identify the anime title that should provide images for each narration passage. The primary anime is "${baseAnime}". Keep the primary anime unless the passage explicitly names a different anime. Do not infer a different anime from vague words. Return strict JSON only in this shape: {"scenes":[{"id":1,"anime":"Anime title"}]}.\n\n${sceneText}`;
-  try {
-    const result = parseModelJson(await geminiGenerate(prompt, apiKey, model));
-    return scenes.map((scene) => ({ id: scene.id, anime: String(result.scenes?.find((item) => String(item.id) === String(scene.id))?.anime || baseAnime) }));
-  } catch { return fallback; }
 }
 
 export function parseModelJson(raw) {
@@ -77,9 +60,9 @@ export function parseModelJson(raw) {
   return JSON.parse(cleaned.slice(start, end + 1));
 }
 
-export function normalizeAnalysis(value) {
+export function normalizeAnalysis(value, requestedAnime = '') {
   return {
-    anime: String(value?.anime || demoAnalysis.anime || 'Jujutsu Kaisen'),
+    anime: requestedAnime || String(value?.anime || demoAnalysis.anime || 'Jujutsu Kaisen'),
     angle: String(value?.angle || demoAnalysis.angle),
     ideas: Array.isArray(value?.ideas) ? value.ideas.slice(0, 4).map((idea, index) => ({ label: String(idea?.label || `Axe ${index + 1}`), text: String(idea?.text || '') })).filter((idea) => idea.text) : demoAnalysis.ideas,
     tensions: Array.isArray(value?.tensions) ? value.tensions.slice(0, 4).map((tension, index) => ({ side: String(tension?.side || (index ? 'CONTRE' : 'POUR')).toUpperCase(), text: String(tension?.text || '') })).filter((tension) => tension.text) : demoAnalysis.tensions,

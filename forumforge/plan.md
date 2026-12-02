@@ -25,3 +25,6 @@ La page de thèmes utilise des cartes illustrées. Le parcours de production dev
 
 ### Typographie et marque
 Les titres utilisent Space Grotesk, le texte DM Sans et les métadonnées IBM Plex Mono. Le cartouche `FF/` en jaune cyber accompagne ForumForge. L’essence de marque est : « une conversation anime transformée en film paysage, simplement ».
+
+## Ajustement des illustrations
+Une seule image 16:9 est visible dans chaque carte de plan. Un bouton icône de remplacement agit uniquement sur ce plan ; les alternatives restent internes et l’import local est conservé. L’anime de production est une identité explicite, distincte du titre du thème, et reste verrouillé dans toutes les recherches. Les routes Express et Cloudflare partagent la politique de pertinence ; aucun visuel générique inter-séries ne remplace une recherche sans résultat. Les anciens visuels non attribués sont écartés à la restauration et les erreurs de chargement affichent un état vide plutôt qu’une image cassée.
