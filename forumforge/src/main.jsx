@@ -657,7 +657,10 @@ function App() {
     setBusy(true);
     try {
       const analysisResponse = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: [source], anime: anime.title }) });
-      if (!analysisResponse.ok) throw new Error('Analysis failed');
+      if (!analysisResponse.ok) {
+        const failure = await analysisResponse.json().catch(() => ({}));
+        throw new Error(failure.error || 'Analyse de l’article impossible');
+      }
       const result = await analysisResponse.json();
       if (epoch !== imageEpoch.current) return;
       setSelectedIds(new Set([source.id]));
@@ -665,10 +668,10 @@ function App() {
       setScript(result.analysis?.script || DEMO_ANALYSIS.script);
       if (!animeManuallySelected.current && result.analysis?.anime) changeAnime(result.analysis.anime, false);
       setScriptReady(true);
-    } catch {
+    } catch (error) {
       if (epoch === imageEpoch.current) {
         setScriptReady(false);
-        notify('Génération du script impossible pour cet article.');
+        notify(error.message || 'Génération du script impossible pour cet article.');
       }
     } finally {
       setBusy(false);

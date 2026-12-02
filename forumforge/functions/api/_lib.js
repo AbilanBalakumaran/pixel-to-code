@@ -31,11 +31,11 @@ export function cleanSource(item, index) {
   const type = domain.includes('reddit') || domain.includes('forum') || domain.includes('myanimelist') ? 'Forum' : domain.includes('youtube') || domain.includes('tiktok') ? 'Commentaires' : 'Article';
   const dateValue = item.published_date ? new Date(item.published_date) : null;
   const date = dateValue && !Number.isNaN(dateValue.getTime()) ? dateValue.toLocaleDateString('fr-FR') : 'source récente';
-  return { id: item.id || `source-${index + 1}`, title: item.title || 'Article sans titre', domain, url, excerpt: item.content || item.snippet || 'Extrait indisponible.', date, type };
+  return { id: item.id || `source-${index + 1}`, title: item.title || 'Article sans titre', domain, url, excerpt: String(item.raw_content || item.content || item.snippet || 'Extrait indisponible.').slice(0, 12000), date, type };
 }
 
 export async function tavilySearch(query, apiKey) {
-  const response = await fetch('https://api.tavily.com/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: apiKey, query: `${query} anime article analysis`, search_depth: 'advanced', include_answer: false, include_raw_content: false, max_results: 8 }) });
+  const response = await fetch('https://api.tavily.com/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: apiKey, query: `${query} anime article analysis`, search_depth: 'advanced', include_answer: false, include_raw_content: true, max_results: 8 }) });
   if (!response.ok) throw new Error(`Tavily ${response.status}`);
   const data = await response.json();
   return (data.results || []).map(cleanSource);
