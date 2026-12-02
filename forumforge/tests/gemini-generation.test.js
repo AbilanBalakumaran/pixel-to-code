@@ -17,19 +17,24 @@ async function withFetch(fetchImpl, operation) {
 
 test('analysis uses one current default text model without first fetching the full model catalog', async () => {
   let callCount = 0;
+  let lastPrompt = '';
   const response = await withFetch(async (url, options) => {
     callCount += 1;
     assert.match(String(url), /models\/gemini-3\.5-flash-lite:generateContent/);
     assert.ok(options.signal);
     const payload = JSON.parse(options.body);
     assert.equal(payload.generationConfig.responseMimeType, 'application/json');
-    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ anime: 'Naruto', angle: 'A debate', ideas: [], tensions: [], script: 'HOOK\nA test script' }) }] } }] });
-  }, () => analyze({ request: request('/api/analyze', { anime: 'Naruto', sources: [{ title: 'Naruto debate', excerpt: 'A source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key', GEMINI_MODEL: 'gemini-2.5-flash' } }));
+    lastPrompt = payload.contents[0].parts[0].text;
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ anime: 'Naruto', angle: 'A debate', ideas: [], tensions: [], script: 'HOOK\nA test script', suggestedTitle: 'Why Naruto Fans Still Debate This Ending' }) }] } }] });
+  }, () => analyze({ request: request('/api/analyze', { anime: 'Naruto', durationSeconds: 45, sources: [{ title: 'Naruto debate', excerpt: 'A source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key', GEMINI_MODEL: 'gemini-2.5-flash' } }));
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.model, 'gemini-3.5-flash-lite');
   assert.equal(body.analysis.anime, 'Naruto');
   assert.equal(body.analysis.script, 'A test script');
+  assert.equal(body.analysis.suggestedTitle, 'Why Naruto Fans Still Debate This Ending');
+  assert.match(lastPrompt, /45 seconds/);
+  assert.match(lastPrompt, /about 105 spoken words/);
   assert.equal(callCount, 1);
 });
 
