@@ -166,16 +166,48 @@ function normalizeAnalysis(value) {
 async function detectSceneAnime(baseAnime, scenes) {
   const fallback = scenes.map((scene) => ({ id: scene.id, anime: baseAnime }));
   if (!process.env.GEMINI_API_KEY) return fallback;
-  const sceneText = scenes.map((scene) => `ID: ${scene.id}
-TEXT: ${scene.narration || scene.title}`).join('\n\n');
-  const prompt = `You are a video editor specialized in anime community discussions. Using the sources below, write a strict JSON response entirely in English with the keys anime (string), angle (string), ideas (array of 3 label/text objects), tensions (array of 2 side/text objects) and script (string). The script must contain the sections HOOK, CONTEXT, DEVELOPMENT, TRANSITION and CONCLUSION. Do not invent facts absent from the excerpts, attribute ideas to the community, and distinguish opinions from verified facts.\n\n${sourceText}`;
+  const sceneText = scenes.map((scene) => `ID: ${scene.id}\nTEXT: ${scene.narration || scene.title}`).join('\n\n');
+  const prompt = `Identify the anime title that should provide images for each narration passage. The primary anime is "${baseAnime}". Keep the primary anime unless the passage explicitly names a different anime. Do not infer a different anime from vague words. Return strict JSON only in this shape: {"scenes":[{"id":1,"anime":"Anime title"}]}.\n\n${sceneText}`;
   try {
-    const raw = await geminiGenerate(prompt);
-    return res.json({ mode: 'gemini', analysis: normalizeAnalysis(parseModelJson(raw)) });
-  } catch (error) {
-    console.error('[analyze]', error.message);
-    return res.json({ mode: 'fallback', warning: 'Gemini indisponible, analyse de démonstration affichée.', analysis: demoAnalysis });
-  }
+    const result = parseModelJson(await geminiGenerate(prompt));
+    return scenes.map((scene) => ({ id: scene.id, anime: String(result.scenes?.find((item) => String(item.id) === String(scene.id))?.anime || baseAnime) }));
+  } catch { return fallback; }
+}
+
+demoAnalysis.anime = 'Jujutsu Kaisen';
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, providers: { tavily: Boolean(process.env.TAVILY_API_KEY), gemini: Boolean(process.env.GEMINI_API_KEY), voice: Boolean(process.env.VOICE_PROVIDER_API_KEY) } });
+});
+
+app.post('/api/search', async (req, res) => {
+  const query = String(req.body?.query || '').trim();
+  if (!query) return res.status(400).json({ error: 'A search query is required.' });
+  if (!process.env.TAVILY_API_KEY) return res.json({ mode: 'demo', query, sources: demoSources });
+  try { return res.json({ mode: 'tavily', query, sources: (await tavilySearch(query)).slice(0, 8) || demoSources }); }
+  catch (error) { console.error('[search]', error.message); return res.json({ mode: 'fallback', query, sources: demoSources }); }
+});
+
+app.post('/api/images', async (req, res) => {
+  const anime = String(req.body?.anime || '').trim();
+  const scenes = Array.isArray(req.body?.scenes) ? req.body.scenes : [];
+  if (!anime || !scenes.length) return res.status(400).json({ error: 'Anime and scenes are required.' });
+  if (!process.env.TAVILY_API_KEY) return res.json({ mode: 'demo', imagesByScene: scenes.map((scene) => ({ id: scene.id, anime, images: [] })) });
+  try {
+    const contexts = await detectSceneAnime(anime, scenes);
+    const imagesByScene = await Promise.all(scenes.map(async (scene) => { const context = contexts.find((item) => item.id === scene.id); const sceneAnime = context?.anime || anime; return { id: scene.id, anime: sceneAnime, images: await tavilyImageSearch(`${sceneAnime} anime horizontal scene ${scene.title} ${scene.narration || ''}`) }; }));
+    return res.json({ mode: 'tavily', imagesByScene });
+  } catch (error) { console.error('[images]', error.message); return res.json({ mode: 'fallback', imagesByScene: scenes.map((scene) => ({ id: scene.id, anime, images: [] })) }); }
+});
+
+app.post('/api/analyze', async (req, res) => {
+  const sources = Array.isArray(req.body?.sources) ? req.body.sources : [];
+  if (!sources.length) return res.status(400).json({ error: 'Select at least one source.' });
+  if (!process.env.GEMINI_API_KEY) return res.json({ mode: 'demo', analysis: normalizeAnalysis(demoAnalysis) });
+  const sourceText = sources.map((source) => `TITLE: ${source.title}\nEXCERPT: ${String(source.excerpt || '').slice(0, 1800)}\nURL: ${source.url}`).join('\n\n').slice(0, 12000);
+  const prompt = `You are a video editor specialized in anime community discussions. Using the sources below, write a strict JSON response entirely in English with the keys anime (string), angle (string), ideas (array of 3 label/text objects), tensions (array of 2 side/text objects) and script (string). The script must contain the sections HOOK, CONTEXT, DEVELOPMENT, TRANSITION and CONCLUSION. Do not invent facts absent from the excerpts, attribute ideas to the community, and distinguish opinions from verified facts.\n\n${sourceText}`;
+  try { return res.json({ mode: 'gemini', analysis: normalizeAnalysis(parseModelJson(await geminiGenerate(prompt))) }); }
+  catch (error) { console.error('[analyze]', error.message); return res.json({ mode: 'fallback', analysis: normalizeAnalysis(demoAnalysis) }); }
 });
 
 app.post('/api/voice', (req, res) => {
