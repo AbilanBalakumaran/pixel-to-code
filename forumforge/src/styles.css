@@ -150,6 +150,10 @@ button:disabled { cursor: wait; opacity: .55; }
 .scene-duration { color: var(--muted); }
 .scene-info h3 { margin: 9px 0 5px; font-size: 13px; letter-spacing: -.04em; }
 .scene-info p { color: var(--muted); margin: 0; font-size: 10px; line-height: 1.45; }
+.scene-edit-grid { display: grid; gap: 7px; margin-top: 13px; }
+.scene-edit-field { display: grid; gap: 4px; color: var(--muted); font: 8px 'IBM Plex Mono'; letter-spacing: .06em; }
+.scene-edit-field input, .scene-edit-field textarea { width: 100%; border: 1px solid var(--line); background: rgba(255, 255, 255, .45); color: var(--ink); padding: 7px 8px; outline: 0; font: 10px/1.35 'DM Sans'; resize: vertical; }
+.scene-edit-field input:focus, .scene-edit-field textarea:focus { border-color: var(--red); box-shadow: 0 0 0 2px rgba(201, 76, 76, .1); }
 .page-footer { border-top: 1px solid var(--line); margin-top: 70px; padding-top: 17px; display: flex; justify-content: space-between; gap: 20px; color: var(--muted); font: 9px 'IBM Plex Mono'; }
 .toast { position: fixed; bottom: 22px; right: 24px; max-width: 370px; background: var(--ink); color: var(--paper-light); padding: 13px 15px; display: flex; gap: 10px; align-items: center; box-shadow: 0 15px 40px rgba(27, 26, 24, .24); font-size: 11px; z-index: 20; }
 .toast-dot { background: #f38a74; box-shadow: none; }

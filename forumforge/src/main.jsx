@@ -31,11 +31,11 @@ const STEPS = [
 ];
 
 const SCENES = [
-  { id: 1, tag: 'OUVERTURE', duration: '00:00 — 00:08', title: 'Le paradoxe de la fin', description: 'Fond animé sombre, titre en surimpression et question d’accroche.', image: 'NIGHT / CITY', tone: 'coral' },
-  { id: 2, tag: 'CONTEXTE', duration: '00:08 — 00:24', title: 'Le débat prend forme', description: 'Capture de forum stylisée, titres de discussions et citations courtes.', image: 'THREAD / BOARD', tone: 'ink' },
-  { id: 3, tag: 'ARGUMENT 01', duration: '00:24 — 00:43', title: 'La lecture émotionnelle', description: 'Visuel horizontal de personnage en silhouette, texte de narration à gauche.', image: 'CHARACTER / SHADOW', tone: 'paper' },
-  { id: 4, tag: 'ARGUMENT 02', duration: '00:43 — 01:06', title: 'La lecture mécanique', description: 'Schéma de règles, flèches et indices relevés dans les échanges.', image: 'RULES / MAP', tone: 'red' },
-  { id: 5, tag: 'CONCLUSION', duration: '01:06 — 01:22', title: 'Deux façons de mesurer', description: 'Retour à la question initiale, call-to-action commentaire.', image: 'SPLIT / FRAME', tone: 'coral' },
+  { id: 1, tag: 'OUVERTURE', duration: '00:00 — 00:08', title: 'Le paradoxe de la fin', description: 'Fond animé sombre, titre en surimpression et question d’accroche.', image: 'NIGHT / CITY', imageUrl: '', narration: 'Pourquoi une même fin peut-elle être brillante pour certains… et complètement ratée pour d’autres ?', tone: 'coral' },
+  { id: 2, tag: 'CONTEXTE', duration: '00:08 — 00:24', title: 'Le débat prend forme', description: 'Capture de forum stylisée, titres de discussions et citations courtes.', image: 'THREAD / BOARD', imageUrl: '', narration: 'Depuis la conclusion de l’arc final, les forums anime tournent autour d’un désaccord très précis.', tone: 'ink' },
+  { id: 3, tag: 'ARGUMENT 01', duration: '00:24 — 00:43', title: 'La lecture émotionnelle', description: 'Visuel horizontal de personnage en silhouette, texte de narration à gauche.', image: 'CHARACTER / SHADOW', imageUrl: '', narration: 'Le premier camp défend une lecture émotionnelle : une histoire n’est pas un contrat comptable.', tone: 'paper' },
+  { id: 4, tag: 'ARGUMENT 02', duration: '00:43 — 01:06', title: 'La lecture mécanique', description: 'Schéma de règles, flèches et indices relevés dans les échanges.', image: 'RULES / MAP', imageUrl: '', narration: 'En face, une autre lecture réclame une logique plus mécanique : les promesses narratives doivent aboutir.', tone: 'red' },
+  { id: 5, tag: 'CONCLUSION', duration: '01:06 — 01:22', title: 'Deux façons de mesurer', description: 'Retour à la question initiale, call-to-action commentaire.', image: 'SPLIT / FRAME', imageUrl: '', narration: 'Et vous, de quel côté placez-vous la cohérence : dans l’émotion qui reste ou dans la mécanique qui tient ?', tone: 'coral' },
 ];
 
 function Icon({ name, size = 18 }) {
@@ -65,6 +65,7 @@ function App() {
   const [voicePlaying, setVoicePlaying] = useState(false);
   const [toast, setToast] = useState('Mode démo prêt · les clés API restent côté serveur');
   const [activeScene, setActiveScene] = useState(2);
+  const [scenes, setScenes] = useState(SCENES);
 
   const selectedSources = useMemo(() => sources.filter((source) => selectedIds.has(source.id)), [sources, selectedIds]);
   const wordCount = script.trim() ? script.trim().split(/\s+/).length : 0;
@@ -80,6 +81,10 @@ function App() {
 
   function notify(message) {
     setToast(message);
+  }
+
+  function updateScene(id, field, value) {
+    setScenes((current) => current.map((scene) => scene.id === id ? { ...scene, [field]: value } : scene));
   }
 
   function toggleSource(id) {
@@ -162,14 +167,14 @@ function App() {
 
   async function prepareMontage() {
     setBusy(true);
-    try { await fetch('/api/render', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scenes: SCENES, script }) }); } catch {}
+    try { await fetch('/api/render', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scenes, script }) }); } catch {}
     setStage('montage');
     setBusy(false);
     notify('Storyboard horizontal prêt · chaque scène peut recevoir son visuel');
   }
 
   function exportProject() {
-    const payload = { project: 'ForumForge', query, createdAt: new Date().toISOString(), sources: selectedSources, analysis, script, scenes: SCENES, voice: { mode: 'browser-preview', durationEstimateSeconds: Math.round(wordCount / 2.3) } };
+    const payload = { project: 'ForumForge', query, createdAt: new Date().toISOString(), sources: selectedSources, analysis, script, scenes, voice: { mode: 'browser-preview', durationEstimateSeconds: Math.round(wordCount / 2.3) } };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
@@ -221,13 +226,13 @@ function App() {
           <aside className="production-panel"><div className="panel-header"><div><span className="eyebrow">FICHE DE PRODUCTION</span><h2>Du fil au film.</h2></div><span className="panel-stamp">FF/001</span></div><div className="production-divider" />
             <div className="production-block"><div className="block-top"><span className="block-index">02</span><span className="block-label">SCRIPT VIDÉO</span><span className="block-status">{stage === 'script' || stage === 'montage' ? 'PRÊT' : 'À RELIRE'}</span></div><h3>Une fin, deux définitions<br />de la cohérence.</h3><p className="block-copy">Le script met en scène le désaccord sans choisir un camp à la place de la communauté.</p><div className="script-metrics"><div><strong>{wordCount}</strong><span>mots</span></div><div><strong>{readingTime}:0{Math.max(0, Math.round((wordCount / 140 % 1) * 60))}</strong><span>lecture</span></div><div><strong>FR</strong><span>langue</span></div></div><button className="outline-button" onClick={() => setStage('script')}>Ouvrir le script <Icon name="arrow" size={15} /></button></div>
             <div className="production-block voice-block"><div className="block-top"><span className="block-index">03</span><span className="block-label">VOIX OFF</span><span className="block-status neutral">BROWSER PREVIEW</span></div><div className="voice-player"><button className="play-button" onClick={previewVoice}><Icon name={voicePlaying ? 'pause' : 'play'} size={17} /></button><div className="waveform" aria-hidden="true">{Array.from({ length: 28 }, (_, index) => <i key={index} style={{ height: `${12 + ((index * 17) % 25)}px` }} className={voicePlaying && index < 15 ? 'is-playing' : ''} />)}</div><span className="voice-time">{voicePlaying ? 'LIVE' : '01:22'}</span></div><p className="tiny-note">Prévisualisation locale · un fournisseur audio peut être injecté plus tard.</p></div>
-            <div className="production-block montage-block"><div className="block-top"><span className="block-index">04</span><span className="block-label">MONTAGE HORIZONTAL</span><span className="block-status">{stage === 'montage' ? 'PRÊT' : '5 SCÈNES'}</span></div><div className="mini-storyboard">{SCENES.slice(0, 3).map((scene) => <button key={scene.id} className={`mini-scene tone-${scene.tone} ${activeScene === scene.id ? 'active' : ''}`} onClick={() => { setActiveScene(scene.id); setStage('montage'); }}><span>{String(scene.id).padStart(2, '0')}</span><small>{scene.image}</small></button>)}</div><button className="primary-button full-button" onClick={prepareMontage} disabled={busy}>Préparer le storyboard <Icon name="arrow" size={16} /></button></div>
+            <div className="production-block montage-block"><div className="block-top"><span className="block-index">04</span><span className="block-label">MONTAGE HORIZONTAL</span><span className="block-status">{stage === 'montage' ? 'PRÊT' : '5 SCÈNES'}</span></div><div className="mini-storyboard">{scenes.slice(0, 3).map((scene) => <button key={scene.id} className={`mini-scene tone-${scene.tone} ${activeScene === scene.id ? 'active' : ''}`} onClick={() => { setActiveScene(scene.id); setStage('montage'); }}><span>{String(scene.id).padStart(2, '0')}</span><small>{scene.image}</small></button>)}</div><button className="primary-button full-button" onClick={prepareMontage} disabled={busy}>Préparer le storyboard <Icon name="arrow" size={16} /></button></div>
           </aside>
         </section>
 
         <section className={`script-editor ${stage === 'script' ? 'is-open' : ''}`}><div className="script-editor-head"><div><span className="eyebrow">03 — ÉCRITURE</span><h2>Relire avant d’enregistrer.</h2></div><div className="editor-actions"><button className="ghost-button" onClick={previewVoice}><Icon name={voicePlaying ? 'pause' : 'play'} size={14} /> {voicePlaying ? 'Arrêter la voix' : 'Prévisualiser la voix'}</button><button className="primary-button" onClick={saveScript}>Sauvegarder le script <Icon name="check" size={15} /></button></div></div><textarea value={script} onChange={(event) => setScript(event.target.value)} aria-label="Script vidéo éditable" /><div className="editor-footer"><span>Structure détectée · accroche · contexte · développement · transition · conclusion</span><span><strong>{wordCount}</strong> mots · lecture estimée {readingTime} min</span></div></section>
 
-        <section className="storyboard-section"><div className="section-heading"><div><span className="eyebrow">04 — STORYBOARD</span><h2>Voir le film avant le rendu.</h2></div><button className="ghost-button" onClick={exportProject}><Icon name="download" size={15} /> Exporter le plan</button></div><div className="timeline">{SCENES.map((scene) => <button key={scene.id} className={`scene-card tone-${scene.tone} ${activeScene === scene.id ? 'is-active' : ''}`} onClick={() => { setActiveScene(scene.id); setStage('montage'); }}><div className="scene-visual"><span className="scene-number">{String(scene.id).padStart(2, '0')}</span><span className="scene-image-label">{scene.image}</span><span className="scene-overlay">IMAGE À ASSOCIER <Icon name="plus" size={13} /></span></div><div className="scene-info"><div><span className="scene-tag">{scene.tag}</span><span className="scene-duration">{scene.duration}</span></div><h3>{scene.title}</h3><p>{scene.description}</p></div></button>)}</div></section>
+        <section className="storyboard-section"><div className="section-heading"><div><span className="eyebrow">04 — STORYBOARD</span><h2>Voir le film avant le rendu.</h2></div><button className="ghost-button" onClick={exportProject}><Icon name="download" size={15} /> Exporter le plan</button></div><div className="timeline">{scenes.map((scene) => <article key={scene.id} className={`scene-card tone-${scene.tone} ${activeScene === scene.id ? 'is-active' : ''}`} onClick={() => { setActiveScene(scene.id); setStage('montage'); }}><div className="scene-visual" style={scene.imageUrl ? { backgroundImage: `linear-gradient(140deg, rgba(0,0,0,.12), rgba(0,0,0,.68)), url(${scene.imageUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined}><span className="scene-number">{String(scene.id).padStart(2, '0')}</span><span className="scene-image-label">{scene.image}</span><span className="scene-overlay">{scene.imageUrl ? 'IMAGE ASSOCIÉE' : 'IMAGE À ASSOCIER'} <Icon name="plus" size={13} /></span></div><div className="scene-info"><div><span className="scene-tag">{scene.tag}</span><span className="scene-duration">{scene.duration}</span></div><h3>{scene.title}</h3><p>{scene.description}</p><div className="scene-edit-grid"><label className="scene-edit-field">IMAGE 16:9<input type="url" value={scene.imageUrl} placeholder="Coller une URL d’image" onClick={(event) => event.stopPropagation()} onChange={(event) => updateScene(scene.id, 'imageUrl', event.target.value)} /></label><label className="scene-edit-field">VOIX OFF<textarea value={scene.narration} rows="3" onClick={(event) => event.stopPropagation()} onChange={(event) => updateScene(scene.id, 'narration', event.target.value)} /></label></div></div></article>)}</div></section>
         <footer className="page-footer"><span><span className="brand-mark small">FF/</span> ForumForge · atelier éditorial anime</span><span>Les sources restent traçables · les opinions restent des opinions</span></footer>
       </main>
       {toast && <div className="toast"><span className="toast-dot" />{toast}</div>}

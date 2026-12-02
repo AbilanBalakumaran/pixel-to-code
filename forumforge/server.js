@@ -150,7 +150,8 @@ app.post('/api/voice', (req, res) => {
 
 app.post('/api/render', (req, res) => {
   const scenes = Array.isArray(req.body?.scenes) ? req.body.scenes : [];
-  res.json({ mode: 'storyboard-ready', scenes: scenes.length, message: 'Storyboard prêt pour un export vidéo FFmpeg ou un fournisseur de rendu.' });
+  const sceneManifest = scenes.map((scene) => ({ id: scene.id, duration: scene.duration, narration: scene.narration || '', imageUrl: scene.imageUrl || '' }));
+  res.json({ mode: 'storyboard-ready', scenes: scenes.length, sceneManifest, message: 'Storyboard prêt pour un export vidéo FFmpeg ou un fournisseur de rendu.' });
 });
 
 if (!isProduction) {
