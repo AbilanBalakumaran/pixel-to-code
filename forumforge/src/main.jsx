@@ -518,7 +518,7 @@ function App() {
       const loadSafeImage = (url) => new Promise((resolve) => {
         if (!url) return resolve(null);
         const image = new Image();
-        if (!url.startsWith('data:')) image.crossOrigin = 'anonymous';
+        const renderUrl = url.startsWith('data:') || url.startsWith('/') ? url : `/api/image-proxy?url=${encodeURIComponent(url)}`;
         image.onload = () => {
           try {
             const probe = document.createElement('canvas');
@@ -532,7 +532,7 @@ function App() {
           }
         };
         image.onerror = () => resolve(null);
-        image.src = url;
+        image.src = renderUrl;
       });
       const loadedImages = new Map(await Promise.all(scenes.map(async (scene) => [scene.id, await loadSafeImage(scene.imageUrl)])));
       const audioContext = new AudioContext();

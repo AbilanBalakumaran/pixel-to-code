@@ -203,6 +203,22 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, providers: { tavily: Boolean(process.env.TAVILY_API_KEY), gemini: Boolean(process.env.GEMINI_API_KEY), voice: Boolean(process.env.VOICE_PROVIDER_API_KEY || process.env.GEMINI_API_KEY) } });
 });
 
+app.get('/api/image-proxy', async (req, res) => {
+  const allowedHosts = new Set(['s4.anilist.co', 'static.wikia.nocookie.net', 'cdn.myanimelist.net', 'img1.ak.crunchyroll.com', 'imgsrv.crunchyroll.com', 'images.alphacoders.com', 'images2.alphacoders.com', 'images3.alphacoders.com', 'cdn.animecorner.me', 'static.crunchyroll.com']);
+  let target;
+  try { target = new URL(String(req.query.url || '')); } catch { return res.status(400).send('Invalid image URL'); }
+  if (target.protocol !== 'https:' || !allowedHosts.has(target.hostname)) return res.status(403).send('Image host not allowed');
+  try {
+    const response = await fetch(target.href);
+    if (!response.ok) return res.status(502).send('Image unavailable');
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.startsWith('image/')) return res.status(415).send('Not an image');
+    res.set('Cache-Control', 'public, max-age=86400');
+    res.type(contentType);
+    return res.send(Buffer.from(await response.arrayBuffer()));
+  } catch { return res.status(502).send('Image proxy failed'); }
+});
+
 app.post('/api/search', async (req, res) => {
   const query = String(req.body?.query || '').trim();
   const requestedAnime = String(req.body?.anime || '').trim().slice(0, 200);
