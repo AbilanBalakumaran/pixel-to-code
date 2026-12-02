@@ -49,6 +49,16 @@ export async function geminiGenerate(prompt, apiKey, model = 'gemini-2.0-flash')
   return data.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('') || '';
 }
 
+export async function geminiAvailableModels(apiKey) {
+  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+  if (!response.ok) throw new Error(`Catalogue Gemini ${response.status}`);
+  const data = await response.json();
+  return (data.models || [])
+    .filter((model) => Array.isArray(model.supportedGenerationMethods) && model.supportedGenerationMethods.includes('generateContent'))
+    .map((model) => String(model.name || '').replace(/^models\//, ''))
+    .filter(Boolean);
+}
+
 export function parseModelJson(raw) {
   const cleaned = String(raw || '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
   const start = cleaned.indexOf('{');
