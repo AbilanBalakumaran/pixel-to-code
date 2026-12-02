@@ -620,7 +620,6 @@ function App() {
   const wizardSteps = [{id:'script',label:'Script'},{id:'voice',label:'Voice-over'},{id:'visuals',label:'Illustrations'},{id:'done',label:'Final video'}];
   const wizardIndex = wizardSteps.findIndex((step) => step.id === wizardStep);
   async function makeScript() {
-    if (!anime.title.trim()) return notify('Indiquez d’abord l’anime traité.');
     const epoch = imageEpoch.current;
     setBusy(true);
     try {
@@ -652,7 +651,7 @@ function App() {
   <section className={`wizard-anime ${!anime.coverUrl ? 'without-cover' : ''}`}>
     {anime.coverUrl && <img src={anime.coverUrl} alt={anime.title} onError={() => setAnime((current) => ({ ...current, coverUrl: '' }))} />}
     <div><span className="kicker">ANIME TRAITÉ</span><h1>{anime.title || 'Choisissez un anime'}</h1><p>{anime.synopsis}</p>
-      <label className="anime-title-field">Images limitées à cet anime
+      <label className="anime-title-field">Anime traité · détection automatique depuis les sources
         <input aria-label="Anime traité" value={anime.title} onChange={(event) => changeAnime(event.target.value)} placeholder="Ex. One Piece" disabled={busy || renderingVideo} />
       </label>
     </div>

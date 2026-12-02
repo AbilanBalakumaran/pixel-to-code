@@ -62,7 +62,7 @@ export function parseModelJson(raw) {
 
 export function normalizeAnalysis(value, requestedAnime = '') {
   return {
-    anime: requestedAnime || String(value?.anime || demoAnalysis.anime || 'Jujutsu Kaisen'),
+    anime: requestedAnime || String(value?.anime || ''),
     angle: String(value?.angle || demoAnalysis.angle),
     ideas: Array.isArray(value?.ideas) ? value.ideas.slice(0, 4).map((idea, index) => ({ label: String(idea?.label || `Axe ${index + 1}`), text: String(idea?.text || '') })).filter((idea) => idea.text) : demoAnalysis.ideas,
     tensions: Array.isArray(value?.tensions) ? value.tensions.slice(0, 4).map((tension, index) => ({ side: String(tension?.side || (index ? 'CONTRE' : 'POUR')).toUpperCase(), text: String(tension?.text || '') })).filter((tension) => tension.text) : demoAnalysis.tensions,
