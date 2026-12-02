@@ -261,23 +261,34 @@ export async function validateImageWithGemini(image, identity, { apiKey, model =
 }
 
 export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, useLibrary = true, useCatalog = true } = {}) {
+  useLibrary = body?.skipLibrary === true || body?.skipCatalog === true || body?.useLibrary === false || body?.useCatalog === false ? false : useLibrary;
+  useCatalog = body?.skipCatalog === true || body?.useCatalog === false ? false : useCatalog;
   const requestedAnime = clean(body?.anime, 200);
   const scenes = Array.isArray(body?.scenes) ? body.scenes : [];
   if (!requestedAnime || !scenes.length) return { status: 400, body: { error: 'Anime and scenes are required.' } };
   if (scenes.length > MAX_SCENES) return { status: 400, body: { error: `At most ${MAX_SCENES} scenes are allowed.` } };
   const identity = resolveAnimeIdentity(requestedAnime);
   const anime = requestedAnime;
+  const globalExcluded = Array.isArray(body?.excludeUrls) ? body.excludeUrls : [];
   if (useLibrary && identity && libraryImagesForScene(identity.title, {}).length) {
+    const seed = body?.seed ?? body?.generationId ?? body?.videoId ?? '';
+    const globallyUsed = new Set();
     return { status: 200, body: {
       mode: 'curated-library',
       limitation: 'Images vérifiées de la série, servies directement par le site ; sélectionnez le plan pour changer de visuel.',
       imagesByScene: scenes.map((scene, index) => {
         const sceneOffset = Number.isInteger(Number(scene?.id)) && Number(scene.id) > 0 ? Number(scene.id) - 1 : index;
-        const choices = libraryImagesForScene(identity.title, scene, sceneOffset);
+        const sceneExcluded = [...globalExcluded, ...(Array.isArray(scene?.excludeUrls) ? scene.excludeUrls : [])];
+        const choices = libraryImagesForScene(identity.title, scene, sceneOffset, { seed, excludeUrls: sceneExcluded, usedUrls: globallyUsed });
+        const available = choices;
+        const selection = available[0];
+        if (selection) globallyUsed.add(selection.url);
+        const ordered = selection ? [selection, ...choices.filter((entry) => entry.url !== selection.url)] : choices;
         return {
-          id: scene?.id, anime, images: choices.map((entry) => entry.url),
-          imageDetails: choices.map(({ url, description }) => ({ url, description, sourceTitle: `${identity.title} — réserve vérifiée` })),
-          reason: choices.length ? 'ok' : 'no_unused_library_images', validation: 'curated-library',
+          id: scene?.id, anime, images: ordered.map((entry) => entry.url),
+          imageDetails: ordered.map(({ url, description }) => ({ url, description, sourceTitle: `${identity.title} — réserve vérifiée` })),
+          suggestions: ordered.slice(1).map((entry) => entry.url),
+          reason: selection ? 'ok' : 'no_unused_library_images', validation: 'curated-library',
         };
       }),
     } };
@@ -289,7 +300,7 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, 
         mode: 'anime-catalog',
         limitation: 'Images associées à la fiche anime AniList ; certaines sont des couvertures ou des bannières recadrées en 16:9.',
         imagesByScene: scenes.map((scene, index) => {
-          const excluded = new Set(Array.isArray(scene?.excludeUrls) ? scene.excludeUrls : []);
+          const excluded = new Set([...globalExcluded, ...(Array.isArray(scene?.excludeUrls) ? scene.excludeUrls : [])]);
           const offset = index % catalog.images.length;
           const images = [...catalog.images.slice(offset), ...catalog.images.slice(0, offset)].filter((url) => !excluded.has(url));
           return { id: scene?.id, anime, images, reason: images.length ? 'ok' : 'no_unused_catalog_images', validation: 'catalog-id', catalogId: catalog.id };

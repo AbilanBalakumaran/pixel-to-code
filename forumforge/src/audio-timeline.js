@@ -6,10 +6,20 @@ export function trimSentenceAudio(samples, sampleRate) {
   while (first < last && Math.abs(samples[first]) < 0.001) first++;
   if (first === last) throw new Error('Gemini a renvoyé une phrase silencieuse. Réessayez la voix off.');
   while (last > first && Math.abs(samples[last - 1]) < 0.001) last--;
-  // Preserve quiet consonants and natural breath space at both ends.
-  const start = Math.max(0, first - Math.round(sampleRate * 0.08));
-  const end = Math.min(samples.length, last + Math.round(sampleRate * 0.14));
-  return samples.slice(start, end);
+  // Keep a generous guard around the detected speech: quiet consonants and
+  // natural breaths must survive, while excessive leading/trailing silence is reduced.
+  const start = Math.max(0, first - Math.round(sampleRate * 0.06));
+  const end = Math.min(samples.length, last + Math.round(sampleRate * 0.1));
+  const trimmed = samples.slice(start, end);
+  // A very short edge ramp suppresses discontinuity clicks without inserting
+  // samples or moving the measured sentence boundaries.
+  const fadeSamples = Math.min(Math.round(sampleRate * 0.003), Math.floor(trimmed.length / 2));
+  for (let index = 0; index < fadeSamples; index++) {
+    const gain = (index + 1) / fadeSamples;
+    trimmed[index] *= gain;
+    trimmed[trimmed.length - 1 - index] *= gain;
+  }
+  return trimmed;
 }
 
 export function assembleSentenceAudio(tracks) {

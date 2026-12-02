@@ -83,22 +83,44 @@ export function applySceneImageResults(scenes, results, anime, targetIds, replac
       : [];
     const previous = restoreSceneImage(scene, anime);
     if (!replace && previous.imageSource === 'upload') return previous;
-    const suggestions = [...new Set([...(previous.suggestions || []), ...images])];
+    const suggestions = [...new Set(replace
+      ? [...images, ...(previous.suggestions || [])]
+      : [...(previous.suggestions || []), ...images])];
     const updated = { ...previous, suggestions, animeContext: anime };
     const nextUrl = replace ? nextSceneImage(updated, anime) : previous.imageUrl || images[0];
     return nextUrl ? selectSceneImage(updated, nextUrl, anime) : updated;
   });
 }
 
-export function withLibraryImages(scenes, anime) {
+export function withLibraryImages(scenes, anime, options = {}) {
   const hasBundledLibrary = libraryImagesForScene(anime, {}, 0).length > 0;
   const preparedScenes = hasBundledLibrary
     ? scenes.map((scene) => scene.imageSource === 'upload' ? scene : resetSceneImage(scene))
     : scenes;
   const missing = preparedScenes.filter((scene) => !scene.imageUrl);
-  const results = missing.map((scene, index) => ({
-    id: scene.id, anime,
-    images: libraryImagesForScene(anime, scene, Number(scene.id) > 0 ? Number(scene.id) - 1 : index).map((image) => image.url),
-  }));
+  const globallyExcluded = [...new Set(options.excludeUrls || [])];
+  const usedInThisVideo = new Set();
+  let previousUrl = '';
+  const results = missing.map((scene, index) => {
+    const offset = (Number(scene.id) > 0 ? Number(scene.id) - 1 : index) + Number(options.seed || 0);
+    const fresh = libraryImagesForScene(anime, scene, offset, {
+      seed: options.seed,
+      excludeUrls: globallyExcluded,
+      usedUrls: [...usedInThisVideo],
+    });
+    const fallback = fresh.length ? fresh : libraryImagesForScene(anime, scene, offset, {
+      seed: options.seed,
+      usedUrls: [...usedInThisVideo],
+    });
+    let selected = fallback.find((image) => !usedInThisVideo.has(image.url) && image.url !== previousUrl);
+    if (!selected) {
+      const recycle = libraryImagesForScene(anime, scene, offset, { seed: options.seed });
+      selected = recycle.find((image) => image.url !== previousUrl);
+    }
+    if (selected) usedInThisVideo.add(selected.url);
+    previousUrl = selected?.url || '';
+    const alternatives = selected ? [selected, ...fallback.filter((image) => image.url !== selected.url)] : [];
+    return { id: scene.id, anime, images: alternatives.map((image) => image.url) };
+  });
   return applySceneImageResults(preparedScenes, results, anime, missing.map((scene) => scene.id));
 }

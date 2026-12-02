@@ -51,3 +51,25 @@ test('replacement excludes old images and preserves the explicit anime alias', a
   assert.equal(body.imagesByScene[0].images.length, 7);
   assert.ok(!body.imagesByScene[0].images.includes('/anime-images/jujutsu-kaisen/01.jpg'));
 });
+
+test('seeded library selection varies by generation, is repeatable, and avoids duplicates across scenes', async () => {
+  const scenes = Array.from({ length: 8 }, (_, index) => ({ id: index + 1, title: `Plan ${index + 1}` }));
+  const request = (seed) => findStoryboardImages({ anime: 'One Piece', seed, scenes }, {}, { fetchImpl: () => assert.fail('No external API expected') });
+  const a = (await request('generation-a')).body.imagesByScene.map((item) => item.images[0]);
+  const aAgain = (await request('generation-a')).body.imagesByScene.map((item) => item.images[0]);
+  const b = (await request('generation-b')).body.imagesByScene.map((item) => item.images[0]);
+  assert.deepEqual(a, aAgain);
+  assert.equal(new Set(a).size, 8);
+  assert.notDeepEqual(a, b);
+});
+
+test('global and scene exclusions are honored and exhausted pool reuses only when necessary', async () => {
+  const excluded = ANIME_LIBRARIES['One Piece'].slice(0, 8).map((entry) => entry.url);
+  const result = await findStoryboardImages({ anime: 'One Piece', excludeUrls: excluded.slice(0, 7), scenes: [
+    { id: 1, excludeUrls: [excluded[7]] }, { id: 2 },
+  ] }, {}, { fetchImpl: () => assert.fail('No external API expected') });
+  const selected = result.body.imagesByScene.map((item) => item.images[0]).filter(Boolean);
+  assert.deepEqual(result.body.imagesByScene[0].images, []);
+  assert.ok(selected.every((url) => !excluded.slice(0, 7).includes(url)));
+  assert.equal(selected.length, 1);
+});

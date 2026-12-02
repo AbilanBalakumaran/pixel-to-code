@@ -68,6 +68,19 @@ test('Dragon Ball uses a local image library for Dragon Ball, DBZ and Super', ()
   assert.ok(standard.every((image) => image.url.startsWith('/anime-images/dragon-ball/')));
 });
 
+test('new productions prefer images not present in previous exports and avoid duplicates within a storyboard', () => {
+  const scenes = Array.from({ length: 5 }, (_, index) => ({ id: index + 1, title: `Scene ${index + 1}`, narration: 'The Straw Hat crew sails on.' }));
+  const first = withLibraryImages(scenes, 'One Piece', { seed: 0 });
+  const second = withLibraryImages(scenes, 'One Piece', { seed: 4, excludeUrls: first.map((item) => item.imageUrl) });
+  const firstUrls = first.map((item) => item.imageUrl);
+  const secondUrls = second.map((item) => item.imageUrl);
+  assert.equal(new Set(firstUrls).size, firstUrls.length);
+  assert.equal(new Set(secondUrls).size, secondUrls.length);
+  assert.equal(secondUrls.filter((url) => !firstUrls.includes(url)).length, 3);
+  const alternate = withLibraryImages(scenes, 'One Piece', { seed: 1 }).map((item) => item.imageUrl);
+  assert.notDeepEqual(firstUrls, alternate);
+});
+
 test('Dragon Ball local images are accepted and old CDN scenes migrate to bundled files', () => {
   assert.equal(isSceneImageUrl('/anime-images/dragon-ball/06.jpg', 'Dragon Ball Z'), true);
   assert.equal(isSceneImageUrl('/anime-images/dragon-ball/09.jpg', 'Dragon Ball'), false);

@@ -19,10 +19,23 @@ test('silence is shortened conservatively without removing spoken samples', () =
   const samples = new Float32Array(3000);
   samples.fill(0.15, 1000, 2000);
   const trimmed = trimSentenceAudio(samples, 1000);
-  assert.equal(trimmed.length, 1220);
-  assert.equal(trimmed[80], samples[1000]);
-  assert.equal(trimmed[1079], samples[1999]);
+  assert.equal(trimmed.length, 1160);
+  assert.equal(trimmed[60], samples[1000]);
+  assert.equal(trimmed[1059], samples[1999]);
+  assert.equal(trimmed[60], samples[1000], 'the first word sample is preserved');
+  assert.equal(trimmed[1059], samples[1999], 'the last word sample is preserved');
   assert.throws(() => trimSentenceAudio(new Float32Array(1000), 1000), /silencieuse/);
+});
+
+test('a three-millisecond edge fade is applied without changing segment length', () => {
+  const samples = new Float32Array(10).fill(0.2);
+  const trimmed = trimSentenceAudio(samples, 1000);
+  assert.equal(trimmed.length, samples.length);
+  assert.ok(trimmed[0] > 0 && trimmed[0] < 0.2);
+  assert.equal(trimmed[1], Math.fround(0.2 * 2 / 3));
+  assert.equal(trimmed[2], samples[0]);
+  assert.equal(trimmed.at(-1), trimmed[0]);
+  assert.equal(trimmed.at(-2), trimmed[1]);
 });
 
 test('WAV metadata and PCM bytes match the measured mono timeline', () => {

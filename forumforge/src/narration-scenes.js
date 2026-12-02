@@ -1,12 +1,16 @@
 import { restoreSceneImage, withLibraryImages, sceneImageCandidates, selectSceneImage } from './scene-images.js';
 import { motionForShot } from './image-motion.js';
 
-export function buildNarrationScenes(timeline, previousScenes, anime) {
-  const previous = previousScenes.map((scene) => restoreSceneImage(scene, anime));
-  const images = previous.filter((scene) => scene.imageUrl);
+export function buildNarrationScenes(timeline, previousScenes, anime, options = {}) {
+  const excluded = new Set(options.excludeImageUrls || []);
+  const previous = previousScenes.map((scene) => restoreSceneImage(scene, anime)).map((scene) => {
+    if (!scene.imageUrl || !excluded.has(scene.imageUrl)) return scene;
+    return { ...scene, imageUrl: '', suggestions: (scene.suggestions || []).filter((url) => !excluded.has(url)) };
+  });
+  const images = previous.filter((scene) => scene.imageUrl && !excluded.has(scene.imageUrl));
   let previousImage = '';
   const scenes = timeline.map((entry, index) => {
-    const matching = previous.find((scene) => scene.narration === entry.text);
+    const matching = previous.find((scene) => scene.narration === entry.text && scene.imageUrl !== previousImage);
     const alternatives = images.filter((scene) => scene.imageUrl !== previousImage);
     const reusable = matching || alternatives[index % Math.max(1, alternatives.length)] || images[index % Math.max(1, images.length)];
     previousImage = reusable?.imageUrl || '';
@@ -25,7 +29,7 @@ export function buildNarrationScenes(timeline, previousScenes, anime) {
       imageUrl: reusable?.imageUrl || '',
     };
   });
-  return avoidAdjacentDuplicates(withLibraryImages(scenes, anime), anime);
+  return avoidAdjacentDuplicates(withLibraryImages(scenes, anime, { excludeUrls: [...excluded], seed: options.seed }), anime);
 }
 
 export function avoidAdjacentDuplicates(scenes, anime) {

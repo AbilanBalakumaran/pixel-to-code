@@ -231,7 +231,10 @@ app.post('/api/search', async (req, res) => {
 });
 
 app.post('/api/images', async (req, res) => {
-  const result = await findStoryboardImages(req.body, process.env);
+  const result = await findStoryboardImages(req.body, process.env, {
+    useLibrary: req.body?.useLibrary !== false,
+    useCatalog: req.body?.useCatalog !== false,
+  });
   return res.status(result.status).json(result.body);
 });
 

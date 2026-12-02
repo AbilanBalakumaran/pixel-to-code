@@ -41,21 +41,33 @@ export const ANIME_LIBRARIES = {
 
 const normalize = (value) => String(value || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 
-export function libraryImagesForScene(title, scene, offset = 0) {
+const hashSeed = (value) => {
+  let hash = 2166136261;
+  for (const char of String(value)) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  return hash >>> 0;
+};
+
+export function libraryImagesForScene(title, scene, offset = 0, options = {}) {
   const key = normalize(title).trim();
   const canonical = ['jujutsu kaisen', 'jjk', '呪術廻戦'].includes(key) ? 'Jujutsu Kaisen'
     : ['one piece', 'ワンピース'].includes(key) ? 'One Piece'
       : ['dragon ball', 'dragon ball z', 'dragon ball super', 'dbz', 'ドラゴンボール'].includes(key) ? 'Dragon Ball' : title;
   const library = ANIME_LIBRARIES[canonical];
   if (!library?.length) return [];
-  const excluded = new Set(Array.isArray(scene?.excludeUrls) ? scene.excludeUrls : []);
+  const excluded = new Set([
+    ...(Array.isArray(scene?.excludeUrls) ? scene.excludeUrls : []),
+    ...(Array.isArray(options.excludeUrls) ? options.excludeUrls : []),
+  ]);
   const text = normalize(`${scene?.title || ''} ${scene?.narration || ''}`);
   // Rotate neutral shots to avoid five identical images, and prioritize explicitly
   // named characters. The remaining choices stay hidden behind the refresh icon.
+  const seed = hashSeed(`${options.seed ?? ''}:${offset}`);
   const rotated = [...library.slice(offset % library.length), ...library.slice(0, offset % library.length)];
-  return rotated
-    .map((entry, index) => ({ entry, index, score: entry.tags.filter((tag) => text.includes(normalize(tag))).length }))
-    .sort((a, b) => b.score - a.score || a.index - b.index)
+  const ranked = rotated.map((entry, index) => ({ entry, index, score: entry.tags.filter((tag) => text.includes(normalize(tag))).length,
+    tie: hashSeed(`${seed}:${entry.url}`) }));
+  const used = new Set(options.usedUrls || []);
+  return ranked
+    .sort((a, b) => Number(used.has(a.entry.url)) - Number(used.has(b.entry.url)) || b.score - a.score || a.tie - b.tie || a.index - b.index)
     .map(({ entry }) => entry)
     .filter((entry) => !excluded.has(entry.url));
 }

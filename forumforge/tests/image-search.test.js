@@ -310,6 +310,18 @@ test('Cloudflare serves confirmed One Piece images even if all external provider
   assert.equal(invalid.status, 400);
 });
 
+test('Cloudflare image route honors explicit diversity bypass flags and keeps excludeUrls', async () => {
+  const mock = mockFetch({ images: [candidate()] });
+  const response = await withFetch(mock.fetchImpl, () => cloudflareImages({
+    request: cfRequest({ ...requestBody([scene(1, { excludeUrls: [URL_A] })]), skipLibrary: true, skipCatalog: true }),
+    env: apiEnv,
+  }));
+  const body = await response.json();
+  assert.equal(body.mode, 'tavily');
+  assert.deepEqual(body.imagesByScene[0].images, []);
+  assert.equal(body.imagesByScene[0].rejections.excluded, 1);
+});
+
 test('Cloudflare analysis preserves requested One Piece in demo, Gemini and provider failure modes', async () => {
   const body = { anime: 'One Piece', sources: [{ title: 'One Piece debate', excerpt: 'Luffy sails', url: 'https://example.org/onepiece' }] };
   const demo = await cloudflareAnalyze({ request: cfRequest(body), env: {} });
