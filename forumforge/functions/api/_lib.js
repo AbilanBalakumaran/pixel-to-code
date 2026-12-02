@@ -60,6 +60,24 @@ export function parseModelJson(raw) {
   return JSON.parse(cleaned.slice(start, end + 1));
 }
 
+export function inferAnimeFromSources(sources = []) {
+  const text = sources.map((source) => `${source?.title || ''} ${source?.excerpt || ''}`).join(' ').toLowerCase();
+  const candidates = [
+    ['One Piece', ['one piece', 'luffy', 'zoro', 'straw hat', 'grand line']],
+    ['Naruto', ['naruto', 'sasuke', 'konoha', 'hokage']],
+    ['Jujutsu Kaisen', ['jujutsu kaisen', 'sukuna', 'gojo', 'yuji itadori', 'cursed energy']],
+    ['Attack on Titan', ['attack on titan', 'eren yeager', 'mikasa', 'survey corps', 'titans']],
+    ['Demon Slayer', ['demon slayer', 'tanjiro', 'nezuko', 'breathing style']],
+    ['My Hero Academia', ['my hero academia', 'deku', 'bakugo', 'quirk']],
+    ['Dragon Ball', ['dragon ball', 'goku', 'vegeta', 'saiyan']],
+    ['Bleach', ['bleach', 'ichigo kurosaki', 'soul society', 'bankai']],
+    ['Chainsaw Man', ['chainsaw man', 'denji', 'makima', 'pochita']],
+    ['Frieren: Beyond Journey’s End', ['frieren', 'fern', 'himmel the hero']],
+  ];
+  const ranked = candidates.map(([title, clues]) => ({ title, score: clues.reduce((sum, clue) => sum + (text.includes(clue) ? 1 : 0), 0) })).filter((item) => item.score).sort((a, b) => b.score - a.score);
+  return ranked[0]?.title || '';
+}
+
 export function normalizeAnalysis(value, requestedAnime = '') {
   return {
     anime: requestedAnime || String(value?.anime || ''),
