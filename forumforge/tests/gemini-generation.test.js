@@ -61,6 +61,7 @@ test('voice uses Gemini Interactions and returns its WAV audio', async () => {
   }, () => voice({ request: request('/api/voice', { text: 'Hello listeners.' }), env: { GEMINI_API_KEY: 'test-key' } }));
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('content-type'), 'audio/wav');
+  assert.equal(response.headers.get('x-voice-provider'), 'gemini');
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), audioBytes);
 });
 
@@ -71,6 +72,48 @@ test('voice exposes provider status/detail but never echoes the API key', async 
   assert.match(body.detail, /Gemini TTS 403/);
   assert.match(body.detail, /Quota exceeded/);
   assert.doesNotMatch(JSON.stringify(body), /super-secret-test-key/);
+});
+
+test('voice preserves Gemini 429 rate limits as a client-visible quota error', async () => {
+  const response = await withFetch(async () => Response.json({ error: { message: 'Rate limit exceeded (10 requests per day on Free Tier).' } }, { status: 429 }), () => voice({ request: request('/api/voice', { text: 'Short narration.' }), env: { GEMINI_API_KEY: 'test-key' } }));
+  const body = await response.json();
+  assert.equal(response.status, 429);
+  assert.match(body.error, /limite de requêtes Gemini/i);
+  assert.match(body.detail, /10 requests per day/i);
+});
+
+test('voice falls back to Cloudflare Aura-2 after Gemini fails and labels the audio provider', async () => {
+  let fallbackCalls = 0;
+  const audioBytes = Uint8Array.from([73, 68, 51, 4, 0, 0]);
+  const response = await withFetch(async () => Response.json({ error: { message: 'Rate limit exceeded.' } }, { status: 429 }), () => voice({
+    request: request('/api/voice', { text: 'Short narration.' }),
+    env: {
+      GEMINI_API_KEY: 'test-key',
+      AI: { async run(model, input) {
+        fallbackCalls++;
+        assert.equal(model, '@cf/deepgram/aura-2-en');
+        assert.equal(input.text, 'Short narration.');
+        assert.equal(input.speaker, 'luna');
+        return new ReadableStream({ start(controller) { controller.enqueue(audioBytes); controller.close(); } });
+      } },
+    },
+  }));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'audio/mpeg');
+  assert.equal(response.headers.get('x-voice-provider'), 'cloudflare-aura-2');
+  assert.equal(fallbackCalls, 1);
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), audioBytes);
+});
+
+test('voice uses Cloudflare Aura-2 when Gemini is not configured', async () => {
+  let callCount = 0;
+  const response = await voice({
+    request: request('/api/voice', { text: 'Short narration.' }),
+    env: { AI: { async run() { callCount++; return new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array([1, 2, 3])); controller.close(); } }); } } },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('x-voice-provider'), 'cloudflare-aura-2');
+  assert.equal(callCount, 1);
 });
 
 test('voice strips legacy headings even when a client submits them, but keeps a spoken transition', async () => {

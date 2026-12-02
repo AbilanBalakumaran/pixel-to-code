@@ -382,12 +382,17 @@ function App() {
       const tracks = new Array(groups.length);
       let cursor = 0;
       let completed = 0;
+      let primaryWorkerError = null;
       // Two bounded requests, never a request for every phrase at once.
       const worker = async () => {
         while (cursor < groups.length && !controller.signal.aborted) {
           const index = cursor++;
           const text = groups[index];
           let track = voiceCache.current.get(text);
+          if (track && track.provider && track.provider !== 'gemini') {
+            voiceCache.current.delete(text);
+            track = null;
+          }
           if (!track) {
             const response = await fetch('/api/voice', {
               method: 'POST', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]),
@@ -406,15 +411,22 @@ function App() {
               const values = decoded.getChannelData(channel);
               for (let frame = 0; frame < samples.length; frame++) samples[frame] += values[frame] / decoded.numberOfChannels;
             }
-            track = { text, samples, sampleRate: decoded.sampleRate };
-            voiceCache.current.set(text, track);
+            const provider = response.headers.get('x-voice-provider') || 'gemini';
+            track = { text, samples, sampleRate: decoded.sampleRate, provider };
+            if (provider === 'gemini') voiceCache.current.set(text, track);
           }
           tracks[index] = track;
           completed++;
           if (epoch === imageEpoch.current) setVoiceProgress(`${completed} / ${groups.length} phrases`);
         }
       };
-      const workers = Array.from({ length: Math.min(2, groups.length) }, () => worker().catch((error) => { controller.abort(); throw error; }));
+      const workers = Array.from({ length: Math.min(2, groups.length) }, () => worker().catch((error) => {
+        // Preserve the provider failure (such as Gemini's 429 quota error),
+        // rather than showing the sibling request's expected abort as the cause.
+        if (!primaryWorkerError && !controller.signal.aborted) primaryWorkerError = error;
+        controller.abort();
+        throw primaryWorkerError || error;
+      }));
       const results = await Promise.allSettled(workers);
       const failed = results.find((result) => result.status === 'rejected');
       if (failed) throw failed.reason;
@@ -430,10 +442,16 @@ function App() {
       setVoiceReady(true);
       setVoicePlaying(false);
       setVoicePaused(false);
-      notify(`Voix off prête · ${groups.length} plans calés sur les phrases, sans titres d’étapes.`);
+      const usedFallback = tracks.some((track) => track.provider === 'cloudflare-aura-2');
+      notify(usedFallback
+        ? `Voix off prête avec Cloudflare Aura‑2 · Gemini sera retenté en premier à la prochaine génération.`
+        : `Voix off prête avec Gemini · ${groups.length} plans calés sur les phrases, sans titres d’étapes.`);
     } catch (error) {
       setVoiceReady(false);
-      notify(`Génération vocale impossible : ${error.message || 'connexion au serveur échouée.'}`);
+      const message = error.message || 'connexion au serveur échouée.';
+      notify(message.includes('limite de requêtes Gemini')
+        ? `Quota de voix Gemini atteint : ${message} Attendez le délai indiqué par Google avant de réessayer.`
+        : `Génération vocale impossible : ${message}`);
     } finally {
       if (audioContext) await audioContext.close();
       setVoiceProgress('');
