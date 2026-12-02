@@ -5,12 +5,7 @@ import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImag
 import { findAnimeCatalogImages } from '../lib/anilist-images.js';
 import { selectAnimeSources } from '../lib/source-selection.js';
 
-const DEMO_SOURCES = [
-  { id: 'reddit-01', title: 'La vraie question derrière la fin de Jujutsu Kaisen', domain: 'reddit.com/r/anime', url: 'https://www.reddit.com/r/anime/', excerpt: 'Les lecteurs opposent la cohérence émotionnelle de la conclusion à la logique des règles établies par le manga.', date: 'il y a 2 jours', type: 'Forum' },
-  { id: 'myanimelist-02', title: 'Pourquoi cette décision divise autant les fans ?', domain: 'myanimelist.net/forum', url: 'https://myanimelist.net/forum/', excerpt: 'Un échange très suivi confronte les arguments sur le rythme, la mise en scène et les attentes construites pendant l’arc final.', date: 'il y a 5 jours', type: 'Forum' },
-  { id: 'anilist-03', title: 'Théories et contre-théories sur le dernier épisode', domain: 'anilist.co', url: 'https://anilist.co/forum/', excerpt: 'La communauté compare plusieurs lectures de la scène finale et repère les indices qui soutiennent chaque interprétation.', date: 'il y a 1 semaine', type: 'Discussion' },
-  { id: 'youtube-04', title: 'Les détails que la discussion oublie peut-être', domain: 'youtube.com/comments', url: 'https://www.youtube.com/', excerpt: 'Dans les commentaires, une minorité rappelle le contexte de production et propose une lecture moins binaire du débat.', date: 'il y a 1 semaine', type: 'Commentaires' },
-];
+const DEMO_SOURCES = [];
 
 const DEMO_ANALYSIS = {
   angle: 'Ce n’est pas seulement une querelle sur la fin : c’est un conflit entre deux façons de mesurer la cohérence d’une histoire.',
@@ -69,8 +64,9 @@ const SOURCE_FILTERS = [
   { id: 'blogs', label: 'Blogs', types: ['Article', 'Blog'] },
   { id: 'videos', label: 'Vidéos', types: ['Vidéo'] },
 ];
+const ANIME_SUGGESTIONS = ['One Piece', 'Naruto', 'Demon Slayer', 'Attack on Titan', 'My Hero Academia', 'Dragon Ball'];
 // v2 intentionally drops the legacy demo project that could lock the anime to Jujutsu Kaisen.
-const STORAGE_KEY = 'forumforge-project-v2';
+const STORAGE_KEY = 'forumforge-project-v3';
 const DEMO_ANIME = { title: 'Jujutsu Kaisen', japaneseTitle: '呪術廻戦', synopsis: 'A supernatural action anime where character choices and world rules fuel as many debates as battles.', source: 'Déduit de la requête et des discussions sélectionnées', confidence: 'ÉLEVÉE', coverUrl: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg' };
 const THEME_ART = { ending: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg', theory: 'https://cdn.myanimelist.net/images/anime/1286/99889l.jpg', character: 'https://cdn.myanimelist.net/images/anime/1244/138851l.jpg', powerscaling: 'https://cdn.myanimelist.net/images/anime/1079/138100l.jpg', adaptation: 'https://cdn.myanimelist.net/images/anime/1440/128879l.jpg', hidden: 'https://cdn.myanimelist.net/images/anime/1806/126216l.jpg' };
 const NAV_ITEMS = [];
@@ -153,6 +149,7 @@ function App() {
   const [hydrated, setHydrated] = useState(false);
 
   const selectedSources = useMemo(() => sources.filter((source) => selectedIds.has(source.id)), [sources, selectedIds]);
+  const animeChoices = useMemo(() => [...new Set(sources.map((source) => source.anime).filter(Boolean))], [sources]);
   const visibleSources = useMemo(() => {
     const selectedTypes = new Set(SOURCE_FILTERS.filter((filter) => activeFilters.has(filter.id)).flatMap((filter) => filter.types));
     return sources.filter((source) => !selectedTypes.size || selectedTypes.has(source.type));
@@ -275,6 +272,13 @@ function App() {
     });
   }
 
+  function chooseDetectedAnime(title) {
+    changeAnime(title);
+    const matchingSources = selectAnimeSources(sources, title);
+    setSelectedIds(new Set(matchingSources.map((source) => source.id)));
+    notify(`${title} sélectionné · les discussions correspondantes sont prêtes`);
+  }
+
   function toggleFilter(id) {
     setActiveFilters((current) => {
       const next = new Set(current);
@@ -292,7 +296,7 @@ function App() {
     setBusy(true);
     notify('Collecte en cours · lecture des discussions publiques');
     try {
-      const response = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query }) });
+      const response = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, anime: anime.title.trim() }) });
       const data = await response.json();
       const nextSources = Array.isArray(data.sources) ? selectAnimeSources(data.sources, anime.title) : [];
       if (!nextSources.length) {
@@ -306,9 +310,9 @@ function App() {
       setStage('collect');
       notify(data.mode === 'tavily' ? 'Collecte Tavily terminée · sélectionnez les sources fortes' : 'Mode démo · sources prêtes pour l’analyse');
     } catch {
-      setSources(DEMO_SOURCES);
-      setSelectedIds(new Set(DEMO_SOURCES.map((source) => source.id)));
-      notify('Serveur indisponible · retour au jeu de données démo');
+      setSources([]);
+      setSelectedIds(new Set());
+      notify('Serveur indisponible · aucune discussion de démonstration ne sera utilisée');
     } finally {
       setBusy(false);
     }
@@ -629,15 +633,16 @@ function App() {
     const epoch = imageEpoch.current;
     setBusy(true);
     try {
-      const response = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query }) });
+      const response = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, anime: anime.title.trim() }) });
       if (!response.ok) throw new Error('Source search failed');
       const data = await response.json();
       const found = Array.isArray(data.sources) ? selectAnimeSources(data.sources, anime.title) : [];
       if (!found.length) {
-        setSources([]);
+        const detectedSources = Array.isArray(data.sources) ? data.sources : [];
+        setSources(detectedSources);
         setSelectedIds(new Set());
         setBusy(false);
-        return notify('Aucune conversation ne permet d’identifier un anime avec certitude. Les discussions génériques ont été exclues.');
+        return notify(detectedSources.length && !anime.title ? 'Plusieurs anime ont été détectés · choisissez celui à traiter.' : 'Aucune conversation ne correspond à cet anime.');
       }
       const analysisResponse = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: found, anime: anime.title }) });
       if (!analysisResponse.ok) throw new Error('Analysis failed');
@@ -667,6 +672,7 @@ function App() {
       <label className="anime-title-field">Anime traité · détection automatique depuis les sources
         <input aria-label="Anime traité" value={anime.title} onChange={(event) => changeAnime(event.target.value)} placeholder="Ex. One Piece" disabled={busy || renderingVideo} />
       </label>
+      {!anime.title && <div className="anime-choices" aria-label="Anime proposés"><span>{animeChoices.length ? 'Anime détectés dans les discussions' : 'Ou choisissez un anime à rechercher dans les discussions'}</span><div>{(animeChoices.length ? animeChoices : ANIME_SUGGESTIONS).map((title) => <button type="button" key={title} onClick={() => chooseDetectedAnime(title)} disabled={busy || renderingVideo}>{title}</button>)}</div></div>}
     </div>
   </section>
   {wizardStep==='script'&&<section className="wizard-step"><span className="kicker">STEP 01</span><h2>Generate the script</h2><p className="step-intro">Public discussions are analyzed in the background to build a clear narrative.</p>{!scriptReady?<button className="main-action" onClick={makeScript} disabled={busy}>{busy?'Generating…':'Generate the script'} <Icon name="arrow"/></button>:<><textarea className="wizard-script" value={script} onChange={e=>setScript(e.target.value)}/><button className="main-action" onClick={()=>setWizardStep('voice')}>Continue to voice-over <Icon name="arrow"/></button></>}</section>}

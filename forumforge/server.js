@@ -15,10 +15,10 @@ app.use(express.json({ limit: '4mb' }));
 const demoSources = [
   {
     id: 'reddit-01',
-    title: 'La vraie question derrière la fin de Jujutsu Kaisen',
+    title: 'La vraie question derrière une fin d’anime',
     domain: 'reddit.com/r/anime',
     url: 'https://www.reddit.com/r/anime/',
-    excerpt: 'Les lecteurs opposent la cohérence émotionnelle de la conclusion à la logique des règles établies par le manga.',
+    excerpt: 'Les lecteurs opposent la cohérence émotionnelle d’une conclusion à la logique des règles établies par le manga.',
     date: 'il y a 2 jours',
     type: 'Forum',
   },
@@ -82,8 +82,6 @@ The interesting detail is that both sides use the same word: consistency. They s
 
 CONCLUSION
 The debate cannot settle the ending once and for all. It reveals what each viewer expects from anime: an emotion that stays, or a mechanism that holds. Which side defines consistency for you?`;
-
-demoAnalysis.anime = 'Jujutsu Kaisen';
 
 function cleanSource(item, index) {
   const url = item.url || item.link || 'https://example.com';
@@ -156,6 +154,43 @@ function inferAnimeFromSources(sources = []) {
   return ranked[0].title;
 }
 
+function identifySources(sources = []) {
+  return sources
+    .map((source) => ({ ...source, anime: inferAnimeFromSources([source]) }))
+    .filter((source) => source.anime);
+}
+
+function classifySourcesForAnime(sources = [], requestedAnime = '') {
+  const requested = String(requestedAnime || '').trim();
+  if (!requested) return identifySources(sources);
+  return sources.map((source) => {
+    const detected = inferAnimeFromSources([source]);
+    // Une discussion générique issue d’une recherche déjà ciblée est traitée
+    // comme le ferait un humain : elle hérite de l’anime recherché. Une source
+    // qui cite clairement une autre série reste exclue.
+    if (detected && detected.toLocaleLowerCase() !== requested.toLocaleLowerCase()) return null;
+    return { ...source, anime: requested };
+  }).filter(Boolean);
+}
+
+function demoSourcesForQuery(query) {
+  // Ne jamais choisir une série parce qu’elle était codée dans un exemple historique.
+  // Le jeu de démonstration Jujutsu Kaisen n’est disponible que si la requête le cite.
+  if (!String(query || '').toLocaleLowerCase().includes('jujutsu kaisen')) {
+    return identifySources([
+      { ...demoSources[0], title: 'La vraie question derrière la fin de One Piece' },
+      { ...demoSources[1], title: 'Pourquoi cette décision divise autant les fans de Naruto ?' },
+      { ...demoSources[2], title: 'Théories et contre-théories sur le dernier épisode de Demon Slayer' },
+    ]);
+  }
+  return identifySources([
+    { ...demoSources[0], title: 'La vraie question derrière la fin de Jujutsu Kaisen' },
+    { ...demoSources[1], title: 'Pourquoi cette décision divise autant les fans de Jujutsu Kaisen ?' },
+    { ...demoSources[2], title: 'Théories et contre-théories sur le dernier épisode de Jujutsu Kaisen' },
+    { ...demoSources[3], title: 'Les détails que la discussion sur Jujutsu Kaisen oublie peut-être' },
+  ]);
+}
+
 function normalizeAnalysis(value, requestedAnime = '') {
   return {
     anime: requestedAnime || String(value?.anime || ''),
@@ -166,19 +201,17 @@ function normalizeAnalysis(value, requestedAnime = '') {
   };
 }
 
-demoAnalysis.anime = 'Jujutsu Kaisen';
-
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, providers: { tavily: Boolean(process.env.TAVILY_API_KEY), gemini: Boolean(process.env.GEMINI_API_KEY), voice: Boolean(process.env.VOICE_PROVIDER_API_KEY || process.env.GEMINI_API_KEY) } });
 });
 
 app.post('/api/search', async (req, res) => {
   const query = String(req.body?.query || '').trim();
+  const requestedAnime = String(req.body?.anime || '').trim().slice(0, 200);
   if (!query) return res.status(400).json({ error: 'A search query is required.' });
-  const identifySources = (sources) => sources.map((source) => ({ ...source, anime: inferAnimeFromSources([source]) })).filter((source) => source.anime);
-  if (!process.env.TAVILY_API_KEY) return res.json({ mode: 'demo', query, sources: identifySources(demoSources) });
-  try { return res.json({ mode: 'tavily', query, sources: identifySources((await tavilySearch(query)).slice(0, 12)) }); }
-  catch (error) { console.error('[search]', error.message); return res.json({ mode: 'fallback', query, sources: demoSources }); }
+  if (!process.env.TAVILY_API_KEY) return res.json({ mode: 'demo', query, sources: classifySourcesForAnime(demoSourcesForQuery(query), requestedAnime) });
+  try { return res.json({ mode: 'tavily', query, sources: classifySourcesForAnime((await tavilySearch(query)).slice(0, 12), requestedAnime) }); }
+  catch (error) { console.error('[search]', error.message); return res.json({ mode: 'fallback', query, sources: [] }); }
 });
 
 app.post('/api/images', async (req, res) => {
@@ -187,10 +220,11 @@ app.post('/api/images', async (req, res) => {
 });
 
 app.post('/api/analyze', async (req, res) => {
-  const sources = Array.isArray(req.body?.sources) ? req.body.sources : [];
+  const sources = identifySources(Array.isArray(req.body?.sources) ? req.body.sources : []);
   const anime = typeof req.body?.anime === 'string' ? req.body.anime.trim().slice(0, 200) : '';
   const inferredAnime = anime || inferAnimeFromSources(sources);
   if (!sources.length) return res.status(400).json({ error: 'Select at least one source.' });
+  if (!inferredAnime) return res.status(422).json({ error: 'No identifiable anime found in the selected discussions.' });
   if (!process.env.GEMINI_API_KEY) return res.json({ mode: 'demo', analysis: normalizeAnalysis(demoAnalysis, inferredAnime) });
   const sourceText = sources.map((source) => `TITLE: ${source.title}\nEXCERPT: ${String(source.excerpt || '').slice(0, 1800)}\nURL: ${source.url}`).join('\n\n').slice(0, 12000);
   const focus = anime ? `The user selected the anime ${JSON.stringify(anime)}. Keep this exact anime title in the anime field and focus the whole analysis and script on that series only. Ignore sources about other series; never substitute a theme title or another anime. ` : 'No anime was entered by the user. Infer the single anime being discussed from the source titles and excerpts, using repeated exact names, character names, and series-specific clues. Return that anime title in the anime field; do not leave it blank and do not invent a title. ';
