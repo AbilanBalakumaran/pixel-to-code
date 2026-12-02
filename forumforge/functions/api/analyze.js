@@ -6,7 +6,7 @@ export async function onRequestPost({ request, env }) {
   if (!sources.length) return json({ error: 'Sélectionnez au moins une source.' }, 400);
   if (!env.GEMINI_API_KEY) return json({ mode: 'demo', analysis: demoAnalysis });
   const sourceText = sources.map((source) => `TITRE: ${source.title}\nEXTRAIT: ${String(source.excerpt || '').slice(0, 1800)}\nURL: ${source.url}`).join('\n\n').slice(0, 12000);
-  const prompt = `Tu es un éditeur vidéo spécialisé en analyse de communautés anime. À partir des sources ci-dessous, écris en français une réponse JSON stricte avec les clés angle (string), ideas (tableau de 3 objets label/text), tensions (tableau de 2 objets side/text) et script (string). Le script doit contenir les sections ACCROCHE, CONTEXTE, DÉVELOPPEMENT, TRANSITION et CONCLUSION. N’invente pas de faits absents des extraits, attribue les idées à la communauté et distingue toujours une opinion d’un fait vérifié.\n\n${sourceText}`;
+  const prompt = `You are a video editor specialized in anime community discussions. Using the sources below, write a strict JSON response entirely in English with the keys anime (string), angle (string), ideas (array of 3 label/text objects), tensions (array of 2 side/text objects) and script (string). The script must contain the sections HOOK, CONTEXT, DEVELOPMENT, TRANSITION and CONCLUSION. Do not invent facts absent from the excerpts, attribute ideas to the community, and distinguish opinions from verified facts.\n\n${sourceText}`;
   try {
     const raw = await geminiGenerate(prompt, env.GEMINI_API_KEY, env.GEMINI_MODEL || 'gemini-2.0-flash');
     return json({ mode: 'gemini', analysis: normalizeAnalysis(parseModelJson(raw)) });

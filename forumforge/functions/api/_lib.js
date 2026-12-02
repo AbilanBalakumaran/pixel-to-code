@@ -19,6 +19,8 @@ export const demoAnalysis = {
   script: `ACCROCHE\nPourquoi une même fin peut-elle être brillante pour certains… et complètement ratée pour d’autres ?\n\nCONTEXTE\nDepuis la conclusion de l’arc final, les forums anime tournent autour d’un désaccord très précis : faut-il juger une fin sur l’émotion qu’elle produit, ou sur les règles qu’elle a elle-même établies ?\n\nDÉVELOPPEMENT\nLe premier camp défend une lecture émotionnelle. Pour lui, une histoire n’est pas un contrat comptable. Si la dernière décision respecte la trajectoire des personnages, les zones d’ombre deviennent une partie du propos.\n\nEn face, une autre lecture réclame une logique plus mécanique. Les indices, les pouvoirs et les promesses narratives doivent aboutir. Sinon, la surprise ressemble moins à un choix qu’à une sortie de secours.\n\nTRANSITION\nLe détail intéressant, c’est que les deux camps emploient le même mot : cohérence. Mais ils ne mesurent pas la même chose.\n\nCONCLUSION\nLe débat ne permet donc pas de trancher définitivement la qualité de la fin. Il montre surtout ce que chacun attend d’un anime : une émotion qui reste, ou une mécanique qui tient. Et vous, de quel côté placez-vous la cohérence ?`,
 };
 
+demoAnalysis.anime = 'Jujutsu Kaisen';
+
 export function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
@@ -56,6 +58,17 @@ export async function geminiGenerate(prompt, apiKey, model = 'gemini-2.0-flash')
   return data.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('') || '';
 }
 
+export async function detectSceneAnime(baseAnime, scenes, apiKey, model = 'gemini-2.0-flash') {
+  const fallback = scenes.map((scene) => ({ id: scene.id, anime: baseAnime }));
+  if (!apiKey) return fallback;
+  const sceneText = scenes.map((scene) => `ID: ${scene.id}\nTEXT: ${scene.narration || scene.title}`).join('\n\n');
+  const prompt = `Identify the anime title that should provide images for each narration passage. The primary anime is "${baseAnime}". Keep the primary anime unless the passage explicitly names a different anime. Do not infer a different anime from vague words. Return strict JSON only in this shape: {"scenes":[{"id":1,"anime":"Anime title"}]}.\n\n${sceneText}`;
+  try {
+    const result = parseModelJson(await geminiGenerate(prompt, apiKey, model));
+    return scenes.map((scene) => ({ id: scene.id, anime: String(result.scenes?.find((item) => String(item.id) === String(scene.id))?.anime || baseAnime) }));
+  } catch { return fallback; }
+}
+
 export function parseModelJson(raw) {
   const cleaned = String(raw || '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
   const start = cleaned.indexOf('{');
@@ -66,6 +79,7 @@ export function parseModelJson(raw) {
 
 export function normalizeAnalysis(value) {
   return {
+    anime: String(value?.anime || demoAnalysis.anime || 'Jujutsu Kaisen'),
     angle: String(value?.angle || demoAnalysis.angle),
     ideas: Array.isArray(value?.ideas) ? value.ideas.slice(0, 4).map((idea, index) => ({ label: String(idea?.label || `Axe ${index + 1}`), text: String(idea?.text || '') })).filter((idea) => idea.text) : demoAnalysis.ideas,
     tensions: Array.isArray(value?.tensions) ? value.tensions.slice(0, 4).map((tension, index) => ({ side: String(tension?.side || (index ? 'CONTRE' : 'POUR')).toUpperCase(), text: String(tension?.text || '') })).filter((tension) => tension.text) : demoAnalysis.tensions,

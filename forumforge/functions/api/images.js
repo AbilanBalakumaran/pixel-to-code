@@ -1,4 +1,4 @@
-import { json, tavilyImages } from './_lib.js';
+import { detectSceneAnime, json, tavilyImages } from './_lib.js';
 
 export async function onRequestPost({ request, env }) {
   const body = await request.json().catch(() => ({}));
@@ -7,7 +7,8 @@ export async function onRequestPost({ request, env }) {
   if (!anime || !scenes.length) return json({ error: 'Anime and scenes are required.' }, 400);
   if (!env.TAVILY_API_KEY) return json({ mode: 'demo', imagesByScene: scenes.map((scene) => ({ id: scene.id, images: [] })) });
   try {
-    const imagesByScene = await Promise.all(scenes.map(async (scene) => ({ id: scene.id, images: await tavilyImages(`${anime} anime horizontal scene ${scene.title} ${scene.narration || ''}`, env.TAVILY_API_KEY) })));
+    const contexts = await detectSceneAnime(anime, scenes, env.GEMINI_API_KEY, env.GEMINI_MODEL || 'gemini-2.0-flash');
+    const imagesByScene = await Promise.all(scenes.map(async (scene) => { const context = contexts.find((item) => item.id === scene.id); const sceneAnime = context?.anime || anime; return { id: scene.id, anime: sceneAnime, images: await tavilyImages(`${sceneAnime} anime horizontal scene ${scene.title} ${scene.narration || ''}`, env.TAVILY_API_KEY) }; }));
     return json({ mode: 'tavily', imagesByScene });
   } catch {
     return json({ mode: 'fallback', imagesByScene: scenes.map((scene) => ({ id: scene.id, images: [] })) });

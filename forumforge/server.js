@@ -82,6 +82,8 @@ The interesting detail is that both sides use the same word: consistency. They s
 CONCLUSION
 The debate cannot settle the ending once and for all. It reveals what each viewer expects from anime: an emotion that stays, or a mechanism that holds. Which side defines consistency for you?`;
 
+demoAnalysis.anime = 'Jujutsu Kaisen';
+
 function cleanSource(item, index) {
   const url = item.url || item.link || 'https://example.com';
   let domain = 'source web';
@@ -153,6 +155,7 @@ function parseModelJson(raw) {
 
 function normalizeAnalysis(value) {
   return {
+    anime: String(value?.anime || demoAnalysis.anime || 'Jujutsu Kaisen'),
     angle: String(value?.angle || demoAnalysis.angle),
     ideas: Array.isArray(value?.ideas) ? value.ideas.slice(0, 4).map((idea, index) => ({ label: String(idea?.label || `Axe ${index + 1}`), text: String(idea?.text || '') })).filter((idea) => idea.text) : demoAnalysis.ideas,
     tensions: Array.isArray(value?.tensions) ? value.tensions.slice(0, 4).map((tension, index) => ({ side: String(tension?.side || (index ? 'CONTRE' : 'POUR')).toUpperCase(), text: String(tension?.text || '') })).filter((tension) => tension.text) : demoAnalysis.tensions,
@@ -160,43 +163,12 @@ function normalizeAnalysis(value) {
   };
 }
 
-app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, providers: { tavily: Boolean(process.env.TAVILY_API_KEY), gemini: Boolean(process.env.GEMINI_API_KEY), voice: Boolean(process.env.VOICE_PROVIDER_API_KEY) } });
-});
-
-app.post('/api/search', async (req, res) => {
-  const query = String(req.body?.query || '').trim();
-  if (!query) return res.status(400).json({ error: 'A search query is required.' });
-  if (!process.env.TAVILY_API_KEY) return res.json({ mode: 'demo', query, sources: demoSources });
-  try {
-    const sources = await tavilySearch(query);
-    return res.json({ mode: 'tavily', query, sources: sources.length ? sources : demoSources });
-  } catch (error) {
-    console.error('[search]', error.message);
-    return res.json({ mode: 'fallback', query, warning: 'Tavily indisponible, jeu de démonstration affiché.', sources: demoSources });
-  }
-});
-
-app.post('/api/images', async (req, res) => {
-  const anime = String(req.body?.anime || '').trim();
-  const scenes = Array.isArray(req.body?.scenes) ? req.body.scenes : [];
-  if (!anime || !scenes.length) return res.status(400).json({ error: 'Anime and scenes are required.' });
-  if (!process.env.TAVILY_API_KEY) return res.json({ mode: 'demo', imagesByScene: scenes.map((scene) => ({ id: scene.id, images: [] })) });
-  try {
-    const imagesByScene = await Promise.all(scenes.map(async (scene) => ({ id: scene.id, images: await tavilyImageSearch(`${anime} anime horizontal scene ${scene.title} ${scene.narration || ''}`) })));
-    return res.json({ mode: 'tavily', imagesByScene });
-  } catch (error) {
-    console.error('[images]', error.message);
-    return res.json({ mode: 'fallback', imagesByScene: scenes.map((scene) => ({ id: scene.id, images: [] })) });
-  }
-});
-
-app.post('/api/analyze', async (req, res) => {
-  const sources = Array.isArray(req.body?.sources) ? req.body.sources : [];
-  if (!sources.length) return res.status(400).json({ error: 'Select at least one source.' });
-  if (!process.env.GEMINI_API_KEY) return res.json({ mode: 'demo', analysis: demoAnalysis });
-  const sourceText = sources.map((source) => `TITRE: ${source.title}\nEXTRAIT: ${String(source.excerpt || '').slice(0, 1800)}\nURL: ${source.url}`).join('\n\n').slice(0, 12000);
-  const prompt = `Tu es un éditeur vidéo spécialisé en analyse de communautés anime. À partir des sources ci-dessous, write a strict JSON response in English avec les clés angle (string), ideas (tableau de 3 objets label/text), tensions (tableau de 2 objets side/text) et script (string). The script must contain the sections HOOK, CONTEXT, DEVELOPMENT, TRANSITION and CONCLUSION. N’invente pas de faits absents des extraits, attribue les idées à la communauté et distingue toujours une opinion d’un fait vérifié.\n\n${sourceText}`;
+async function detectSceneAnime(baseAnime, scenes) {
+  const fallback = scenes.map((scene) => ({ id: scene.id, anime: baseAnime }));
+  if (!process.env.GEMINI_API_KEY) return fallback;
+  const sceneText = scenes.map((scene) => `ID: ${scene.id}
+TEXT: ${scene.narration || scene.title}`).join('\n\n');
+  const prompt = `You are a video editor specialized in anime community discussions. Using the sources below, write a strict JSON response entirely in English with the keys anime (string), angle (string), ideas (array of 3 label/text objects), tensions (array of 2 side/text objects) and script (string). The script must contain the sections HOOK, CONTEXT, DEVELOPMENT, TRANSITION and CONCLUSION. Do not invent facts absent from the excerpts, attribute ideas to the community, and distinguish opinions from verified facts.\n\n${sourceText}`;
   try {
     const raw = await geminiGenerate(prompt);
     return res.json({ mode: 'gemini', analysis: normalizeAnalysis(parseModelJson(raw)) });
