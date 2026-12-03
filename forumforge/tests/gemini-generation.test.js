@@ -84,7 +84,9 @@ test('voice uses Gemini Interactions and returns its WAV audio', async () => {
 });
 
 test('voice exposes provider status/detail but never echoes the API key', async () => {
-  const response = await withFetch(async () => Response.json({ error: { message: 'Quota exceeded for this model.' } }, { status: 403 }), () => voice({ request: request('/api/voice', { text: 'Short narration.' }), env: { GEMINI_API_KEY: 'super-secret-test-key' } }));
+  const response = await withFetch(async (url) => String(url).includes('translate.google.com')
+    ? new Response('free fallback unavailable', { status: 503 })
+    : Response.json({ error: { message: 'Quota exceeded for this model.' } }, { status: 403 }), () => voice({ request: request('/api/voice', { text: 'Short narration.' }), env: { GEMINI_API_KEY: 'super-secret-test-key' } }));
   const body = await response.json();
   assert.equal(response.status, 502);
   assert.match(body.detail, /Gemini TTS 403/);
@@ -92,12 +94,14 @@ test('voice exposes provider status/detail but never echoes the API key', async 
   assert.doesNotMatch(JSON.stringify(body), /super-secret-test-key/);
 });
 
-test('voice preserves Gemini 429 rate limits as a client-visible quota error', async () => {
-  const response = await withFetch(async () => Response.json({ error: { message: 'Rate limit exceeded (10 requests per day on Free Tier).' } }, { status: 429 }), () => voice({ request: request('/api/voice', { text: 'Short narration.' }), env: { GEMINI_API_KEY: 'test-key' } }));
-  const body = await response.json();
-  assert.equal(response.status, 429);
-  assert.match(body.error, /limite de requêtes Gemini/i);
-  assert.match(body.detail, /10 requests per day/i);
+test('voice uses the free Google fallback after Gemini reaches its quota', async () => {
+  const audioBytes = Uint8Array.from([73, 68, 51, 4, 0, 0]);
+  const response = await withFetch(async (url) => String(url).includes('translate.google.com')
+    ? new Response(audioBytes, { status: 200, headers: { 'content-type': 'audio/mpeg' } })
+    : Response.json({ error: { message: 'Rate limit exceeded (10 requests per day on Free Tier).' } }, { status: 429 }), () => voice({ request: request('/api/voice', { text: 'Short narration.' }), env: { GEMINI_API_KEY: 'test-key' } }));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('x-voice-provider'), 'google-translate-free');
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), audioBytes);
 });
 
 test('voice falls back to Cloudflare Aura-2 after Gemini fails and labels the audio provider', async () => {

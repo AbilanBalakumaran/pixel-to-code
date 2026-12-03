@@ -612,10 +612,13 @@ function App() {
       setVoiceArchiveSaved(archivedAudio);
       setVoicePlaying(false);
       setVoicePaused(false);
-      const usedFallback = tracks.some((track) => track.provider === 'cloudflare-aura-2');
-      notify(usedFallback
-        ? `Voix off prête avec Cloudflare Aura‑2 · Gemini sera retenté en premier à la prochaine génération.`
-        : `Voix off prête avec Gemini · ${groups.length} plans calés sur les phrases, sans titres d’étapes.`);
+      const usedCloudflareFallback = tracks.some((track) => track.provider === 'cloudflare-aura-2');
+      const usedFreeFallback = tracks.some((track) => track.provider === 'google-translate-free');
+      notify(usedFreeFallback
+        ? `Voix off prête avec la voix gratuite de secours · Gemini et Cloudflare seront retentés en premier à la prochaine génération.`
+        : usedCloudflareFallback
+          ? `Voix off prête avec Cloudflare Aura‑2 · Gemini sera retenté en premier à la prochaine génération.`
+          : `Voix off prête avec Gemini · ${groups.length} plans calés sur les phrases, sans titres d’étapes.`);
     } catch (error) {
       setVoiceReady(false);
       const message = error.message || 'connexion au serveur échouée.';

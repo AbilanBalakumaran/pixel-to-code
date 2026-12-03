@@ -19,7 +19,7 @@ Ouvrir `http://localhost:3000`.
 - `TAVILY_API_KEY` active la collecte réelle des résultats web côté serveur.
 - `GEMINI_API_KEY` active la génération d’analyse côté serveur.
 - Sans ces clés, l’application utilise un jeu de données de démonstration afin de rester testable.
-- La voix off de production passe par Gemini TTS avec `GEMINI_API_KEY` ; le modèle par défaut est `gemini-3.8-flash-tts` et `GEMINI_TTS_MODEL` peut choisir `gemini-3.8-flash-lite-tts`.
+- La voix off essaie Gemini TTS avec `GEMINI_API_KEY`, puis Cloudflare Workers AI Aura‑2, puis une voix Google Translate gratuite sans clé. Le dernier recours est best-effort et sa disponibilité dépend du service public ; le navigateur indique lorsqu’il a été utilisé.
 - L’analyse utilise `gemini-3.5-flash-lite` par défaut. `GEMINI_MODEL` peut être réglé sur `gemini-3.8-flash` ou `gemini-3.5-flash-lite`.
 - La route `/api/health` indique dans l’interface si Tavily, Gemini ou le fournisseur audio sont configurés.
 

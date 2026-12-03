@@ -50,13 +50,55 @@ async function generateCloudflare(text, env) {
   return audioResponse(audio, 'audio/mpeg', 'cloudflare-aura-2');
 }
 
+function splitFreeTtsText(text, maxLength = 180) {
+  const words = text.split(/\s+/u).filter(Boolean);
+  const chunks = [];
+  let current = '';
+  for (const word of words) {
+    const next = current ? `${current} ${word}` : word;
+    if (current && next.length > maxLength) {
+      chunks.push(current);
+      current = word;
+    } else {
+      current = next;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks.length ? chunks : [text];
+}
+
+async function generateFreeGoogle(text) {
+  const chunks = splitFreeTtsText(text);
+  const audioParts = await Promise.all(chunks.map(async (chunk) => {
+    const endpoint = new URL('https://translate.google.com/translate_tts');
+    endpoint.searchParams.set('ie', 'UTF-8');
+    endpoint.searchParams.set('client', 'tw-ob');
+    endpoint.searchParams.set('tl', 'en');
+    endpoint.searchParams.set('q', chunk);
+    const response = await fetch(endpoint, {
+      signal: AbortSignal.timeout(20_000),
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+    });
+    if (!response.ok) throw new Error(`Google TTS ${response.status}`);
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.startsWith('audio/')) throw new Error('Google TTS n’a pas renvoyé de piste audio.');
+    return new Uint8Array(await response.arrayBuffer());
+  }));
+  const totalLength = audioParts.reduce((total, part) => total + part.length, 0);
+  const bytes = new Uint8Array(totalLength);
+  let offset = 0;
+  for (const part of audioParts) {
+    bytes.set(part, offset);
+    offset += part.length;
+  }
+  return audioResponse(bytes, 'audio/mpeg', 'google-translate-free');
+}
+
 export async function onRequestPost({ request, env }) {
   const body = await request.json().catch(() => ({}));
   const text = cleanNarration(body.text);
   if (!text) return json({ error: 'Le script est vide.' }, 400);
   if (text.length > 12000) return json({ error: 'Le script est trop long pour une seule génération vocale. Réduisez-le à 12 000 caractères maximum.' }, 413);
-  if (!env.GEMINI_API_KEY && !env.AI?.run) return json({ error: 'Aucun moteur vocal n’est configuré. Configurez Gemini ou la liaison Workers AI de Cloudflare.' }, 503);
-
   let geminiError = null;
   if (env.GEMINI_API_KEY) {
     try {
@@ -66,25 +108,25 @@ export async function onRequestPost({ request, env }) {
     }
   }
 
+  let cloudflareError = null;
   if (env.AI?.run) {
     try {
       // Gemini is retried first on every request, so Aura-2 is only a fallback.
       // The next narration automatically returns to Gemini as soon as it recovers.
       return await generateCloudflare(text, env);
     } catch (fallbackError) {
-      const detail = [geminiError?.message, `Cloudflare Aura-2 : ${String(fallbackError?.message || 'erreur inconnue').slice(0, 300)}`].filter(Boolean).join(' — ');
-      return json({ error: 'Gemini et la voix de secours Cloudflare sont indisponibles.', detail }, 502);
+      cloudflareError = fallbackError;
     }
   }
 
-  const timedOut = geminiError?.name === 'TimeoutError' || geminiError?.name === 'AbortError';
-  const rateLimited = Number(geminiError?.status) === 429;
-  const detail = timedOut ? 'Délai maximal de 55 secondes dépassé.' : String(geminiError?.message || 'Erreur inconnue').slice(0, 400);
-  const status = timedOut ? 504 : rateLimited ? 429 : 502;
-  const message = timedOut
-    ? 'La génération vocale a dépassé le délai autorisé.'
-    : rateLimited
-      ? 'La limite de requêtes Gemini pour la voix off est atteinte et aucune voix de secours Cloudflare n’est configurée.'
-      : 'La génération vocale Gemini a échoué et aucune voix de secours Cloudflare n’est configurée.';
-  return json({ error: message, detail }, status);
+  try {
+    return await generateFreeGoogle(text);
+  } catch (freeError) {
+    const detail = [
+      geminiError?.message,
+      cloudflareError && `Cloudflare Aura-2 : ${String(cloudflareError.message || 'erreur inconnue').slice(0, 300)}`,
+      `Google TTS gratuit : ${String(freeError?.message || 'erreur inconnue').slice(0, 300)}`,
+    ].filter(Boolean).join(' — ');
+    return json({ error: 'Les trois moteurs de voix sont indisponibles.', detail }, 502);
+  }
 }
