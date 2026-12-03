@@ -377,7 +377,7 @@ function App() {
     setSourceUpdatedAt('');
     setSourceStatus('');
     setSourceSearchStarted(false);
-    setScenes(withLibraryImages(SCENES.map(resetSceneImage), currentAnime.title));
+    setScenes(withLibraryImages(SCENES.map(resetSceneImage), currentAnime.title, { requireTagMatch: true }));
     setView('studio');
     setSection('production');
     setStage('collect');
@@ -410,7 +410,7 @@ function App() {
     setReplacingSceneIds(new Set());
     setImageSearchBusy(false);
     setImageSearchDone(false);
-    setScenes((current) => withLibraryImages(current.map(resetSceneImage), title));
+    setScenes((current) => withLibraryImages(current.map(resetSceneImage), title, { requireTagMatch: true }));
     setAnime((current) => ({ ...current, title, coverUrl: animeIdentity(title) === animeIdentity(DEMO_ANIME.title) ? DEMO_ANIME.coverUrl : '' }));
     setQuery((current) => `${title} — ${current.split(' — ').slice(1).join(' — ') || 'anime forum discussion'}`);
     setSources([]);
@@ -1071,7 +1071,7 @@ function App() {
     setVoiceValidated(snapshot.voiceValidated);
     setVoiceProvider(VOICE_PROVIDER_OPTIONS.some((option) => option.id === snapshot.voiceProvider) ? snapshot.voiceProvider : 'google-translate-free');
     const scenesToRestore = snapshot.scenes.length ? snapshot.scenes : SCENES.map(resetSceneImage);
-    const restoredScenes = withLibraryImages(scenesToRestore.map((scene) => restoreSceneImage(scene, animeTitle)), animeTitle);
+    const restoredScenes = withLibraryImages(scenesToRestore.map((scene) => restoreSceneImage(scene, animeTitle)), animeTitle, { requireTagMatch: true });
     setScenes(restoredScenes);
     setImagesValidated(Boolean(snapshot.imagesValidated && restoredScenes.length && restoredScenes.every((scene) => scene.imageUrl)));
     setImageSearchDone(snapshot.imageSearchDone);

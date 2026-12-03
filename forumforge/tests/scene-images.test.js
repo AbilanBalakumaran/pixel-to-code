@@ -90,6 +90,18 @@ test('Dragon Ball local images are accepted and old CDN scenes migrate to bundle
   assert.equal(migrated.imageSource, 'search');
 });
 
+test('strict production mode leaves a scene empty when no local image tag matches its subject', () => {
+  const subjects = [
+    { id: 1, title: 'Gojo at Shibuya', narration: 'Satoru Gojo faces the crisis.' },
+    { id: 2, title: 'A Sukuna battle', narration: 'Sukuna enters the combat.' },
+    { id: 3, title: 'Unrelated ending theory', narration: 'Fans debate an abstract ending.' },
+  ];
+  const filled = withLibraryImages(subjects, 'Jujutsu Kaisen', { requireTagMatch: true });
+  assert.ok(filled[0].imageUrl.endsWith('/06.jpg'));
+  assert.ok(filled[1].imageUrl.endsWith('/02.jpg'));
+  assert.equal(filled[2].imageUrl, '');
+});
+
 test('restoring a legacy gallery removes all unverified images', () => {
   const legacy = { ...scene, imageSource: undefined };
   const restored = restoreSceneImage(legacy, 'One Piece');

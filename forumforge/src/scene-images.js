@@ -107,14 +107,15 @@ export function withLibraryImages(scenes, anime, options = {}) {
       seed: options.seed,
       excludeUrls: globallyExcluded,
       usedUrls: [...usedInThisVideo],
+      requireTagMatch: options.requireTagMatch === true,
     });
-    const fallback = fresh.length ? fresh : libraryImagesForScene(anime, scene, offset, {
+    const fallback = fresh.length || options.requireTagMatch === true ? fresh : libraryImagesForScene(anime, scene, offset, {
       seed: options.seed,
       usedUrls: [...usedInThisVideo],
     });
     let selected = fallback.find((image) => !usedInThisVideo.has(image.url) && image.url !== previousUrl);
     if (!selected) {
-      const recycle = libraryImagesForScene(anime, scene, offset, { seed: options.seed });
+      const recycle = libraryImagesForScene(anime, scene, offset, { seed: options.seed, requireTagMatch: options.requireTagMatch === true });
       selected = recycle.find((image) => image.url !== previousUrl);
     }
     if (selected) usedInThisVideo.add(selected.url);

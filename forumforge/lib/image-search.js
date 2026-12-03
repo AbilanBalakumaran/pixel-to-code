@@ -323,13 +323,10 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, 
   if (useLibrary && identity && libraryImagesForScene(identity.title, {}).length) {
     const seed = body?.seed ?? body?.generationId ?? body?.videoId ?? '';
     const globallyUsed = new Set();
-    return { status: 200, body: {
-      mode: 'curated-library',
-      limitation: 'Images vérifiées de la série, servies directement par le site ; sélectionnez le plan pour changer de visuel.',
-      imagesByScene: scenes.map((scene, index) => {
+    const libraryResults = scenes.map((scene, index) => {
         const sceneOffset = Number.isInteger(Number(scene?.id)) && Number(scene.id) > 0 ? Number(scene.id) - 1 : index;
         const sceneExcluded = [...globalExcluded, ...(Array.isArray(scene?.excludeUrls) ? scene.excludeUrls : [])];
-        const choices = libraryImagesForScene(identity.title, scene, sceneOffset, { seed, excludeUrls: sceneExcluded, usedUrls: globallyUsed });
+        const choices = libraryImagesForScene(identity.title, scene, sceneOffset, { seed, excludeUrls: sceneExcluded, usedUrls: globallyUsed, requireTagMatch: true });
         // If prior renders and this scene's history exhausted the pool, relax old
         // exclusions but still avoid the image currently on screen. Rank the
         // reserve against the phrase again so the fallback stays scene-relevant.
@@ -341,6 +338,7 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, 
           seed,
           excludeUrls: scene?.currentImageUrl ? [scene.currentImageUrl] : [],
           usedUrls: globallyUsed,
+          requireTagMatch: true,
         });
         const selection = available[0];
         if (selection) globallyUsed.add(selection.url);
@@ -351,10 +349,15 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, 
           suggestions: ordered.slice(1).map((entry) => entry.url),
           reason: selection ? 'ok' : 'no_unused_library_images', validation: 'curated-library',
         };
-      }),
+      });
+    if (libraryResults.some((result) => result.images.length)) return { status: 200, body: {
+      mode: 'curated-library',
+      limitation: 'Images vérifiées de la série et retenues uniquement quand les tags correspondent à la phrase du plan.',
+      imagesByScene: libraryResults,
     } };
   }
-  if (useCatalog) {
+  const hasSceneSubject = scenes.some((scene) => [scene?.title, scene?.narration, scene?.description].some((value) => clean(value, 300)));
+  if (useCatalog && !hasSceneSubject) {
     try {
       const catalog = await findAnimeCatalogImages(requestedAnime, identity, { fetchImpl });
       if (catalog) return { status: 200, body: {

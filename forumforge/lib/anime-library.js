@@ -72,7 +72,8 @@ export function libraryImagesForScene(title, scene, offset = 0, options = {}) {
   const ranked = rotated.map((entry, index) => ({ entry, index, score: entry.tags.filter(matchesTag).length,
     tie: hashSeed(`${seed}:${entry.url}`) }));
   const used = new Set(options.usedUrls || []);
-  return ranked
+  const relevant = options.requireTagMatch ? ranked.filter(({ score }) => score > 0) : ranked;
+  return relevant
     .sort((a, b) => Number(used.has(a.entry.url)) - Number(used.has(b.entry.url)) || b.score - a.score || a.tie - b.tie || a.index - b.index)
     .map(({ entry }) => entry)
     .filter((entry) => !excluded.has(entry.url));
