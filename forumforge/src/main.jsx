@@ -739,6 +739,9 @@ function App() {
       // Une invocation Pages par scène évite d’accumuler les fetch Tavily,
       // téléchargements CDN et vérifications Gemini dans le quota Cloudflare.
       for (let offset = 0; offset < targetScenes.length; offset += 1) {
+        // Un court intervalle explicite espace aussi les appels successifs
+        // même si la réponse précédente revient quasi instantanément.
+        if (offset > 0) await new Promise((resolve) => setTimeout(resolve, 400));
         if (epoch !== imageEpoch.current) return;
         const batch = targetScenes.slice(offset, offset + 1);
         let response;
