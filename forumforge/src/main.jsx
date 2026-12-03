@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, withLibraryImages } from './scene-images.js';
-import { saveVideoArchive, loadVideoArchive } from './video-archive.js';
+import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
+import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
 import { preloadSceneImages } from './video-images.js';
 import { selectAnimeSources } from '../lib/source-selection.js';
 import { narrationGroups } from '../lib/narration.js';
@@ -166,6 +167,7 @@ function App() {
   const [voicePlaying, setVoicePlaying] = useState(false);
   const [voicePaused, setVoicePaused] = useState(false);
   const [voiceReady, setVoiceReady] = useState(false);
+  const [voiceArchiveSaved, setVoiceArchiveSaved] = useState(false);
   const [voiceAudioUrl, setVoiceAudioUrl] = useState('');
   const voiceAudioRef = useRef(null);
   const voiceCache = useRef(new Map());
@@ -202,9 +204,6 @@ function App() {
   const [hydrated, setHydrated] = useState(false);
   const [generationHistory, setGenerationHistory] = useState([]);
   const [imageUseHistory, setImageUseHistory] = useState({});
-  const [expandedHistoryId, setExpandedHistoryId] = useState('');
-  const [historyVideoUrls, setHistoryVideoUrls] = useState({});
-  const [historyVideoLoading, setHistoryVideoLoading] = useState('');
   const activeGenerationId = useRef('');
   const [musicVolume, setMusicVolume] = useState(0.08);
   const [renderedMusicVolume, setRenderedMusicVolume] = useState(null);
@@ -342,6 +341,24 @@ function App() {
     }
   }, [analysis, anime, generationHistory, hydrated, imageUseHistory, musicVolume, query, scenes, script, scriptReady, selectedIds, sources, stage, targetDurationSeconds]);
 
+  useEffect(() => {
+    const id = activeGenerationId.current;
+    if (!hydrated || !id || !scriptReady) return;
+    const snapshot = createProjectSnapshot({
+      query, sources, selectedIds: [...selectedIds], analysis, script, scriptReady, scriptValidated,
+      anime, targetDurationSeconds, stage, wizardStep, voiceReady, voiceValidated, voiceTimeline,
+      voicedScript, voiceArchiveSaved, imagesValidated, imageSearchDone, scenes, videoTitle,
+      renderedMusicVolume, musicVolume,
+    });
+    setGenerationHistory((current) => {
+      const index = current.findIndex((entry) => entry.id === id);
+      if (index < 0 || JSON.stringify(current[index].snapshot) === JSON.stringify(snapshot)) return current;
+      const updated = [...current];
+      updated[index] = { ...updated[index], snapshot };
+      return updated;
+    });
+  }, [analysis, anime, hydrated, imageSearchDone, imagesValidated, musicVolume, query, renderedMusicVolume, scenes, script, scriptReady, scriptValidated, selectedIds, sources, stage, targetDurationSeconds, videoTitle, voiceArchiveSaved, voiceReady, voiceTimeline, voiceValidated, voicedScript, wizardStep]);
+
   function notify(message) {
     setToast(message);
   }
@@ -372,6 +389,7 @@ function App() {
     setVoiceValidated(false);
     setImagesValidated(false);
     setVoiceReady(false);
+    setVoiceArchiveSaved(false);
     setVoicePaused(false);
     setVideoUrl('');
     setVideoTitle('');
@@ -399,6 +417,7 @@ function App() {
     setVoiceValidated(false);
     setImagesValidated(false);
     setVoiceReady(false);
+    setVoiceArchiveSaved(false);
     setVideoUrl('');
     setVideoTitle('');
     setThumbnailImages([]);
@@ -496,6 +515,7 @@ function App() {
     setImagesValidated(false);
     setWizardStep('script');
     setVoiceReady(false);
+    setVoiceArchiveSaved(false);
     setVoiceTimeline([]);
     setVoiceAudioUrl('');
     setRenderedMusicVolume(null);
@@ -518,6 +538,7 @@ function App() {
     setVoiceValidated(false);
     setImagesValidated(false);
     setVoiceReady(false);
+    setVoiceArchiveSaved(false);
     setVoiceProgress(`0 / ${groups.length} phrases`);
     try {
       audioContext = new AudioContext({ sampleRate: 24000 });
@@ -575,6 +596,15 @@ function App() {
       if (epoch !== imageEpoch.current) return;
       const assembled = assembleSentenceAudio(tracks);
       const blob = new Blob([encodeMonoWav(assembled.samples, assembled.sampleRate)], { type: 'audio/wav' });
+      let archivedAudio = false;
+      if (activeGenerationId.current) {
+        try {
+          await saveVoiceArchive(activeGenerationId.current, blob);
+          archivedAudio = true;
+        } catch (archiveError) {
+          console.warn('[voice archive]', archiveError);
+        }
+      }
       setVoiceAudioUrl(URL.createObjectURL(blob));
       setVoiceTimeline(assembled.timeline);
       setVoicedScript(spokenText);
@@ -585,6 +615,7 @@ function App() {
       setImageSearchDone(false);
       setVideoUrl('');
       setVoiceReady(true);
+      setVoiceArchiveSaved(archivedAudio);
       setVoicePlaying(false);
       setVoicePaused(false);
       const usedFallback = tracks.some((track) => track.provider === 'cloudflare-aura-2');
@@ -983,51 +1014,62 @@ function App() {
     }
   }
 
-  async function loadHistoryVideo(entry) {
-    if (!entry.hasVideo || historyVideoUrls[entry.id] || historyVideoLoading) return;
-    setHistoryVideoLoading(entry.id);
-    try {
-      const blob = await loadVideoArchive(entry.id);
-      if (!blob || !blob.size) throw new Error('Fichier vidéo absent de l’archive locale.');
-      setHistoryVideoUrls((current) => ({ ...current, [entry.id]: URL.createObjectURL(blob) }));
-    } catch (error) {
-      notify(error.message || 'Impossible de lire la vidéo de l’historique.');
-    } finally {
-      setHistoryVideoLoading('');
-    }
-  }
-
-  function restoreGeneration(entry) {
-    activeGenerationId.current = entry.id;
-    imageEpoch.current += 1;
+  async function restoreGeneration(entry) {
+    const snapshot = readProjectSnapshot(entry);
+    const restoreEpoch = imageEpoch.current + 1;
+    imageEpoch.current = restoreEpoch;
     imageLocks.current.clear();
     imageVersions.current.clear();
     setImageSearchBusy(false);
     setReplacingSceneIds(new Set());
+    let voiceBlob = null;
+    let videoBlob = null;
+    [voiceBlob, videoBlob] = await Promise.all([
+      snapshot.voiceArchiveSaved ? loadVoiceArchive(entry.id).catch(() => null) : Promise.resolve(null),
+      entry.hasVideo ? loadVideoArchive(entry.id).catch(() => null) : Promise.resolve(null),
+    ]);
+    if (restoreEpoch !== imageEpoch.current) return;
+    activeGenerationId.current = entry.id;
     animeManuallySelected.current = true;
-    setAnime((current) => ({ ...current, title: entry.anime, coverUrl: '' }));
-    setQuery(entry.query || `${entry.anime} — archive`);
-    setAnalysis({ ...DEMO_ANALYSIS, angle: entry.angle || DEMO_ANALYSIS.angle, suggestedTitle: entry.suggestedTitle || fallbackVideoTitle(entry.anime), script: entry.script });
-    setScript(entry.script);
-    setScriptReady(true);
-    setScriptValidated(false);
-    setVoiceValidated(false);
-    setImagesValidated(false);
-    setTargetDurationSeconds(VIDEO_DURATION_OPTIONS.includes(Number(entry.durationSeconds)) ? Number(entry.durationSeconds) : 60);
-    setVoiceReady(false);
-    setVoiceTimeline([]);
-    setVoicedScript('');
-    setVoiceAudioUrl('');
+    const animeTitle = snapshot.anime?.title || entry.anime || '';
+    setAnime({ ...EMPTY_ANIME, ...snapshot.anime, title: animeTitle });
+    setQuery(snapshot.query || `${animeTitle} — archive`);
+    setSources(snapshot.sources);
+    setSelectedIds(new Set(snapshot.selectedIds));
+    setAnalysis(snapshot.analysis);
+    setScript(snapshot.script);
+    setScriptReady(snapshot.scriptReady);
+    setScriptValidated(snapshot.scriptValidated);
+    setVoiceValidated(snapshot.voiceValidated);
+    const scenesToRestore = snapshot.scenes.length ? snapshot.scenes : SCENES.map(resetSceneImage);
+    const restoredScenes = withLibraryImages(scenesToRestore.map((scene) => restoreSceneImage(scene, animeTitle)), animeTitle);
+    setScenes(restoredScenes);
+    setImagesValidated(Boolean(snapshot.imagesValidated && restoredScenes.length && restoredScenes.every((scene) => scene.imageUrl)));
+    setImageSearchDone(snapshot.imageSearchDone);
+    setTargetDurationSeconds(VIDEO_DURATION_OPTIONS.includes(Number(snapshot.targetDurationSeconds)) ? Number(snapshot.targetDurationSeconds) : 60);
+    setStage(snapshot.stage);
+    setVoiceReady(Boolean(snapshot.voiceReady && voiceBlob?.size));
+    setVoiceArchiveSaved(Boolean(voiceBlob?.size));
+    setVoiceTimeline(snapshot.voiceTimeline);
+    setVoicedScript(snapshot.voicedScript);
+    if (voiceAudioUrl) URL.revokeObjectURL(voiceAudioUrl);
+    setVoiceAudioUrl(voiceBlob?.size ? URL.createObjectURL(voiceBlob) : '');
     if (videoUrl) URL.revokeObjectURL(videoUrl);
-    setVideoUrl('');
-    setVideoTitle('');
+    const restoredVideoUrl = videoBlob?.size ? URL.createObjectURL(videoBlob) : '';
+    setVideoUrl(restoredVideoUrl);
+    const restoredTitle = snapshot.videoTitle || entry.videoTitle || entry.suggestedTitle || fallbackVideoTitle(animeTitle);
+    setVideoTitle(restoredTitle);
     setThumbnailImages([]);
-    setRenderedMusicVolume(null);
-    setScenes(withLibraryImages(SCENES.map(resetSceneImage), entry.anime));
-    setImageSearchDone(false);
-    setWizardStep('script');
-    requestAnimationFrame(() => document.getElementById('production-step-script')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-    notify('Ancien script restauré dans la fiche · la voix et la vidéo sont à régénérer.');
+    setRenderedMusicVolume(snapshot.renderedMusicVolume);
+    setMusicVolume(snapshot.musicVolume);
+    const restoredStep = snapshot.wizardStep || 'script';
+    setWizardStep(restoredStep);
+    setView('studio');
+    requestAnimationFrame(() => document.getElementById(`production-step-${restoredStep}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    if (!snapshot.version) notify('Ancien projet restauré · les étapes non archivées peuvent être reprises depuis la fiche.');
+    else if (snapshot.voiceReady && !voiceBlob?.size) notify('Fiche restaurée. La piste audio n’est plus disponible localement; vous pouvez régénérer la voix.');
+    else if (entry.hasVideo && !videoBlob?.size) notify('Fiche restaurée. Le rendu vidéo n’est plus disponible dans l’archive locale.');
+    else notify('Projet restauré avec ses étapes, ses scènes et ses médias archivés.');
   }
 
   async function searchArticles() {
@@ -1106,8 +1148,32 @@ function App() {
       setBusy(false);
     }
   }
+  if (view === 'history') return <div className="wizard-shell">
+    <header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><button type="button" className="back-link" onClick={() => setView('studio')}>← Retour au studio</button></header>
+    <main className="history-page">
+      <div className="history-page-heading"><span className="kicker">ARCHIVE LOCALE · {generationHistory.length} / 15</span><h1>Historique des générations</h1><p>Sélectionnez un projet pour retrouver sa fiche de production, ses étapes validées, ses scènes et ses médias conservés sur cet appareil.</p></div>
+      <div className="history-layout">
+        <aside className="history-sidebar" aria-label="Projets archivés"><div className="history-sidebar-heading">PROJETS RÉCENTS</div>
+          {!generationHistory.length && <p className="history-empty">Aucun projet archivé pour le moment. Les générations apparaîtront ici.</p>}
+          {generationHistory.map((entry) => {
+            const snapshot = readProjectSnapshot(entry);
+            const date = entry.createdAt ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.createdAt)) : 'Date inconnue';
+            const progress = [snapshot.scriptReady, snapshot.voiceValidated, snapshot.imagesValidated, Boolean(entry.hasVideo)].filter(Boolean).length;
+            return <button type="button" className="history-project" key={entry.id} onClick={() => void restoreGeneration(entry)}>
+              <span className="history-project-date">{date}</span><strong>{entry.anime || 'Anime'} · {entry.sourceTitle || 'Projet vidéo'}</strong>
+              <span className="history-project-meta">{progress}/4 étapes · {entry.hasVideo ? 'vidéo archivée' : 'sans rendu vidéo'}</span>
+              <span className="history-project-open">Ouvrir la fiche complète <Icon name="arrow" size={14}/></span>
+            </button>;
+          })}
+        </aside>
+        <section className="history-welcome"><span className="history-welcome-mark">FF/</span><h2>Vos projets, étape par étape.</h2><p>Chaque projet s’ouvre dans l’atelier avec son script, ses sources, son storyboard, ses validations et, lorsqu’ils sont encore présents sur cet appareil, la voix off et le rendu vidéo.</p><div className="history-step-chips"><span>01 · Script</span><span>02 · Voix</span><span>03 · Images</span><span>04 · Rendu</span></div></section>
+      </div>
+    </main>
+    {toast && <div className="toast">{toast}</div>}
+  </div>;
+
   return <div className="wizard-shell">
-    <header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><span className="wizard-format">ANIME VIDEO · 16:9</span></header>
+    <header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique <span>{generationHistory.length}</span></button><span className="wizard-format">ANIME VIDEO · 16:9</span></div></header>
     <main className="wizard-main">
       {anime.title.trim() && <div className="wizard-progress" aria-label="Étapes de production">{wizardSteps.map((step, index) => <button type="button" className={`wizard-progress-item ${wizardStep === step.id ? 'active' : ''} ${step.done ? 'done' : ''}`} disabled={busy || renderingVideo} onClick={() => jumpToStep(step.id)} key={step.id}><span>0{index + 1}</span><b>{step.label}</b></button>)}</div>}
       <section className={`wizard-anime ${!anime.coverUrl ? 'without-cover' : ''}`}>
@@ -1170,14 +1236,6 @@ function App() {
           </> : <p className="step-note">La vidéo finale s’affichera ici après le rendu.</p>}
         </section>}
       </div>}
-      <section className="generation-history" aria-labelledby="generation-history-title">
-        <div className="history-heading"><div><span className="kicker">ARCHIVE LOCALE</span><h2 id="generation-history-title">Historique des générations</h2></div><span>{generationHistory.length} / 15</span></div>
-        {!generationHistory.length && <p className="step-note">Les scripts générés apparaîtront ici. L’historique reste consultable après rechargement de la page.</p>}
-        <div className="history-list">{generationHistory.map((entry) => <article className="history-entry" key={entry.id}>
-          <button className="history-toggle" type="button" aria-expanded={expandedHistoryId === entry.id} onClick={() => { const opening = expandedHistoryId !== entry.id; setExpandedHistoryId(opening ? entry.id : ''); if (opening && entry.hasVideo) void loadHistoryVideo(entry); }}><span className="history-date">{new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.createdAt))}</span><b>{entry.anime} · {entry.sourceTitle || 'Script vidéo'}</b><Icon name="chevron" size={16}/></button>
-          {expandedHistoryId === entry.id && <div className="history-body">{entry.angle && <p>{entry.angle}</p>}{entry.sourceUrl && <a href={entry.sourceUrl} target="_blank" rel="noreferrer">Source d’origine : {entry.sourceTitle}</a>}{entry.hasVideo && <div className="history-video"><b>Rendu vidéo · {entry.renderedAt ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.renderedAt)) : 'archivé'}</b>{historyVideoUrls[entry.id] ? <><video className="final-video" controls preload="metadata" src={historyVideoUrls[entry.id]} /><a className="secondary-action" href={historyVideoUrls[entry.id]} download={`${entry.anime || 'anime'}-video.webm`}>Télécharger cette vidéo</a></> : <button className="secondary-action" type="button" disabled={historyVideoLoading === entry.id} onClick={() => void loadHistoryVideo(entry)}>{historyVideoLoading === entry.id ? 'Chargement…' : 'Afficher le rendu vidéo'}</button>}</div>}<pre>{entry.script}</pre><button className="secondary-action" type="button" onClick={() => restoreGeneration(entry)}>Restaurer ce script dans la fiche</button></div>}
-        </article>)}</div>
-      </section>
     </main>
     {toast && <div className="toast">{toast}</div>}
   </div>;

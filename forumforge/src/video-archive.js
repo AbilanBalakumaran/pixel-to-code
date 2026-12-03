@@ -43,3 +43,13 @@ export function deleteVideoArchive(id, indexedDB) {
   if (!id) return Promise.resolve();
   return withStore('readwrite', (store) => store.delete(String(id)), indexedDB);
 }
+
+export function saveVoiceArchive(id, blob, indexedDB) {
+  if (!id || !(blob instanceof Blob) || !blob.size) return Promise.reject(new TypeError('Piste vocale invalide.'));
+  return withStore('readwrite', (store) => store.put(blob, `voice:${String(id)}`), indexedDB);
+}
+
+export function loadVoiceArchive(id, indexedDB) {
+  if (!id) return Promise.resolve(null);
+  return withStore('readonly', (store) => store.get(`voice:${String(id)}`), indexedDB);
+}

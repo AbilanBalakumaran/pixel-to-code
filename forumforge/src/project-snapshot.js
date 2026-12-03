@@ -1,0 +1,84 @@
+const SNAPSHOT_VERSION = 1;
+
+function safeScene(scene) {
+  if (!scene || typeof scene !== 'object') return scene;
+  const imageUrl = String(scene.imageUrl || '');
+  return {
+    ...scene,
+    // Object URLs and inline uploads are session-scoped or too large for localStorage.
+    imageUrl: imageUrl.startsWith('blob:') || imageUrl.startsWith('data:') ? '' : imageUrl,
+  };
+}
+
+export function createProjectSnapshot(state) {
+  return {
+    version: SNAPSHOT_VERSION,
+    query: state.query || '',
+    sources: Array.isArray(state.sources) ? state.sources : [],
+    selectedIds: Array.isArray(state.selectedIds) ? state.selectedIds : [],
+    analysis: state.analysis || {},
+    script: state.script || '',
+    scriptReady: Boolean(state.scriptReady),
+    scriptValidated: Boolean(state.scriptValidated),
+    anime: state.anime || { title: '' },
+    targetDurationSeconds: Number(state.targetDurationSeconds) || 60,
+    stage: state.stage || 'collect',
+    wizardStep: state.wizardStep || 'script',
+    voiceReady: Boolean(state.voiceReady),
+    voiceValidated: Boolean(state.voiceValidated),
+    voiceTimeline: Array.isArray(state.voiceTimeline) ? state.voiceTimeline : [],
+    voicedScript: state.voicedScript || '',
+    voiceArchiveSaved: Boolean(state.voiceArchiveSaved),
+    imagesValidated: Boolean(state.imagesValidated),
+    imageSearchDone: Boolean(state.imageSearchDone),
+    scenes: Array.isArray(state.scenes) ? state.scenes.map(safeScene) : [],
+    videoTitle: state.videoTitle || '',
+    renderedMusicVolume: state.renderedMusicVolume ?? null,
+    musicVolume: Number.isFinite(Number(state.musicVolume)) ? Number(state.musicVolume) : 0.08,
+  };
+}
+
+export function readProjectSnapshot(entry) {
+  const snapshot = entry?.snapshot;
+  if (snapshot && snapshot.version === SNAPSHOT_VERSION) {
+    return {
+      ...snapshot,
+      sources: Array.isArray(snapshot.sources) ? snapshot.sources : [],
+      selectedIds: Array.isArray(snapshot.selectedIds) ? snapshot.selectedIds : [],
+      scenes: Array.isArray(snapshot.scenes) ? snapshot.scenes : [],
+      voiceTimeline: Array.isArray(snapshot.voiceTimeline) ? snapshot.voiceTimeline : [],
+      anime: snapshot.anime || { title: entry.anime || '' },
+      analysis: snapshot.analysis || { angle: entry.angle || '', script: entry.script || '', suggestedTitle: entry.suggestedTitle || '' },
+      script: snapshot.script ?? entry.script ?? '',
+      query: snapshot.query ?? entry.query ?? '',
+      targetDurationSeconds: Number(snapshot.targetDurationSeconds || entry.durationSeconds) || 60,
+    };
+  }
+
+  // Legacy history entries only stored the generated script and its source metadata.
+  return {
+    version: 0,
+    query: entry?.query || '',
+    sources: entry?.sourceTitle || entry?.sourceUrl ? [{ id: entry.id, title: entry.sourceTitle || '', url: entry.sourceUrl || '', anime: entry.anime || '' }] : [],
+    selectedIds: [],
+    analysis: { angle: entry?.angle || '', ideas: [], tensions: [], script: entry?.script || '', suggestedTitle: entry?.suggestedTitle || '' },
+    script: entry?.script || '',
+    scriptReady: Boolean(entry?.script),
+    scriptValidated: false,
+    anime: { title: entry?.anime || '', synopsis: '', source: '', confidence: '', coverUrl: '' },
+    targetDurationSeconds: Number(entry?.durationSeconds) || 60,
+    stage: 'collect',
+    wizardStep: 'script',
+    voiceReady: false,
+    voiceValidated: false,
+    voiceTimeline: [],
+    voicedScript: '',
+    voiceArchiveSaved: false,
+    imagesValidated: false,
+    imageSearchDone: false,
+    scenes: [],
+    videoTitle: entry?.videoTitle || entry?.suggestedTitle || '',
+    renderedMusicVolume: null,
+    musicVolume: 0.08,
+  };
+}
