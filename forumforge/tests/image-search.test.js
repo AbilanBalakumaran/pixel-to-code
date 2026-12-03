@@ -250,8 +250,8 @@ test('redirected images still respect excludeUrls and reject unsuitable final UR
   }
 });
 
-test('oversized content-length and oversized streamed images are rejected with a 512 KiB cap', async () => {
-  const oversized = new Uint8Array(512 * 1024 + 1);
+test('oversized content-length and oversized streamed images are rejected with a 256 KiB cap', async () => {
+  const oversized = new Uint8Array(256 * 1024 + 1);
   for (const response of [new Response(PNG, { headers: { 'content-type': 'image/png', 'content-length': '99999999' } }), new Response(oversized, { headers: { 'content-type': 'image/png' } })]) {
     await assert.rejects(downloadCandidateImage(URL_A, { fetchImpl: async () => response }), /image_too_large/);
   }
@@ -315,6 +315,22 @@ test('Cloudflare bypasses article candidates and returns a Tavily image within i
   assert.equal(mock.calls.filter((call) => call.url.includes('generativelanguage.googleapis.com')).length, 1);
   assert.equal(mock.calls.filter((call) => call.url === 'https://api.tavily.com/search').length, 1);
   assert.equal(mock.calls.some((call) => call.url.includes('article-images-')), false);
+});
+
+test('Cloudflare stops after one rejected visual check to stay within its per-request CPU budget', async () => {
+  const second = 'https://static.wikia.nocookie.net/onepiece/images/c/cd/Sanji_scene.png';
+  const mock = mockFetch({
+    images: [candidate(URL_A), candidate(second)],
+    vision: () => verdictResponse({ ...positiveVerdict, sceneMatch: false }),
+  });
+  const response = await withFetch(mock.fetchImpl, () => cloudflareImages({
+    request: cfRequest(requestBody()), env: visionEnv,
+  }));
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.imagesByScene[0].images, []);
+  assert.equal(mock.calls.filter((call) => call.url.includes('generativelanguage.googleapis.com')).length, 1);
 });
 
 test('uncertain, mismatched, malformed and failed visual verdicts fail closed with no metadata fallback', async () => {

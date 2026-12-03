@@ -40,9 +40,8 @@ const IMAGE_HOSTS = new Set([
   'images7.alphacoders.com', 'images8.alphacoders.com',
   'cdn.animecorner.me', 'static.crunchyroll.com', 'static0.cbrimages.com', 'static0.srcdn.com', 'otakukart.com',
 ]);
-// Cloudflare Free Workers allow only 10 ms of CPU per request. Keep candidate
-// payloads small before converting them to Gemini's inline base64 format.
-const MAX_BYTES = 512 * 1024;
+// Keep image buffers small before base64 encoding them into the Gemini request.
+const MAX_BYTES = 256 * 1024;
 const MAX_SCENES = 20;
 const MAX_CANDIDATES = 3;
 const MAX_VISION_CALLS = 8;

@@ -13,7 +13,7 @@ export async function onRequestPost({ request, env }) {
   try {
     // Cloudflare Pages should spend its bounded vision budget on online search;
     // article-extracted URLs often fail visual checks and used to block Tavily fallback.
-    const result = await findStoryboardImages({ ...body, articleImages: [] }, env, { maxVisionCalls: 3 });
+    const result = await findStoryboardImages({ ...body, articleImages: [] }, env, { maxVisionCalls: 1 });
     return json(result.body, result.status);
   } catch (error) {
     const requestId = crypto.randomUUID();
