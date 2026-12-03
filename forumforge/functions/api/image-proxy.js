@@ -15,6 +15,7 @@ const ALLOWED_HOSTS = new Set([
   'images8.alphacoders.com',
   'cdn.animecorner.me',
   'static.crunchyroll.com',
+  'static0.cbrimages.com',
 ]);
 
 export async function onRequestGet({ request }) {
