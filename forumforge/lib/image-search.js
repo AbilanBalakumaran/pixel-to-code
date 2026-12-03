@@ -33,6 +33,8 @@ const IMAGE_HOSTS = new Set([
   'static.wikia.nocookie.net', 'cdn.myanimelist.net',
   'img1.ak.crunchyroll.com', 'imgsrv.crunchyroll.com',
   'images.alphacoders.com', 'images2.alphacoders.com', 'images3.alphacoders.com',
+  'images4.alphacoders.com', 'images5.alphacoders.com', 'images6.alphacoders.com',
+  'images7.alphacoders.com', 'images8.alphacoders.com',
   'cdn.animecorner.me', 'static.crunchyroll.com',
 ]);
 const MAX_BYTES = 3 * 1024 * 1024;

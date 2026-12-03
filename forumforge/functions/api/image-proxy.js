@@ -7,6 +7,11 @@ const ALLOWED_HOSTS = new Set([
   'images.alphacoders.com',
   'images2.alphacoders.com',
   'images3.alphacoders.com',
+  'images4.alphacoders.com',
+  'images5.alphacoders.com',
+  'images6.alphacoders.com',
+  'images7.alphacoders.com',
+  'images8.alphacoders.com',
   'cdn.animecorner.me',
   'static.crunchyroll.com',
 ]);
