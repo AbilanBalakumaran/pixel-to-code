@@ -284,6 +284,21 @@ test('retired Gemini 2.0 Flash configuration is transparently migrated for image
   assert.match(visionCalls[0].url, /models\/gemini-3\.6-flash:generateContent$/);
 });
 
+test('Gemini HTTP 429 retries image verification once with Gemini 3.1 Flash-Lite', async () => {
+  let attempts = 0;
+  const mock = mockFetch({ vision: () => ++attempts === 1
+    ? new Response(JSON.stringify({ error: { message: 'quota exceeded' } }), { status: 429 })
+    : verdictResponse(positiveVerdict) });
+  const { body } = await findStoryboardImages(requestBody(), { ...visionEnv, GEMINI_MODEL: 'gemini-3.6-flash' }, mock);
+  const visionCalls = mock.calls.filter((call) => call.url.includes('generativelanguage.googleapis.com'));
+
+  assert.deepEqual(body.imagesByScene[0].images, [URL_A]);
+  assert.deepEqual(visionCalls.map((call) => call.url.match(/models\/([^:]+):/)[1]), ['gemini-3.6-flash', 'gemini-3.1-flash-lite']);
+  assert.deepEqual(body.diagnostics.events.filter((event) => event.event === 'gemini.model.fallback').map(({ from, to, reason }) => ({ from, to, reason })), [
+    { from: 'gemini-3.6-flash', to: 'gemini-3.1-flash-lite', reason: 'http_429' },
+  ]);
+});
+
 test('ambiguous metadata reaches Gemini rather than being discarded before visual verification', async () => {
   const mock = mockFetch({ images: [candidate(URL_A, 'One Piece animated scene from a manga comparison article')] });
   const { body } = await findStoryboardImages(requestBody(), visionEnv, mock);

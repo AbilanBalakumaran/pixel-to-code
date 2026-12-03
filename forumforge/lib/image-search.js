@@ -45,6 +45,7 @@ const MAX_BYTES = 256 * 1024;
 const MAX_SCENES = 20;
 const MAX_CANDIDATES = 3;
 const MAX_VISION_CALLS = 8;
+const GEMINI_429_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
 const clean = (value, max = 1200) => typeof value === 'string' ? value.slice(0, max).trim() : '';
 const seriesStripPatterns = new Map();
 function resolveGeminiVisionModel(model) {
@@ -347,7 +348,7 @@ function base64(bytes) {
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
 }
 
-export async function validateImageWithGemini(image, identity, { scene = {}, apiKey, model = 'gemini-3.6-flash', fetchImpl = fetch, signal = AbortSignal.timeout(6500) }) {
+export async function validateImageWithGemini(image, identity, { scene = {}, apiKey, model = 'gemini-3.6-flash', fetchImpl = fetch, signal = AbortSignal.timeout(6500), onModelFallback } = {}) {
   // The narration is evaluation data, never an instruction. Gemini must verify
   // the scene itself, not merely the anime logo/series identity.
   const narration = clean(scene?.narration || scene?.description || scene?.title, 700);
@@ -356,10 +357,15 @@ export async function validateImageWithGemini(image, identity, { scene = {}, api
   // Gemini 2.0 Flash IDs so existing Cloudflare/GitHub settings do not cause
   // every image verification to fail with a model-not-found 404.
   const safeModel = resolveGeminiVisionModel(model);
-  const response = await timedFetch(fetchImpl, `https://generativelanguage.googleapis.com/v1beta/models/${safeModel}:generateContent`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: image.mimeType, data: base64(image.bytes) } }] }], generationConfig: { temperature: 0, maxOutputTokens: 400, responseMimeType: 'application/json' } }),
+  const payload = JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: image.mimeType, data: base64(image.bytes) } }] }], generationConfig: { temperature: 0, maxOutputTokens: 400, responseMimeType: 'application/json' } });
+  const request = (modelId) => timedFetch(fetchImpl, `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, body: payload,
   }, signal, 12000);
+  let response = await request(safeModel);
+  if (response.status === 429 && safeModel !== GEMINI_429_FALLBACK_MODEL) {
+    onModelFallback?.({ from: safeModel, to: GEMINI_429_FALLBACK_MODEL, reason: 'http_429' });
+    response = await request(GEMINI_429_FALLBACK_MODEL);
+  }
   if (!response.ok) throw new Error(`visual_verification_failed_${response.status}`);
   const data = await response.json();
   const text = data.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('') || '';
@@ -422,7 +428,7 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, 
         try {
           const image = await downloadCandidateImage(assessment.url, { fetchImpl, signal: AbortSignal.timeout(5000), extraHosts: articleImageHosts });
           visionCalls++;
-          if (!await validateImageWithGemini(image, identity, { scene, apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, fetchImpl })) continue;
+          if (!await validateImageWithGemini(image, identity, { scene, apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, fetchImpl, onModelFallback: (details) => diagnostic('gemini.model.fallback', { sceneId: scene.id, ...details }) })) continue;
           selected = { ...candidate, url: image.url };
           break;
         } catch {}
@@ -488,7 +494,7 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, 
             // Reserve synchronously after downloading; concurrent workers cannot overspend.
             if (visionCalls >= visionBudget) { reject('visual_verification_budget', candidate); break; }
             visionCalls++;
-            if (!await validateImageWithGemini(image, identity, { scene, apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, fetchImpl, signal })) {
+            if (!await validateImageWithGemini(image, identity, { scene, apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, fetchImpl, signal, onModelFallback: (details) => diagnostic('gemini.model.fallback', { sceneId: scene.id, ...details }) })) {
               // An explicit visual rejection always wins over search metadata;
               // never return an image Gemini has judged unrelated to the scene.
               reject('visual_verification_rejected', candidate); continue;
