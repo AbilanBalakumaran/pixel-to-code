@@ -40,7 +40,7 @@ const IMAGE_HOSTS = new Set([
 ]);
 const MAX_BYTES = 3 * 1024 * 1024;
 const MAX_SCENES = 20;
-const MAX_CANDIDATES = 4;
+const MAX_CANDIDATES = 2;
 const MAX_VISION_CALLS = 8;
 const clean = (value, max = 1200) => typeof value === 'string' ? value.slice(0, max).trim() : '';
 const diagnosticId = () => `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -474,6 +474,14 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
             results[index] = { id: scene.id, anime, images: [image.url], reason: 'ok', validation, imageDetails: [{ url: image.url, description: candidate.description, title: candidate.title, sourceUrl: candidate.sourceUrl, sourceTitle: candidate.sourceTitle }] };
             break;
           } catch (error) {
+            const errorMessage = String(error?.message || error);
+            if (/too many subrequests by single worker invocation/i.test(errorMessage)) {
+              reject('subrequest_limit', candidate);
+              rejectionErrors[errorMessage] = (rejectionErrors[errorMessage] || 0) + 1;
+              results[index] = empty(scene, 'subrequest_limit', { ...rejections, hosts: rejectionHosts, errors: rejectionErrors });
+              diagnostic('scene.completed', { sceneId: scene.id, reason: 'subrequest_limit', imageCount: 0, rejections: results[index].rejections });
+              break;
+            }
             // Keep the online, source-linked image when Gemini itself times out
             // after the bytes were downloaded. Never use this path for an
             // explicit visual rejection, an unsafe URL, or a local fallback.
@@ -485,7 +493,7 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
             }
             const reason = signal.aborted ? 'verification_timeout' : error.message === 'image_unavailable' ? 'image_unavailable' : String(error.message || '').startsWith('unsuitable_image_dimensions') ? 'unsuitable_image_dimensions' : 'verification_failed';
             reject(reason, candidate);
-            rejectionErrors[error.message || 'unknown_error'] = (rejectionErrors[error.message || 'unknown_error'] || 0) + 1;
+            rejectionErrors[errorMessage || 'unknown_error'] = (rejectionErrors[errorMessage || 'unknown_error'] || 0) + 1;
           }
         }
         if (!results[index] && metadataFallback) {
