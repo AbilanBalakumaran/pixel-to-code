@@ -298,21 +298,23 @@ test('image search checks a third candidate when Gemini rejects the first two', 
   assert.equal(mock.calls.filter((call) => call.url.includes('generativelanguage.googleapis.com')).length, 3);
 });
 
-test('Cloudflare shares one Gemini vision call across article and Tavily image search', async () => {
+test('Cloudflare bypasses article candidates and returns a Tavily image within its vision budget', async () => {
   const articleImages = Array.from({ length: 3 }, (_, index) => ({
     url: `https://article-images-${index}.example.org/one-piece/frame-${index}.png`,
     title: `One Piece animated scene candidate ${index}`,
   }));
-  const mock = mockFetch({ vision: () => verdictResponse({ ...positiveVerdict, sceneMatch: false }) });
+  const mock = mockFetch();
   const response = await withFetch(mock.fetchImpl, () => cloudflareImages({
     request: cfRequest({ ...requestBody(), articleImages }), env: visionEnv,
   }));
   const body = await response.json();
 
   assert.equal(response.status, 200);
-  assert.equal(body.imagesByScene[0].images.length, 0);
+  assert.equal(body.mode, 'tavily');
+  assert.deepEqual(body.imagesByScene[0].images, [URL_A]);
   assert.equal(mock.calls.filter((call) => call.url.includes('generativelanguage.googleapis.com')).length, 1);
-  assert.equal(mock.calls.filter((call) => call.url === 'https://api.tavily.com/search').length, 0);
+  assert.equal(mock.calls.filter((call) => call.url === 'https://api.tavily.com/search').length, 1);
+  assert.equal(mock.calls.some((call) => call.url.includes('article-images-')), false);
 });
 
 test('uncertain, mismatched, malformed and failed visual verdicts fail closed with no metadata fallback', async () => {

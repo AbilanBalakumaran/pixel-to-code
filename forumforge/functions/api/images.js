@@ -11,7 +11,9 @@ export async function onRequestPost({ request, env }) {
     return json({ error: 'Envoyez une seule scène par requête image pour respecter les limites Cloudflare.' }, 400);
   }
   try {
-    const result = await findStoryboardImages(body, env, { maxVisionCalls: 1 });
+    // Cloudflare Pages should spend its bounded vision budget on online search;
+    // article-extracted URLs often fail visual checks and used to block Tavily fallback.
+    const result = await findStoryboardImages({ ...body, articleImages: [] }, env, { maxVisionCalls: 3 });
     return json(result.body, result.status);
   } catch (error) {
     const requestId = crypto.randomUUID();
