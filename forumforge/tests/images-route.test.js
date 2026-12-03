@@ -26,3 +26,12 @@ test('image route returns structured JSON when image providers are not configure
   assert.equal(body.mode, 'unavailable');
   assert.equal(body.imagesByScene[0].reason, 'image_providers_not_configured');
 });
+
+test('image route rejects grouped scenes before they can exceed Cloudflare subrequest limits', async () => {
+  const response = await onRequestPost({
+    request: request(JSON.stringify({ anime: 'One Piece', scenes: [{ id: 1 }, { id: 2 }] })),
+    env: {},
+  });
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /une seule scène/i);
+});

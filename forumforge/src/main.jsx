@@ -736,27 +736,46 @@ function App() {
       const globallyExcluded = diversify ? imageUseHistory[animeIdentity(title)] || [] : [];
       const imagesByScene = [];
       const responseModes = [];
-      // Limiter à deux scènes par requête réduit les pics de latence et les
-      // réponses 502 de Pages lorsque Tavily et Gemini sont sollicités ensemble.
-      for (let offset = 0; offset < targetScenes.length; offset += 2) {
+      // Une invocation Pages par scène évite d’accumuler les fetch Tavily,
+      // téléchargements CDN et vérifications Gemini dans le quota Cloudflare.
+      for (let offset = 0; offset < targetScenes.length; offset += 1) {
+        // Un court intervalle explicite espace aussi les appels successifs
+        // même si la réponse précédente revient quasi instantanément.
+        if (offset > 0) await new Promise((resolve) => setTimeout(resolve, 400));
         if (epoch !== imageEpoch.current) return;
-        const batch = targetScenes.slice(offset, offset + 2);
-        const response = await fetch('/api/images', {
-          method: 'POST', signal: AbortSignal.timeout(90_000), headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ anime: title, articleImages, articleContext, scenes: batch.map((scene) => ({
-            id: scene.id, title: scene.title, narration: scene.narration,
-            currentImageUrl: scene.imageUrl || '',
-            excludeUrls: [...new Set([...globallyExcluded, ...(replace ? [scene.imageUrl] : []), ...(scene.imageHistory || [])].filter(Boolean))],
-          })) }),
-        });
+        const batch = targetScenes.slice(offset, offset + 1);
+        let response;
+        try {
+          response = await fetch('/api/images', {
+            method: 'POST', signal: AbortSignal.timeout(90_000), headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ anime: title, articleImages, articleContext, scenes: batch.map((scene) => ({
+              id: scene.id, title: scene.title, narration: scene.narration,
+              currentImageUrl: scene.imageUrl || '',
+              excludeUrls: [...new Set([...globallyExcluded, ...(replace ? [scene.imageUrl] : []), ...(scene.imageHistory || [])].filter(Boolean))],
+            })) }),
+          });
+        } catch (error) {
+          const message = String(error?.message || error).slice(0, 180);
+          addDebugLog('error', 'images.batch.failed', { sceneId: batch[0]?.id, message });
+          imagesByScene.push({ id: batch[0]?.id, anime: title, images: [], reason: 'request_failed', rejections: { error: message } });
+          continue;
+        }
         const responseText = await response.text();
         let result;
         try { result = JSON.parse(responseText); } catch {
           const contentType = response.headers.get('content-type') || 'inconnu';
-          throw new Error(`API images : réponse non JSON (HTTP ${response.status}, ${contentType}). ${responseText.slice(0, 120).replace(/\s+/g, ' ')}`);
+          const message = `API images : réponse non JSON (HTTP ${response.status}, ${contentType}). ${responseText.slice(0, 120).replace(/\s+/g, ' ')}`;
+          addDebugLog('error', 'images.batch.failed', { sceneId: batch[0]?.id, status: response.status, message });
+          imagesByScene.push({ id: batch[0]?.id, anime: title, images: [], reason: 'request_failed', rejections: { error: message } });
+          continue;
         }
         addDebugLog(response.ok ? 'info' : 'error', 'images.response', { status: response.status, mode: result.mode, diagnostics: result.diagnostics || null, imagesByScene: (result.imagesByScene || []).map((item) => ({ id: item.id, reason: item.reason, imageCount: item.images?.length || 0, rejections: item.rejections || {} })) });
-        if (!response.ok) throw new Error(result.error || `Image search failed (${response.status})`);
+        if (!response.ok) {
+          const message = result.error || `Image search failed (${response.status})`;
+          addDebugLog('error', 'images.batch.failed', { sceneId: batch[0]?.id, status: response.status, message });
+          imagesByScene.push({ id: batch[0]?.id, anime: title, images: [], reason: 'request_failed', rejections: { error: message } });
+          continue;
+        }
         if (result.mode) responseModes.push(result.mode);
         imagesByScene.push(...(result.imagesByScene || []));
       }
