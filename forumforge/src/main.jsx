@@ -543,47 +543,53 @@ function App() {
     try {
       audioContext = new AudioContext({ sampleRate: 24000 });
       const tracks = new Array(groups.length);
-      let cursor = 0;
+      let generationProvider = null;
+      let cursor = 1;
       let completed = 0;
       let primaryWorkerError = null;
+      const requestTrack = async (text, provider = null) => {
+        let track = voiceCache.current.get(text);
+        if (track && (provider ? track.provider !== provider : track.provider !== 'gemini')) track = null;
+        if (track) return track;
+        const response = await fetch('/api/voice', {
+          method: 'POST', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]),
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, language: 'en-US', ...(provider ? { provider } : {}) }),
+        });
+        if (!response.ok) {
+          const failure = await response.json().catch(() => ({}));
+          throw new Error([failure.error, failure.detail].filter(Boolean).join(' — ') || `Erreur vocale (${response.status}).`);
+        }
+        const blob = await response.blob();
+        if (!blob.type.startsWith('audio/') || !blob.size) throw new Error('Le serveur n’a pas renvoyé de piste audio valide.');
+        const decoded = await audioContext.decodeAudioData(await blob.arrayBuffer());
+        const samples = new Float32Array(decoded.length);
+        for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
+          const values = decoded.getChannelData(channel);
+          for (let frame = 0; frame < samples.length; frame++) samples[frame] += values[frame] / decoded.numberOfChannels;
+        }
+        const selectedProvider = response.headers.get('x-voice-provider') || provider || 'gemini';
+        track = { text, samples, sampleRate: decoded.sampleRate, provider: selectedProvider };
+        if (selectedProvider === 'gemini') voiceCache.current.set(text, track);
+        return track;
+      };
+      // Select the provider once, then force it for every remaining phrase.
+      tracks[0] = await requestTrack(groups[0]);
+      generationProvider = tracks[0].provider;
+      completed = 1;
+      if (epoch === imageEpoch.current) setVoiceProgress(`${completed} / ${groups.length} phrases`);
       // Two bounded requests, never a request for every phrase at once.
       const worker = async () => {
         while (cursor < groups.length && !controller.signal.aborted) {
           const index = cursor++;
           const text = groups[index];
-          let track = voiceCache.current.get(text);
-          if (track && track.provider && track.provider !== 'gemini') {
-            voiceCache.current.delete(text);
-            track = null;
-          }
-          if (!track) {
-            const response = await fetch('/api/voice', {
-              method: 'POST', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]),
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ text, language: 'en-US' }),
-            });
-            if (!response.ok) {
-              const failure = await response.json().catch(() => ({}));
-              throw new Error([failure.error, failure.detail].filter(Boolean).join(' — ') || `Erreur vocale (${response.status}).`);
-            }
-            const blob = await response.blob();
-            if (!blob.type.startsWith('audio/') || !blob.size) throw new Error('Le serveur n’a pas renvoyé de piste audio valide.');
-            const decoded = await audioContext.decodeAudioData(await blob.arrayBuffer());
-            const samples = new Float32Array(decoded.length);
-            for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
-              const values = decoded.getChannelData(channel);
-              for (let frame = 0; frame < samples.length; frame++) samples[frame] += values[frame] / decoded.numberOfChannels;
-            }
-            const provider = response.headers.get('x-voice-provider') || 'gemini';
-            track = { text, samples, sampleRate: decoded.sampleRate, provider };
-            if (provider === 'gemini') voiceCache.current.set(text, track);
-          }
+          const track = await requestTrack(text, generationProvider);
           tracks[index] = track;
           completed++;
           if (epoch === imageEpoch.current) setVoiceProgress(`${completed} / ${groups.length} phrases`);
         }
       };
-      const workers = Array.from({ length: Math.min(2, groups.length) }, () => worker().catch((error) => {
+      const workers = Array.from({ length: Math.min(2, Math.max(0, groups.length - 1)) }, () => worker().catch((error) => {
         // Preserve the provider failure (such as Gemini's 429 quota error),
         // rather than showing the sibling request's expected abort as the cause.
         if (!primaryWorkerError && !controller.signal.aborted) primaryWorkerError = error;

@@ -1,7 +1,7 @@
 import { json } from './_lib.js';
 
 const MAX_HTML_BYTES = 1_500_000;
-const MAX_IMAGES = 12;
+const MAX_IMAGES = 24;
 
 function safeArticleUrl(raw) {
   try {
@@ -18,7 +18,7 @@ function safeArticleUrl(raw) {
 function decodeHtml(value) {
   return String(value || '')
     .replace(/&amp;/gu, '&').replace(/&quot;/gu, '"').replace(/&#x27;|&#39;/giu, "'")
-    .replace(/&lt;/gu, '<').replace(/&gt;/gu, '>');
+    .replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&#x2F;|&#47;/giu, '/');
 }
 
 function addCandidate(candidates, raw, baseUrl, description = '') {
@@ -41,9 +41,15 @@ function extractArticleImages(html, baseUrl) {
   for (const match of html.matchAll(/"image"\s*:\s*(?:\[\s*)?["']([^"']+)["']/giu)) addCandidate(candidates, match[1], baseUrl, 'Image issue des données de l’article');
   for (const match of html.matchAll(/<img\b([^>]+)>/giu)) {
     const attributes = match[1];
-    const source = attributes.match(/(?:src|data-src)\s*=\s*["']([^"']+)["']/iu)?.[1];
+    const source = attributes.match(/(?:src|data-src|data-lazy-src|data-original|data-image)\s*=\s*["']([^"']+)["']/iu)?.[1]
+      || attributes.match(/(?:srcset|data-srcset)\s*=\s*["']([^"']+)["']/iu)?.[1]?.split(',')[0]?.trim()?.split(/\s+/u)[0];
     const alt = attributes.match(/alt\s*=\s*["']([^"']*)["']/iu)?.[1] || '';
     if (source) addCandidate(candidates, source, baseUrl, `Image intégrée dans l’article${alt ? ` · ${decodeHtml(alt).slice(0, 240)}` : ''}`);
+    if (candidates.length >= MAX_IMAGES) break;
+  }
+  for (const match of html.matchAll(/<(?:source|video)\b([^>]+)>/giu)) {
+    const source = match[1].match(/(?:src|srcset)\s*=\s*["']([^"']+)["']/iu)?.[1]?.split(',')[0]?.trim()?.split(/\s+/u)[0];
+    if (source) addCandidate(candidates, source, baseUrl, 'Image responsive de l’article');
     if (candidates.length >= MAX_IMAGES) break;
   }
   return candidates.slice(0, MAX_IMAGES);

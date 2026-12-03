@@ -289,8 +289,8 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, 
     try { articleImageHosts.add(new URL(url).hostname); } catch {}
     return {
       url,
-      title: `${requestedAnime} anime scene from selected article`,
-      description: `${requestedAnime} anime scene image extracted from the selected article`,
+      title: clean(item?.title || `${requestedAnime} anime scene from selected article`, 300),
+      description: clean(`${item?.description || ''} ${requestedAnime} anime scene image extracted from the selected article`, 600),
       sourceUrl: clean(item?.sourceUrl, 2048),
       sourceTitle: clean(item?.sourceTitle || 'Article sélectionné', 300),
     };

@@ -97,8 +97,24 @@ async function generateFreeGoogle(text) {
 export async function onRequestPost({ request, env }) {
   const body = await request.json().catch(() => ({}));
   const text = cleanNarration(body.text);
+  const requestedProvider = String(body.provider || '').trim();
   if (!text) return json({ error: 'Le script est vide.' }, 400);
   if (text.length > 12000) return json({ error: 'Le script est trop long pour une seule génération vocale. Réduisez-le à 12 000 caractères maximum.' }, 413);
+
+  if (requestedProvider && !['gemini', 'cloudflare-aura-2', 'google-translate-free'].includes(requestedProvider)) {
+    return json({ error: 'Fournisseur vocal invalide.' }, 400);
+  }
+
+  if (requestedProvider === 'gemini') {
+    if (!env.GEMINI_API_KEY) return json({ error: 'Gemini n’est pas configuré pour cette génération.' }, 503);
+    try { return await generateGemini(text, env); } catch (error) { return json({ error: 'Le fournisseur vocal sélectionné est indisponible.', detail: String(error?.message || 'Gemini indisponible').slice(0, 400) }, Number(error?.status) || 502); }
+  }
+  if (requestedProvider === 'cloudflare-aura-2') {
+    try { return await generateCloudflare(text, env); } catch (error) { return json({ error: 'Le fournisseur vocal sélectionné est indisponible.', detail: String(error?.message || 'Cloudflare Aura-2 indisponible').slice(0, 400) }, 502); }
+  }
+  if (requestedProvider === 'google-translate-free') {
+    try { return await generateFreeGoogle(text); } catch (error) { return json({ error: 'Le fournisseur vocal gratuit est indisponible.', detail: String(error?.message || 'Google TTS indisponible').slice(0, 400) }, 502); }
+  }
   let geminiError = null;
   if (env.GEMINI_API_KEY) {
     try {
