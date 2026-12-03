@@ -1,6 +1,3 @@
-import { libraryImagesForScene } from './anime-library.js';
-import { findAnimeCatalogImages } from './anilist-images.js';
-
 // Shared by Express and Cloudflare Pages. No generated/demo image fallback.
 // Metadata is evidence, not visual proof. When Gemini is configured, a positive
 // pixel-level verdict is required; unavailable/uncertain verification fails closed.
@@ -271,9 +268,7 @@ export async function validateImageWithGemini(image, identity, { scene = {}, api
     && result.sceneMatch === true;
 }
 
-export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, useLibrary = true, useCatalog = true } = {}) {
-  useLibrary = body?.skipLibrary === true || body?.useLibrary === false ? false : useLibrary;
-  useCatalog = body?.skipCatalog === true || body?.useCatalog === false ? false : useCatalog;
+export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch } = {}) {
   const requestedAnime = clean(body?.anime, 200);
   const articleContext = clean(body?.articleContext, 900);
   const scenes = Array.isArray(body?.scenes) ? body.scenes : [];
@@ -312,76 +307,22 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, 
         if (!assessment.accepted) continue;
         try {
           const image = await downloadCandidateImage(assessment.url, { fetchImpl, signal: AbortSignal.timeout(5000), extraHosts: articleImageHosts });
-          if (env.GEMINI_API_KEY && !await validateImageWithGemini(image, identity, { scene, apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, fetchImpl })) continue;
+          if (!env.GEMINI_API_KEY || !await validateImageWithGemini(image, identity, { scene, apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, fetchImpl })) continue;
           selected = { ...candidate, url: image.url };
           break;
         } catch {}
       }
       results.push(selected
-        ? { id: scene?.id, anime, images: [selected.url], suggestions: ordered.filter((candidate) => candidate.url !== selected.url).map((candidate) => candidate.url), imageDetails: [{ url: selected.url, description: selected.description, sourceUrl: selected.sourceUrl, sourceTitle: selected.sourceTitle }], reason: 'ok', validation: env.GEMINI_API_KEY ? 'gemini-vision' : 'article-image' }
-        : { id: scene?.id, anime, images: [], reason: 'article_images_unavailable', validation: 'article-image' });
+        ? { id: scene?.id, anime, images: [selected.url], suggestions: ordered.filter((candidate) => candidate.url !== selected.url).map((candidate) => candidate.url), imageDetails: [{ url: selected.url, description: selected.description, sourceUrl: selected.sourceUrl, sourceTitle: selected.sourceTitle }], reason: 'ok', validation: 'gemini-vision' }
+        : { id: scene?.id, anime, images: [], reason: 'article_images_unavailable', validation: 'gemini-vision' });
     }
     if (results.some((result) => result.images.length)) return { status: 200, body: { mode: 'article-images', limitation: 'Images extraites de l’article sélectionné et validées avant utilisation.', imagesByScene: results } };
   }
-  if (useLibrary && identity && libraryImagesForScene(identity.title, {}).length) {
-    const seed = body?.seed ?? body?.generationId ?? body?.videoId ?? '';
-    const globallyUsed = new Set();
-    const libraryResults = scenes.map((scene, index) => {
-        const sceneOffset = Number.isInteger(Number(scene?.id)) && Number(scene.id) > 0 ? Number(scene.id) - 1 : index;
-        const sceneExcluded = [...globalExcluded, ...(Array.isArray(scene?.excludeUrls) ? scene.excludeUrls : [])];
-        const choices = libraryImagesForScene(identity.title, scene, sceneOffset, { seed, excludeUrls: sceneExcluded, usedUrls: globallyUsed, requireTagMatch: true });
-        // If prior renders and this scene's history exhausted the pool, relax old
-        // exclusions but still avoid the image currently on screen. Rank the
-        // reserve against the phrase again so the fallback stays scene-relevant.
-        const available = choices.length ? choices : libraryImagesForScene(identity.title, {
-          ...scene,
-          // Plan-level exclusions are also history; clear them only for fallback.
-          excludeUrls: [],
-        }, sceneOffset, {
-          seed,
-          excludeUrls: scene?.currentImageUrl ? [scene.currentImageUrl] : [],
-          usedUrls: globallyUsed,
-          requireTagMatch: true,
-        });
-        const selection = available[0];
-        if (selection) globallyUsed.add(selection.url);
-        const ordered = selection ? [selection, ...choices.filter((entry) => entry.url !== selection.url)] : choices;
-        return {
-          id: scene?.id, anime, images: ordered.map((entry) => entry.url),
-          imageDetails: ordered.map(({ url, description }) => ({ url, description, sourceTitle: `${identity.title} — réserve vérifiée` })),
-          suggestions: ordered.slice(1).map((entry) => entry.url),
-          reason: selection ? 'ok' : 'no_unused_library_images', validation: 'curated-library',
-        };
-      });
-    if (libraryResults.some((result) => result.images.length)) return { status: 200, body: {
-      mode: 'curated-library',
-      limitation: 'Images vérifiées de la série et retenues uniquement quand les tags correspondent à la phrase du plan.',
-      imagesByScene: libraryResults,
-    } };
-  }
-  const hasSceneSubject = scenes.some((scene) => [scene?.title, scene?.narration, scene?.description].some((value) => clean(value, 300)));
-  if (useCatalog && !hasSceneSubject) {
-    try {
-      const catalog = await findAnimeCatalogImages(requestedAnime, identity, { fetchImpl });
-      if (catalog) return { status: 200, body: {
-        mode: 'anime-catalog',
-        limitation: 'Images associées à la fiche anime AniList ; certaines sont des couvertures ou des bannières recadrées en 16:9.',
-        imagesByScene: scenes.map((scene, index) => {
-          const excluded = new Set([...globalExcluded, ...(Array.isArray(scene?.excludeUrls) ? scene.excludeUrls : [])]);
-          const offset = index % catalog.images.length;
-          const images = [...catalog.images.slice(offset), ...catalog.images.slice(0, offset)].filter((url) => !excluded.has(url));
-          return { id: scene?.id, anime, images, reason: images.length ? 'ok' : 'no_unused_catalog_images', validation: 'catalog-id', catalogId: catalog.id };
-        }),
-      } };
-    } catch { /* A catalog outage must not disable the remaining search provider. */ }
-  }
-  const validation = env.GEMINI_API_KEY ? 'gemini-vision' : 'metadata-only';
-  const limitation = validation === 'metadata-only'
-    ? 'Series identity inferred from strict metadata; pixels are not semantically verified. No visual certainty is claimed.'
-    : 'Gemini checks actual pixels, but visual classification can still be mistaken.';
+  const validation = 'gemini-vision';
+  const limitation = 'Chaque image est recherchée par scène avec Tavily puis vérifiée par Gemini sur les pixels et la narration. Les images incertaines sont refusées.';
   const empty = (scene, reason, rejections) => ({ id: scene?.id, anime, images: [], reason, validation, ...(rejections ? { rejections } : {}) });
-  if (!identity || !env.TAVILY_API_KEY) {
-    return { status: 200, body: { mode: 'unavailable', limitation, imagesByScene: scenes.map((scene) => empty(scene, !identity ? 'anime_unconfirmed' : 'search_not_configured')) } };
+  if (!identity || !env.TAVILY_API_KEY || !env.GEMINI_API_KEY) {
+    return { status: 200, body: { mode: 'unavailable', limitation, imagesByScene: scenes.map((scene) => empty(scene, !identity ? 'anime_unconfirmed' : 'image_providers_not_configured')) } };
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 25000);
@@ -405,19 +346,17 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, 
           const assessment = assessCandidate(candidate, identity, excluded);
           if (!assessment.accepted) { reject(assessment.reason); continue; }
           if (inspected++ >= MAX_CANDIDATES) { reject('candidate_limit'); break; }
-          if (env.GEMINI_API_KEY && visionCalls >= MAX_VISION_CALLS) { reject('visual_verification_budget'); break; }
+          if (visionCalls >= MAX_VISION_CALLS) { reject('visual_verification_budget'); break; }
           try {
             const image = await downloadCandidateImage(assessment.url, { fetchImpl, signal });
             if (excluded.has(image.url)) { reject('excluded'); continue; }
             const finalAssessment = assessCandidate({ ...candidate, url: image.url }, identity, excluded);
             if (!finalAssessment.accepted) { reject(finalAssessment.reason); continue; }
-            if (env.GEMINI_API_KEY) {
-              // Reserve synchronously after downloading; concurrent workers cannot overspend.
-              if (visionCalls >= MAX_VISION_CALLS) { reject('visual_verification_budget'); break; }
-              visionCalls++;
-              if (!await validateImageWithGemini(image, identity, { scene, apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, fetchImpl, signal })) {
-                reject('visual_verification_rejected'); continue;
-              }
+            // Reserve synchronously after downloading; concurrent workers cannot overspend.
+            if (visionCalls >= MAX_VISION_CALLS) { reject('visual_verification_budget'); break; }
+            visionCalls++;
+            if (!await validateImageWithGemini(image, identity, { scene, apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, fetchImpl, signal })) {
+              reject('visual_verification_rejected'); continue;
             }
             results[index] = { id: scene.id, anime, images: [image.url], reason: 'ok', validation, imageDetails: [{ url: image.url, description: candidate.description, title: candidate.title, sourceUrl: candidate.sourceUrl, sourceTitle: candidate.sourceTitle }] };
             break;

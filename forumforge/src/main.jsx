@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
-import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, withLibraryImages } from './scene-images.js';
+import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, preserveSceneImages } from './scene-images.js';
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
 import { preloadSceneImages } from './video-images.js';
@@ -377,7 +377,7 @@ function App() {
     setSourceUpdatedAt('');
     setSourceStatus('');
     setSourceSearchStarted(false);
-    setScenes(withLibraryImages(SCENES.map(resetSceneImage), currentAnime.title, { requireTagMatch: true }));
+    setScenes(preserveSceneImages(SCENES.map(resetSceneImage), currentAnime.title, { requireTagMatch: true }));
     setView('studio');
     setSection('production');
     setStage('collect');
@@ -410,7 +410,7 @@ function App() {
     setReplacingSceneIds(new Set());
     setImageSearchBusy(false);
     setImageSearchDone(false);
-    setScenes((current) => withLibraryImages(current.map(resetSceneImage), title, { requireTagMatch: true }));
+    setScenes((current) => preserveSceneImages(current.map(resetSceneImage), title, { requireTagMatch: true }));
     setAnime((current) => ({ ...current, title, coverUrl: animeIdentity(title) === animeIdentity(DEMO_ANIME.title) ? DEMO_ANIME.coverUrl : '' }));
     setQuery((current) => `${title} — ${current.split(' — ').slice(1).join(' — ') || 'anime forum discussion'}`);
     setSources([]);
@@ -701,7 +701,7 @@ function App() {
         const batch = targetScenes.slice(offset, offset + 20);
         const response = await fetch('/api/images', {
           method: 'POST', signal: AbortSignal.timeout(60_000), headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ anime: title, articleImages, articleContext, useLibrary: true, useCatalog: !diversify, scenes: batch.map((scene) => ({
+          body: JSON.stringify({ anime: title, articleImages, articleContext, scenes: batch.map((scene) => ({
             id: scene.id, title: scene.title, narration: scene.narration,
             currentImageUrl: scene.imageUrl || '',
             excludeUrls: [...new Set([...globallyExcluded, ...(replace ? [scene.imageUrl] : []), ...(scene.imageHistory || [])].filter(Boolean))],
@@ -724,7 +724,9 @@ function App() {
       });
       setImageSearchDone(true);
       const hasImages = results.some((result) => animeIdentity(result.anime) === animeIdentity(title) && result.images?.length);
-      notify(hasImages ? `Images de ${title} prêtes · une image par plan` : `Aucune image confirmée pour ${title}. Relancez la recherche pour réessayer.`);
+      notify(hasImages ? `Images de ${title} prêtes · une image par plan` : (!providers.tavily || !providers.gemini
+        ? `Recherche d’images indisponible : Tavily et Gemini doivent être connectés dans Cloudflare Pages.`
+        : `Aucune image confirmée pour ${title}. Gemini a refusé les résultats qui ne reflètent pas le texte.`));
     } catch {
       if (epoch === imageEpoch.current) notify('Recherche indisponible · aucune image d’un autre anime ne sera utilisée.');
     }
@@ -1071,7 +1073,7 @@ function App() {
     setVoiceValidated(snapshot.voiceValidated);
     setVoiceProvider(VOICE_PROVIDER_OPTIONS.some((option) => option.id === snapshot.voiceProvider) ? snapshot.voiceProvider : 'google-translate-free');
     const scenesToRestore = snapshot.scenes.length ? snapshot.scenes : SCENES.map(resetSceneImage);
-    const restoredScenes = withLibraryImages(scenesToRestore.map((scene) => restoreSceneImage(scene, animeTitle)), animeTitle, { requireTagMatch: true });
+    const restoredScenes = preserveSceneImages(scenesToRestore.map((scene) => restoreSceneImage(scene, animeTitle)), animeTitle, { requireTagMatch: true });
     setScenes(restoredScenes);
     setImagesValidated(Boolean(snapshot.imagesValidated && restoredScenes.length && restoredScenes.every((scene) => scene.imageUrl)));
     setImageSearchDone(snapshot.imageSearchDone);
@@ -1257,7 +1259,7 @@ function App() {
       <section className={`wizard-anime ${!anime.coverUrl ? 'without-cover' : ''}`}>
         {anime.coverUrl && <img src={anime.coverUrl} alt={anime.title} onError={() => setAnime((current) => ({ ...current, coverUrl: '' }))} />}
         <div><span className="kicker">ANIME TRAITÉ</span><h1>{anime.title || 'Choisissez un anime'}</h1><p>{anime.synopsis}</p>
-          <label className="anime-title-field">Rechercher un anime dans les articles <span className="provider-status">{providers.tavily ? 'TAVILY CONNECTÉ' : 'CONNEXION TAVILY…'}</span>
+          <label className="anime-title-field">Rechercher un anime dans les articles <span className="provider-status">{providers.tavily && providers.gemini ? 'TAVILY + GEMINI CONNECTÉS' : 'CONNEXIONS TAVILY + GEMINI…'}</span>
             <div className="anime-search-row"><input autoFocus aria-label="Rechercher un anime dans les articles" value={anime.title} onChange={(event) => changeAnime(event.target.value)} placeholder="Tapez un anime, ex. One Piece" disabled={busy || renderingVideo} /><button type="button" onClick={searchArticles} disabled={busy || renderingVideo}>{busy ? 'Recherche…' : 'Rechercher'} <Icon name="search" size={14}/></button></div>
           </label>
           <div className="anime-choices" aria-label="Suggestions d’anime"><span>{animeChoices.length ? 'Anime détectés et suggestions à rechercher' : 'Suggestions à rechercher'}</span><div>{[...new Set([...animeChoices, ...ANIME_SUGGESTIONS])].map((title) => <button type="button" key={title} onClick={() => chooseDetectedAnime(title)} disabled={busy || renderingVideo}>{title}</button>)}</div></div>

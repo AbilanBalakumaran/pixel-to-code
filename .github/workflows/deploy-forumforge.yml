@@ -49,3 +49,23 @@ jobs:
           workingDirectory: forumforge
           command: pages deploy dist --project-name=forumforge --commit-hash="$GITHUB_SHA" --commit-message="$GITHUB_SHA"
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+
+      # GitHub Actions secrets are not automatically exposed to Pages Functions.
+      # When the application keys are also stored in GitHub, copy them into the
+      # production Pages runtime without ever writing them to the repository/logs.
+      - name: Sync optional application secrets to Pages runtime
+        if: ${{ secrets.TAVILY_API_KEY != '' || secrets.GEMINI_API_KEY != '' }}
+        working-directory: forumforge
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          set +x
+          if [ -n "$TAVILY_API_KEY" ]; then
+            printf '%s' "$TAVILY_API_KEY" | npx wrangler pages secret put TAVILY_API_KEY --project-name=forumforge
+          fi
+          if [ -n "$GEMINI_API_KEY" ]; then
+            printf '%s' "$GEMINI_API_KEY" | npx wrangler pages secret put GEMINI_API_KEY --project-name=forumforge
+          fi

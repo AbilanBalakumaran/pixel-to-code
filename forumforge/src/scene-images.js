@@ -1,18 +1,10 @@
-import { libraryImagesForScene } from '../lib/anime-library.js';
-
 export function animeIdentity(title) {
   return String(title || '').normalize('NFKC').trim().toLocaleLowerCase().replace(/[\s_-]+/g, ' ');
 }
 
 export function isSceneImageUrl(url, anime) {
   if (typeof url !== 'string') return false;
-  if (/^https:\/\//i.test(url)) return true;
-  const title = animeIdentity(anime);
-  const slug = ['jujutsu kaisen', 'jjk', '呪術廻戦'].includes(title) ? 'jujutsu-kaisen'
-    : ['one piece', 'ワンピース'].includes(title) ? 'one-piece'
-      : ['dragon ball', 'dragon ball z', 'dragon ball super', 'dbz', 'ドラゴンボール'].includes(title) ? 'dragon-ball' : '';
-  const maxImage = 8;
-  return Boolean(slug && new RegExp(`^/anime-images/${slug}/0[1-${maxImage}]\\.jpg$`).test(url));
+  return /^https:\/\//i.test(url);
 }
 
 export function resetSceneImage(scene) {
@@ -21,7 +13,7 @@ export function resetSceneImage(scene) {
 
 export function restoreSceneImage(scene, anime) {
   if (scene.imageSource === 'upload' && String(scene.imageUrl).startsWith('data:image/')) return scene;
-  if (scene.imageSource !== 'search' || animeIdentity(scene.animeContext) !== animeIdentity(anime)) {
+  if (scene.imageSource !== 'search' || !isSceneImageUrl(scene.imageUrl, anime) || animeIdentity(scene.animeContext) !== animeIdentity(anime)) {
     return resetSceneImage(scene);
   }
   return scene;
@@ -92,36 +84,9 @@ export function applySceneImageResults(scenes, results, anime, targetIds, replac
   });
 }
 
-export function withLibraryImages(scenes, anime, options = {}) {
-  const hasBundledLibrary = libraryImagesForScene(anime, {}, 0).length > 0;
-  const preparedScenes = hasBundledLibrary
-    ? scenes.map((scene) => scene.imageSource === 'upload' ? scene : resetSceneImage(scene))
-    : scenes;
-  const missing = preparedScenes.filter((scene) => !scene.imageUrl);
-  const globallyExcluded = [...new Set(options.excludeUrls || [])];
-  const usedInThisVideo = new Set();
-  let previousUrl = '';
-  const results = missing.map((scene, index) => {
-    const offset = (Number(scene.id) > 0 ? Number(scene.id) - 1 : index) + Number(options.seed || 0);
-    const fresh = libraryImagesForScene(anime, scene, offset, {
-      seed: options.seed,
-      excludeUrls: globallyExcluded,
-      usedUrls: [...usedInThisVideo],
-      requireTagMatch: options.requireTagMatch === true,
-    });
-    const fallback = fresh.length || options.requireTagMatch === true ? fresh : libraryImagesForScene(anime, scene, offset, {
-      seed: options.seed,
-      usedUrls: [...usedInThisVideo],
-    });
-    let selected = fallback.find((image) => !usedInThisVideo.has(image.url) && image.url !== previousUrl);
-    if (!selected) {
-      const recycle = libraryImagesForScene(anime, scene, offset, { seed: options.seed, requireTagMatch: options.requireTagMatch === true });
-      selected = recycle.find((image) => image.url !== previousUrl);
-    }
-    if (selected) usedInThisVideo.add(selected.url);
-    previousUrl = selected?.url || '';
-    const alternatives = selected ? [selected, ...fallback.filter((image) => image.url !== selected.url)] : [];
-    return { id: scene.id, anime, images: alternatives.map((image) => image.url) };
-  });
-  return applySceneImageResults(preparedScenes, results, anime, missing.map((scene) => scene.id));
+export function preserveSceneImages(scenes, anime, options = {}) {
+  // Les visuels doivent venir de la recherche Tavily et être validés par Gemini
+  // contre la narration. Cette fonction conserve donc uniquement les visuels
+  // déjà confirmés au lieu d’injecter une réserve locale ou une image générique.
+  return scenes;
 }

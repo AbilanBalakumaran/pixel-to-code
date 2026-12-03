@@ -1,4 +1,4 @@
-import { restoreSceneImage, withLibraryImages, sceneImageCandidates, selectSceneImage } from './scene-images.js';
+import { restoreSceneImage, preserveSceneImages, sceneImageCandidates, selectSceneImage } from './scene-images.js';
 import { motionForShot } from './image-motion.js';
 
 export function buildNarrationScenes(timeline, previousScenes, anime, options = {}) {
@@ -31,7 +31,7 @@ export function buildNarrationScenes(timeline, previousScenes, anime, options = 
   });
   // The narration is now the exact subject of each shot. Never refill an
   // unmatched phrase with a generic anime image while rebuilding the timeline.
-  return avoidAdjacentDuplicates(withLibraryImages(scenes, anime, {
+  return avoidAdjacentDuplicates(preserveSceneImages(scenes, anime, {
     excludeUrls: [...excluded],
     seed: options.seed,
     requireTagMatch: true,
