@@ -362,11 +362,15 @@ export async function validateImageWithGemini(image, identity, { scene = {}, api
     && result.sceneMatch === true;
 }
 
-export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch } = {}) {
+export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, maxVisionCalls = MAX_VISION_CALLS } = {}) {
   const requestId = diagnosticId();
   const startedAt = Date.now();
   const diagnostics = { requestId, startedAt: new Date().toISOString(), events: [] };
   const diagnostic = (event, details = {}) => diagnostics.events.push({ at: new Date().toISOString(), event, ...details });
+  const requestedVisionBudget = Number(maxVisionCalls);
+  const visionBudget = Number.isFinite(requestedVisionBudget)
+    ? Math.max(1, Math.min(MAX_VISION_CALLS, Math.floor(requestedVisionBudget)))
+    : MAX_VISION_CALLS;
   const requestedAnime = clean(body?.anime, 200);
   const articleContext = clean(body?.articleContext, 900);
   const scenes = Array.isArray(body?.scenes) ? body.scenes : [];
@@ -392,7 +396,8 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
       sourceTitle: clean(item?.sourceTitle || 'Article sélectionné', 300),
     };
   }).filter(Boolean);
-  if (identity && articleCandidates.length) {
+  let visionCalls = 0;
+  if (identity && env.GEMINI_API_KEY && articleCandidates.length) {
     const results = [];
     for (let index = 0; index < scenes.length; index++) {
       const scene = scenes[index];
@@ -404,9 +409,11 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
       for (const candidate of ordered) {
         const assessment = assessCandidate(candidate, identity, excluded, articleImageHosts);
         if (!assessment.accepted) continue;
+        if (visionCalls >= visionBudget) break;
         try {
           const image = await downloadCandidateImage(assessment.url, { fetchImpl, signal: AbortSignal.timeout(5000), extraHosts: articleImageHosts });
-          if (!env.GEMINI_API_KEY || !await validateImageWithGemini(image, identity, { scene, apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, fetchImpl })) continue;
+          visionCalls++;
+          if (!await validateImageWithGemini(image, identity, { scene, apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, fetchImpl })) continue;
           selected = { ...candidate, url: image.url };
           break;
         } catch {}
@@ -415,7 +422,10 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
         ? { id: scene?.id, anime, images: [selected.url], suggestions: ordered.filter((candidate) => candidate.url !== selected.url).map((candidate) => candidate.url), imageDetails: [{ url: selected.url, description: selected.description, sourceUrl: selected.sourceUrl, sourceTitle: selected.sourceTitle }], reason: 'ok', validation: 'gemini-vision' }
         : { id: scene?.id, anime, images: [], reason: 'article_images_unavailable', validation: 'gemini-vision' });
     }
-    if (results.some((result) => result.images.length)) return { status: 200, body: { mode: 'article-images', limitation: 'Images extraites de l’article sélectionné et validées avant utilisation.', imagesByScene: results, diagnostics: { ...diagnostics, durationMs: Date.now() - startedAt } } };
+    if (results.some((result) => result.images.length) || visionCalls >= visionBudget) {
+      diagnostic('request.completed', { mode: 'article-images', visionCalls, durationMs: Date.now() - startedAt });
+      return { status: 200, body: { mode: 'article-images', limitation: 'Images extraites de l’article sélectionné et validées avant utilisation.', imagesByScene: results, diagnostics: { ...diagnostics, durationMs: Date.now() - startedAt } } };
+    }
   }
   const validation = 'gemini-vision';
   const limitation = 'Chaque image est recherchée par scène avec Tavily puis vérifiée par Gemini sur les pixels et la narration. Les images incertaines sont refusées.';
@@ -429,7 +439,6 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
   const signal = controller.signal;
   const results = new Array(scenes.length);
   let cursor = 0;
-  let visionCalls = 0;
   const worker = async () => {
     while (cursor < scenes.length) {
       const index = cursor++;
@@ -461,14 +470,14 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
           const assessment = assessCandidate(candidate, identity, excluded, candidateHosts);
           if (!assessment.accepted) { reject(assessment.reason, candidate); continue; }
           if (inspected++ >= MAX_CANDIDATES) { reject('candidate_limit', candidate); break; }
-          if (visionCalls >= MAX_VISION_CALLS) { reject('visual_verification_budget', candidate); break; }
+          if (visionCalls >= visionBudget) { reject('visual_verification_budget', candidate); break; }
           try {
             const image = await downloadCandidateImage(assessment.url, { fetchImpl, signal, extraHosts: candidateHosts });
             if (excluded.has(image.url)) { reject('excluded', candidate); continue; }
             const finalAssessment = assessCandidate({ ...candidate, url: image.url }, identity, excluded, candidateHosts);
             if (!finalAssessment.accepted) { reject(finalAssessment.reason, candidate); continue; }
             // Reserve synchronously after downloading; concurrent workers cannot overspend.
-            if (visionCalls >= MAX_VISION_CALLS) { reject('visual_verification_budget', candidate); break; }
+            if (visionCalls >= visionBudget) { reject('visual_verification_budget', candidate); break; }
             visionCalls++;
             if (!await validateImageWithGemini(image, identity, { scene, apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, fetchImpl, signal })) {
               // An explicit visual rejection always wins over search metadata;
