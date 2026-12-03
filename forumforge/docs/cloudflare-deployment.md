@@ -22,11 +22,11 @@ Dans les variables secrètes du projet Pages, ajouter les clés lues par les Fun
 ```text
 TAVILY_API_KEY
 GEMINI_API_KEY
-GEMINI_MODEL=gemini-2.0-flash
+GEMINI_MODEL=gemini-3.6-flash
 VOICE_PROVIDER_API_KEY   # optionnel
 ```
 
-Les clés Tavily et Gemini peuvent rester dans Cloudflare Pages, côté production. Si elles sont aussi ajoutées aux secrets GitHub, le workflow les resynchronise vers les Pages Functions après chaque déploiement ; `GEMINI_MODEL` peut être défini comme secret ou variable GitHub. Ne pas confondre les secrets GitHub avec les variables runtime : sans cette étape de synchronisation, une clé présente uniquement dans GitHub n’est pas visible par une Pages Function.
+Les clés Tavily et Gemini peuvent rester dans Cloudflare Pages, côté production. Si elles sont aussi ajoutées aux secrets GitHub, le workflow les resynchronise vers les Pages Functions après chaque déploiement ; `GEMINI_MODEL` peut être défini comme secret ou variable GitHub. Ne pas confondre les secrets GitHub avec les variables runtime : sans cette étape de synchronisation, une clé présente uniquement dans GitHub n’est pas visible par une Pages Function. La validation d’images remplace automatiquement `gemini-2.0-flash` et `gemini-2.0-flash-001`, désormais retirés, par `gemini-3.6-flash`; il reste recommandé de mettre à jour la valeur dans Cloudflare et dans GitHub Actions pour éviter qu’un ancien secret ne soit resynchronisé.
 
 La recherche d’images n’impose pas une liste de domaines d’images ou un filtre de droits d’auteur. Elle accepte les CDN publics retournés par Tavily, puis vérifie HTTPS, redirections, type MIME, taille, dimensions et contenu animé avec Gemini. Les erreurs Tavily 408/429/5xx sont retentées une fois avant de signaler l’échec.
 
