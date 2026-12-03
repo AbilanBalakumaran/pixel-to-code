@@ -189,6 +189,7 @@ function App() {
   const [voiceProgress, setVoiceProgress] = useState('');
   const [voicedScript, setVoicedScript] = useState('');
   const [imageSearchBusy, setImageSearchBusy] = useState(false);
+  const [imageSearchProgress, setImageSearchProgress] = useState('');
   const [imageSearchDone, setImageSearchDone] = useState(false);
   const [replacingSceneIds, setReplacingSceneIds] = useState(new Set());
   const imageEpoch = useRef(0);
@@ -744,6 +745,7 @@ function App() {
       for (let offset = 0; offset < targetScenes.length; offset += 1) {
         if (epoch !== imageEpoch.current) return;
         const batch = targetScenes.slice(offset, offset + 1);
+        setImageSearchProgress(`Scène ${offset + 1}/${targetScenes.length} · ${batch[0]?.title || 'recherche'}`);
         if (geminiRateLimited) {
           imagesByScene.push({ id: batch[0]?.id, anime: title, images: [], reason: 'gemini_rate_limited', rejections: { errors: { gemini_rate_limited: 1 } } });
           continue;
@@ -752,15 +754,17 @@ function App() {
           imagesByScene.push({ id: batch[0]?.id, anime: title, images: [], reason: 'cloudflare_unavailable', rejections: { error: 'Recherche interrompue après plusieurs erreurs Cloudflare 502/503/504.' } });
           continue;
         }
-        // Espace les appels; si le premier 503 se répète, coupe la rafale.
+        // Espace les appels; n’essaie pas indéfiniment les timeouts réseau.
         if (offset > 0) await new Promise((resolve) => setTimeout(resolve, 1200));
         if (epoch !== imageEpoch.current) return;
         let response = null;
         let transportError = null;
-        for (let attempt = 0; attempt < 3; attempt += 1) {
+        let attempts = 0;
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          attempts = attempt + 1;
           try {
             response = await fetch('/api/images', {
-              method: 'POST', signal: AbortSignal.timeout(90_000), headers: { 'Content-Type': 'application/json' },
+              method: 'POST', signal: AbortSignal.timeout(45_000), headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ anime: title, articleImages: articleImages.slice(0, 3), articleContext, scenes: batch.map((scene) => ({
                 id: scene.id, title: scene.title, narration: scene.narration,
                 currentImageUrl: scene.imageUrl || '',
@@ -771,11 +775,12 @@ function App() {
           } catch (error) {
             transportError = error;
             response = null;
+            break;
           }
           if (response && ![502, 503, 504].includes(response.status)) break;
-          if (attempt < 2) {
+          if (attempt < 1) {
             await response?.body?.cancel().catch(() => {});
-            await new Promise((resolve) => setTimeout(resolve, 2000 * (attempt + 1)));
+            await new Promise((resolve) => setTimeout(resolve, 1200));
             if (epoch !== imageEpoch.current) return;
           }
         }
@@ -785,7 +790,7 @@ function App() {
             ? `Cloudflare HTTP ${response.status}: ${detail.slice(0, 120).replace(/\s+/g, ' ')}`
             : String(transportError?.message || 'Échec réseau').slice(0, 180);
           cloudflareUnavailable = true;
-          addDebugLog('error', 'images.batch.failed', { sceneId: batch[0]?.id, status: response?.status || null, message, retryCount: 2 });
+          addDebugLog('error', 'images.batch.failed', { sceneId: batch[0]?.id, status: response?.status || null, message, retryCount: Math.max(0, attempts - 1) });
           imagesByScene.push({ id: batch[0]?.id, anime: title, images: [], reason: 'cloudflare_unavailable', rejections: { error: message } });
           continue;
         }
@@ -853,8 +858,15 @@ function App() {
     setImagesValidated(false);
     const epoch = imageEpoch.current;
     setImageSearchBusy(true);
-    await requestSceneImages(targets, diversify, diversify);
-    if (epoch === imageEpoch.current) setImageSearchBusy(false);
+    setImageSearchProgress(`Scène 1/${targets.length} · préparation`);
+    try {
+      await requestSceneImages(targets, diversify, diversify);
+    } finally {
+      if (epoch === imageEpoch.current) {
+        setImageSearchBusy(false);
+        setImageSearchProgress('');
+      }
+    }
   }
 
   async function replaceSceneImage(id) {
@@ -871,10 +883,13 @@ function App() {
     const epoch = imageEpoch.current;
     imageLocks.current.add(id);
     setReplacingSceneIds(new Set(imageLocks.current));
-    await requestSceneImages([scene], true, true);
-    if (epoch === imageEpoch.current) {
-      imageLocks.current.delete(id);
-      setReplacingSceneIds(new Set(imageLocks.current));
+    try {
+      await requestSceneImages([scene], true, true);
+    } finally {
+      if (epoch === imageEpoch.current) {
+        imageLocks.current.delete(id);
+        setReplacingSceneIds(new Set(imageLocks.current));
+      }
     }
   }
 
@@ -1419,7 +1434,7 @@ function App() {
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 03 / ILLUSTRATIONS</span><h2>Une image par phrase</h2>
           <p className="step-intro">Les visuels suivent l’anime choisi et changent à la fin des phrases. Après une première vidéo, ForumForge cherche automatiquement de nouvelles images confirmées et évite celles déjà utilisées pour cet anime. Chaque plan conserve son mouvement doux.</p>
-          <div className="image-search-bar" role="status"><span>{imageSearchBusy ? `Recherche de nouvelles images de ${anime.title}…` : `${anime.title || 'Anime à choisir'} · aucune image d’une autre série`}</span><button type="button" onClick={() => searchOnlineImages({ diversify: true })} disabled={imageSearchBusy || replacingSceneIds.size > 0 || !voiceReady}>Rechercher d’autres images</button></div>
+          <div className="image-search-bar" role="status"><span>{imageSearchBusy ? `${imageSearchProgress || `Recherche d’images de ${anime.title}…`} · ${anime.title}` : `${anime.title || 'Anime à choisir'} · aucune image d’une autre série`}</span><button type="button" onClick={() => searchOnlineImages({ diversify: true })} disabled={imageSearchBusy || replacingSceneIds.size > 0 || !voiceReady}>Rechercher d’autres images</button></div>
           <div className="visual-grid">{scenes.map((scene) => {
             const loading = imageSearchBusy || replacingSceneIds.has(scene.id);
             return <article className="visual-card" key={scene.id} aria-busy={loading}><div className="visual-preview">{scene.imageUrl

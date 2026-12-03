@@ -11,9 +11,9 @@ export async function onRequestPost({ request, env }) {
     return json({ error: 'Envoyez une seule scène par requête image pour respecter les limites Cloudflare.' }, 400);
   }
   try {
-    // Cloudflare Pages should spend its bounded vision budget on online search;
-    // article-extracted URLs often fail visual checks and used to block Tavily fallback.
-    const result = await findStoryboardImages({ ...body, articleImages: [] }, env, { maxVisionCalls: 1 });
+    // Keep verification tightly bounded per scene, but allow a second candidate
+    // when the first is visually rejected so a single bad result does not blank the scene.
+    const result = await findStoryboardImages({ ...body, articleImages: [] }, env, { maxVisionCalls: 2 });
     return json(result.body, result.status);
   } catch (error) {
     const requestId = crypto.randomUUID();

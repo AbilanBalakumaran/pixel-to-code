@@ -46,7 +46,7 @@ const scene = (id = 1, extra = {}) => ({ id, title: 'Luffy at sea', narration: '
 const requestBody = (scenes = [scene()], anime = 'One Piece') => ({ anime, scenes });
 const apiEnv = { TAVILY_API_KEY: 'fake-tavily-key' };
 const visionEnv = { ...apiEnv, GEMINI_API_KEY: 'fake-gemini-key' };
-const positiveVerdict = { series: 'One Piece', confidence: 0.99, sameSeries: true, cleanAnimatedScene: true, sceneMatch: true, characterMatch: true, locationMatch: true, actionMatch: true, unsuitable: false };
+const positiveVerdict = { series: 'One Piece', confidence: 0.99, sameSeries: true, cleanAnimatedScene: true, sceneMatch: true, characterMatch: true, themeMatch: true, locationMatch: true, actionMatch: true, unsuitable: false };
 const verdictResponse = (value) => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(value) }] } }] });
 
 function mockFetch({ images = [candidate()], search, download, vision } = {}) {
@@ -110,6 +110,21 @@ test('query stays focused on the locked anime and the scene, never the competing
   assert.match(query, /luffy/);
   assert.doesNotMatch(query, /jujutsu kaisen/i);
   assert.doesNotMatch(query, /-manga|-cosplay|-crossover/i);
+});
+
+test('image queries prioritize a named character or an explicit emotion, not a generic phrase title or article context', () => {
+  const identity = resolveAnimeIdentity('One Piece');
+  const characterQuery = buildImageQuery(identity, scene(12, {
+    title: 'Phrase 12',
+    narration: 'Luffy is terrified by a shadow looming over the crew.',
+  }), 'latest trailer release date announced this week');
+  assert.match(characterQuery, /luffy/i);
+  assert.match(characterQuery, /fearful suspenseful dark anime scene/i);
+  assert.doesNotMatch(characterQuery, /phrase 12|latest|trailer|release date|announced/i);
+
+  const genericQuery = buildImageQuery(identity, scene(3, { title: 'Phrase 3', narration: 'A new chapter begins.' }), 'latest trailer release date');
+  assert.match(genericQuery, /recognizable character memorable moment/i);
+  assert.doesNotMatch(genericQuery, /phrase 3|latest|trailer|release date/i);
 });
 
 test('Tavily preserves image descriptions, titles and source provenance rather than flattening to URLs', () => {
@@ -285,6 +300,7 @@ test('Gemini actually receives the image bytes, not just the URL/caption, and mu
     assert.match(parts[0].text, /ONLY permitted anime is "One Piece"/);
     assert.match(parts[0].text, /The crew sails together/);
     assert.match(parts[0].text, /sceneMatch/);
+    assert.match(parts[0].text, /different anime, crossover, photo, real person, live action/);
     assert.equal(options.headers['x-goog-api-key'], 'fake-gemini-key');
     assert.equal(options.signal instanceof AbortSignal, true);
     return verdictResponse(positiveVerdict);
@@ -292,6 +308,22 @@ test('Gemini actually receives the image bytes, not just the URL/caption, and mu
   const { body } = await findStoryboardImages(requestBody(), visionEnv, mock);
   assert.deepEqual(body.imagesByScene[0].images, [URL_A]);
   assert.equal(body.imagesByScene[0].validation, 'gemini-vision');
+});
+
+test('visual checks require an explicitly named character and the requested theme when narration calls for them', async () => {
+  const sceneWithIntent = scene(1, { title: 'Phrase 1', narration: 'Luffy is terrified by the shadow.' });
+  const mock = mockFetch({ vision: (payload) => {
+    const prompt = payload.contents[0].parts[0].text;
+    assert.match(prompt, /explicitly names Luffy/i);
+    assert.match(prompt, /required visual emotion\/theme is fear/i);
+    return verdictResponse(positiveVerdict);
+  } });
+  const { body } = await findStoryboardImages(requestBody([sceneWithIntent]), visionEnv, mock);
+  assert.deepEqual(body.imagesByScene[0].images, [URL_A]);
+
+  const mismatch = mockFetch({ vision: () => verdictResponse({ ...positiveVerdict, characterMatch: false }) });
+  const rejected = await findStoryboardImages(requestBody([sceneWithIntent]), visionEnv, mismatch);
+  assert.deepEqual(rejected.body.imagesByScene[0].images, []);
 });
 
 test('retired Gemini 2.0 Flash configuration is transparently migrated for image verification', async () => {
@@ -352,11 +384,12 @@ test('Cloudflare bypasses article candidates and returns a Tavily image within i
   assert.equal(mock.calls.some((call) => call.url.includes('article-images-')), false);
 });
 
-test('Cloudflare stops after one rejected visual check to stay within its per-request CPU budget', async () => {
+test('Cloudflare tries one alternate candidate after a visual rejection, within its two-check budget', async () => {
   const second = 'https://static.wikia.nocookie.net/onepiece/images/c/cd/Sanji_scene.png';
+  let checks = 0;
   const mock = mockFetch({
     images: [candidate(URL_A), candidate(second)],
-    vision: () => verdictResponse({ ...positiveVerdict, sceneMatch: false }),
+    vision: () => verdictResponse(++checks === 1 ? { ...positiveVerdict, sceneMatch: false } : positiveVerdict),
   });
   const response = await withFetch(mock.fetchImpl, () => cloudflareImages({
     request: cfRequest(requestBody()), env: visionEnv,
@@ -364,8 +397,8 @@ test('Cloudflare stops after one rejected visual check to stay within its per-re
   const body = await response.json();
 
   assert.equal(response.status, 200);
-  assert.deepEqual(body.imagesByScene[0].images, []);
-  assert.equal(mock.calls.filter((call) => call.url.includes('generativelanguage.googleapis.com')).length, 1);
+  assert.deepEqual(body.imagesByScene[0].images, [second]);
+  assert.equal(mock.calls.filter((call) => call.url.includes('generativelanguage.googleapis.com')).length, 2);
 });
 
 test('Gemini HTTP 429 is detectable so the client can stop the remaining scene calls', async () => {
