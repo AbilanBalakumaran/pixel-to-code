@@ -105,10 +105,10 @@ test('identity is exact, supports aliases and rejects themes/placeholders/unknow
 
 test('query stays focused on the locked anime and the scene, never the competing series', () => {
   const query = buildImageQuery(resolveAnimeIdentity('One Piece'), scene(1, { narration: 'Compare Jujutsu Kaisen and Luffy on the ship' }));
-  assert.match(query, /^"One Piece" anime episode screenshot/);
+  assert.match(query, /^"One Piece" anime episode scene screenshot/);
   assert.match(query, /luffy/);
   assert.doesNotMatch(query, /jujutsu kaisen/i);
-  assert.match(query, /-crossover/);
+  assert.doesNotMatch(query, /-manga|-cosplay|-crossover/i);
 });
 
 test('Tavily preserves image descriptions, titles and source provenance rather than flattening to URLs', () => {
@@ -130,22 +130,28 @@ test('Tavily attaches result provenance to top-level image URLs', () => {
   assert.equal(assessCandidate(item, resolveAnimeIdentity('One Piece')).accepted, true);
 });
 
-test('metadata rejects JJK for One Piece, crossovers, generic anime, substring matches and URL-only identity', () => {
+test('metadata rejects other-series labels but lets ambiguous same-series candidates reach Gemini', () => {
   const identity = resolveAnimeIdentity('One Piece');
-  for (const description of ['Jujutsu Kaisen anime episode screenshot', 'One Piece and Jujutsu Kaisen episode screenshot', 'Beautiful anime landscape screenshot', 'One Pieceman anime screenshot', 'Luffy anime screenshot']) {
+  for (const description of ['Jujutsu Kaisen anime episode screenshot', 'One Piece and Jujutsu Kaisen episode screenshot']) {
     assert.equal(assessCandidate(candidate(URL_A, description), identity).accepted, false, description);
   }
-  assert.equal(assessCandidate(candidate(), identity).accepted, true);
+  assert.equal(assessCandidate(candidate('https://static.wikia.nocookie.net/other/images/a/ab/Unknown_shot.png', 'One Pieceman anime screenshot'), identity).accepted, false);
+  for (const description of ['Beautiful anime landscape screenshot', 'Luffy anime screenshot']) {
+    assert.equal(assessCandidate(candidate(URL_A, description), identity).accepted, true, description);
+  }
   assert.equal(assessCandidate(candidate(URL_A, 'ワンピース animated episode scene'), identity).accepted, true);
 });
 
-test('metadata rejects obvious avatars, logos, live action, collages, manga and broken placeholders', () => {
+test('metadata rejects only obvious non-image placeholders and lets Gemini assess ambiguous content', () => {
   const identity = resolveAnimeIdentity('One Piece');
-  for (const term of ['avatar', 'logo', 'live action', 'cosplay', 'realistic portrait', 'collage', 'crossover', 'manga panel', 'missing', '404', 'placeholder', 'fan art', 'book cover']) {
+  for (const term of ['avatar', 'logo', 'missing', '404', 'placeholder']) {
     assert.equal(assessCandidate(candidate(URL_A, `One Piece episode screenshot ${term}`), identity).accepted, false, term);
   }
+  for (const term of ['live action', 'cosplay', 'realistic portrait', 'collage', 'crossover', 'manga panel', 'fan art', 'book cover']) {
+    assert.equal(assessCandidate(candidate(URL_A, `One Piece episode screenshot ${term}`), identity).accepted, true, term);
+  }
   assert.equal(assessCandidate(candidate('https://static.wikia.nocookie.net/onepiece/images/avatar.png'), identity).accepted, false);
-  assert.equal(assessCandidate({ url: URL_A, sourceTitle: 'One Piece anime', description: 'Unidentified animated scene' }, identity).accepted, false);
+  assert.equal(assessCandidate({ url: URL_A, sourceTitle: 'One Piece anime', description: 'Unidentified animated scene' }, identity).accepted, true);
 });
 
 test('strict URL allowlist refuses private, credentialed, arbitrary, proxy, SVG and malformed URLs', () => {
@@ -275,6 +281,21 @@ test('retired Gemini 2.0 Flash configuration is transparently migrated for image
   const visionCalls = mock.calls.filter((call) => call.url.includes('generativelanguage.googleapis.com'));
   assert.equal(visionCalls.length, 1);
   assert.match(visionCalls[0].url, /models\/gemini-3\.6-flash:generateContent$/);
+});
+
+test('ambiguous metadata reaches Gemini rather than being discarded before visual verification', async () => {
+  const mock = mockFetch({ images: [candidate(URL_A, 'One Piece animated scene from a manga comparison article')] });
+  const { body } = await findStoryboardImages(requestBody(), visionEnv, mock);
+  assert.deepEqual(body.imagesByScene[0].images, [URL_A]);
+  assert.equal(mock.calls.filter((call) => call.url.includes('generativelanguage.googleapis.com')).length, 1);
+});
+
+test('image search checks a third candidate when Gemini rejects the first two', async () => {
+  const third = 'https://static.wikia.nocookie.net/onepiece/images/c/cd/Sanji_scene.png';
+  const mock = mockFetch({ images: [candidate(URL_A), candidate(URL_B), candidate(third)], vision: () => verdictResponse({ ...positiveVerdict, sceneMatch: false }) });
+  const { body } = await findStoryboardImages(requestBody(), visionEnv, mock);
+  assert.deepEqual(body.imagesByScene[0].images, []);
+  assert.equal(mock.calls.filter((call) => call.url.includes('generativelanguage.googleapis.com')).length, 3);
 });
 
 test('uncertain, mismatched, malformed and failed visual verdicts fail closed with no metadata fallback', async () => {

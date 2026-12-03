@@ -751,7 +751,7 @@ function App() {
         if (epoch !== imageEpoch.current) return;
         let response = null;
         let transportError = null;
-        for (let attempt = 0; attempt < 2; attempt += 1) {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
           try {
             response = await fetch('/api/images', {
               method: 'POST', signal: AbortSignal.timeout(90_000), headers: { 'Content-Type': 'application/json' },
@@ -767,9 +767,9 @@ function App() {
             response = null;
           }
           if (response && ![502, 503, 504].includes(response.status)) break;
-          if (attempt === 0) {
+          if (attempt < 2) {
             await response?.body?.cancel().catch(() => {});
-            await new Promise((resolve) => setTimeout(resolve, 2000));
+            await new Promise((resolve) => setTimeout(resolve, 2000 * (attempt + 1)));
             if (epoch !== imageEpoch.current) return;
           }
         }
@@ -779,7 +779,7 @@ function App() {
             ? `Cloudflare HTTP ${response.status}: ${detail.slice(0, 120).replace(/\s+/g, ' ')}`
             : String(transportError?.message || 'Échec réseau').slice(0, 180);
           cloudflareUnavailable = true;
-          addDebugLog('error', 'images.batch.failed', { sceneId: batch[0]?.id, status: response?.status || null, message, retryCount: 1 });
+          addDebugLog('error', 'images.batch.failed', { sceneId: batch[0]?.id, status: response?.status || null, message, retryCount: 2 });
           imagesByScene.push({ id: batch[0]?.id, anime: title, images: [], reason: 'cloudflare_unavailable', rejections: { error: message } });
           continue;
         }
