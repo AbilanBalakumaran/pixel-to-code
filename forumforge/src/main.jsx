@@ -755,7 +755,7 @@ function App() {
           try {
             response = await fetch('/api/images', {
               method: 'POST', signal: AbortSignal.timeout(90_000), headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ anime: title, articleImages, articleContext, scenes: batch.map((scene) => ({
+              body: JSON.stringify({ anime: title, articleImages: articleImages.slice(0, 3), articleContext, scenes: batch.map((scene) => ({
                 id: scene.id, title: scene.title, narration: scene.narration,
                 currentImageUrl: scene.imageUrl || '',
                 excludeUrls: [...new Set([...globallyExcluded, ...(replace ? [scene.imageUrl] : []), ...(scene.imageHistory || [])].filter(Boolean))],

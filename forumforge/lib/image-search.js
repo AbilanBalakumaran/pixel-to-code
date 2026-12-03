@@ -376,7 +376,7 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
   const identity = resolveAnimeIdentity(requestedAnime);
   const anime = requestedAnime;
   const globalExcluded = Array.isArray(body?.excludeUrls) ? body.excludeUrls : [];
-  const articleImages = Array.isArray(body?.articleImages) ? body.articleImages.slice(0, 24) : [];
+  const articleImages = Array.isArray(body?.articleImages) ? body.articleImages.slice(0, MAX_CANDIDATES) : [];
   const articleImageHosts = new Set();
   const articleCandidates = articleImages.map((item) => {
     let rawUrl;
@@ -391,7 +391,7 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
       sourceUrl: clean(item?.sourceUrl, 2048),
       sourceTitle: clean(item?.sourceTitle || 'Article sélectionné', 300),
     };
-  }).filter(Boolean).slice(0, MAX_CANDIDATES);
+  }).filter(Boolean);
   if (identity && articleCandidates.length) {
     const results = [];
     for (let index = 0; index < scenes.length; index++) {
