@@ -269,7 +269,7 @@ export async function validateImageWithGemini(image, identity, { scene = {}, api
     method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: image.mimeType, data: base64(image.bytes) } }] }], generationConfig: { temperature: 0, maxOutputTokens: 400, responseMimeType: 'application/json' } }),
   }, signal, 6000);
-  if (!response.ok) throw new Error('visual_verification_failed');
+  if (!response.ok) throw new Error(`visual_verification_failed_${response.status}`);
   const data = await response.json();
   const text = data.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('') || '';
   let result;
