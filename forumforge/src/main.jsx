@@ -77,9 +77,11 @@ const SOURCE_FILTERS = [
   { id: 'videos', label: 'Vidéos', types: ['Vidéo'] },
 ];
 const ANIME_SUGGESTIONS = ['One Piece', 'Naruto', 'Demon Slayer', 'Attack on Titan', 'My Hero Academia', 'Dragon Ball'];
-// v2 intentionally drops the legacy demo project that could lock the anime to Jujutsu Kaisen.
-const STORAGE_KEY = 'forumforge-project-v3';
+const STORAGE_KEY = 'forumforge-project-v4';
+const LEGACY_STORAGE_KEY = 'forumforge-project-v3';
 const DEMO_ANIME = { title: 'Jujutsu Kaisen', japaneseTitle: '呪術廻戦', synopsis: 'A supernatural action anime where character choices and world rules fuel as many debates as battles.', source: 'Déduit de la requête et des discussions sélectionnées', confidence: 'ÉLEVÉE', coverUrl: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg' };
+const EMPTY_ANIME = { ...DEMO_ANIME, title: '', synopsis: '', source: '', confidence: '', coverUrl: '' };
+const EMPTY_ANALYSIS = { angle: '', ideas: [], tensions: [], script: '', suggestedTitle: '' };
 const THEME_ART = { ending: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg', theory: 'https://cdn.myanimelist.net/images/anime/1286/99889l.jpg', character: 'https://cdn.myanimelist.net/images/anime/1244/138851l.jpg', powerscaling: 'https://cdn.myanimelist.net/images/anime/1079/138100l.jpg', adaptation: 'https://cdn.myanimelist.net/images/anime/1440/128879l.jpg', hidden: 'https://cdn.myanimelist.net/images/anime/1806/126216l.jpg' };
 const NAV_ITEMS = [];
 
@@ -152,12 +154,12 @@ function ThemeLibrary({ onSelect }) {
 }
 
 function App() {
-  const [query, setQuery] = useState('Anime discussion — the ending divides fans');
+  const [query, setQuery] = useState('');
   const [sources, setSources] = useState(DEMO_SOURCES);
   const [selectedIds, setSelectedIds] = useState(new Set(DEMO_SOURCES.map((source) => source.id)));
   const [activeFilters, setActiveFilters] = useState(new Set(['blogs']));
-  const [analysis, setAnalysis] = useState(DEMO_ANALYSIS);
-  const [script, setScript] = useState(DEMO_ANALYSIS.script);
+  const [analysis, setAnalysis] = useState(EMPTY_ANALYSIS);
+  const [script, setScript] = useState('');
   const [stage, setStage] = useState('collect');
   const [tab, setTab] = useState('sources');
   const [busy, setBusy] = useState(false);
@@ -182,7 +184,7 @@ function App() {
   const [scenes, setScenes] = useState(SCENES);
   const [view, setView] = useState('studio');
   const [section, setSection] = useState('subjects');
-  const [anime, setAnime] = useState({ ...DEMO_ANIME, title: '', coverUrl: '' });
+  const [anime, setAnime] = useState(EMPTY_ANIME);
   const [visuals, setVisuals] = useState([]);
   const [wizardStep, setWizardStep] = useState('script');
   const [scriptReady, setScriptReady] = useState(false);
@@ -274,31 +276,48 @@ function App() {
 
   useEffect(() => {
     try {
-      const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || 'null');
+      const currentSnapshot = window.localStorage.getItem(STORAGE_KEY);
+      const legacySnapshot = currentSnapshot ? null : window.localStorage.getItem(LEGACY_STORAGE_KEY);
+      const saved = JSON.parse(currentSnapshot || legacySnapshot || 'null');
       if (saved) {
-        setQuery(saved.query || query);
-        setSources(Array.isArray(saved.sources) && saved.sources.length ? saved.sources : DEMO_SOURCES);
-        setSelectedIds(new Set(Array.isArray(saved.selectedIds) ? saved.selectedIds : DEMO_SOURCES.map((source) => source.id)));
-        const savedScript = saved.script && !looksFrench(saved.script) ? saved.script : DEMO_ANALYSIS.script;
-        setAnalysis(saved.analysis && !looksFrench(`${saved.analysis.angle || ''} ${saved.analysis.script || ''}`) ? saved.analysis : DEMO_ANALYSIS);
-        setScript(savedScript);
         setGenerationHistory(Array.isArray(saved.generationHistory) ? saved.generationHistory.slice(0, 15) : []);
         setImageUseHistory(saved.imageUseHistory && typeof saved.imageUseHistory === 'object' ? saved.imageUseHistory : {});
         setMusicVolume(Math.min(0.2, Math.max(0, Number(saved.musicVolume ?? 0.08))));
         const savedDuration = Number(saved.targetDurationSeconds);
         setTargetDurationSeconds(VIDEO_DURATION_OPTIONS.includes(savedDuration) ? savedDuration : 60);
-        setScriptReady(Boolean(saved.scriptReady));
-        const implicitDemoAnime = saved.anime?.title && animeIdentity(saved.anime.title) === animeIdentity(DEMO_ANIME.title) && !saved.animeManuallySelected;
-        const savedAnime = saved.anime?.title && !implicitDemoAnime ? saved.anime : { ...DEMO_ANIME, title: '', coverUrl: '' };
-        setAnime(savedAnime);
-        animeManuallySelected.current = Boolean(saved.animeManuallySelected);
-        const storedScenes = Array.isArray(saved.scenes) && saved.scenes.length ? saved.scenes : SCENES;
-        const migratedScenes = storedScenes.map((scene) => {
-          const englishScene = SCENES.find((candidate) => candidate.id === scene.id) || {};
-          return looksFrench(`${scene.title || ''} ${scene.narration || ''}`) ? { ...scene, title: englishScene.title, description: englishScene.description, narration: englishScene.narration, tag: englishScene.tag } : scene;
-        });
-        setScenes(withLibraryImages(migratedScenes.map((scene) => restoreSceneImage(scene, savedAnime.title)), savedAnime.title));
-        setStage(saved.stage || 'collect');
+        if (legacySnapshot) {
+          // Drop the old demo-filled working draft once, while retaining the
+          // user's generation archive, image-use history and preferences.
+          setQuery('');
+          setSources([]);
+          setSelectedIds(new Set());
+          setAnalysis(EMPTY_ANALYSIS);
+          setScript('');
+          setScriptReady(false);
+          setAnime(EMPTY_ANIME);
+          animeManuallySelected.current = false;
+          setScenes(SCENES);
+          setStage('collect');
+        } else {
+          setQuery(saved.query || '');
+          setSources(Array.isArray(saved.sources) ? saved.sources : []);
+          setSelectedIds(new Set(Array.isArray(saved.selectedIds) ? saved.selectedIds : []));
+          const savedScript = saved.script && !looksFrench(saved.script) ? saved.script : '';
+          setAnalysis(saved.analysis && !looksFrench(`${saved.analysis.angle || ''} ${saved.analysis.script || ''}`) ? saved.analysis : EMPTY_ANALYSIS);
+          setScript(savedScript);
+          setScriptReady(Boolean(saved.scriptReady && savedScript));
+          const implicitDemoAnime = saved.anime?.title && animeIdentity(saved.anime.title) === animeIdentity(DEMO_ANIME.title) && !saved.animeManuallySelected;
+          const savedAnime = saved.anime?.title && !implicitDemoAnime ? saved.anime : EMPTY_ANIME;
+          setAnime(savedAnime);
+          animeManuallySelected.current = Boolean(saved.animeManuallySelected && savedAnime.title);
+          const storedScenes = Array.isArray(saved.scenes) && saved.scenes.length ? saved.scenes : SCENES;
+          const migratedScenes = storedScenes.map((scene) => {
+            const englishScene = SCENES.find((candidate) => candidate.id === scene.id) || {};
+            return looksFrench(`${scene.title || ''} ${scene.narration || ''}`) ? { ...scene, title: englishScene.title, description: englishScene.description, narration: englishScene.narration, tag: englishScene.tag } : scene;
+          });
+          setScenes(withLibraryImages(migratedScenes.map((scene) => restoreSceneImage(scene, savedAnime.title)), savedAnime.title));
+          setStage(saved.stage || 'collect');
+        }
       }
     } catch {
       // Une sauvegarde locale corrompue ne doit pas empêcher l’ouverture du studio.
