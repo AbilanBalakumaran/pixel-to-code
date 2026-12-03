@@ -243,7 +243,11 @@ export async function downloadCandidateImage(rawUrl, { fetchImpl = fetch, signal
     const mimeType = actualMime(bytes);
     if (!mimeType || mimeType !== declaredMime) throw new Error('invalid_image_bytes');
     const [width, height] = imageDimensions(bytes, mimeType);
-    if (width < 160 || height < 90 || width / height < 1.1 || width * height > 32000000) throw new Error(`unsuitable_image_dimensions_${width}x${height}`);
+    // Fandom often serves portrait crops or character stills. Do not reject
+    // those on aspect ratio alone: Gemini must decide whether the pixels are
+    // a real scene matching the narration. We still reject tiny files and
+    // implausibly large payloads before sending them to Vision.
+    if (width < 160 || height < 90 || width * height > 32000000) throw new Error(`unsuitable_image_dimensions_${width}x${height}`);
     return { url, bytes, mimeType };
   }
   throw new Error('unsafe_image_redirect');
@@ -377,7 +381,7 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
             results[index] = { id: scene.id, anime, images: [image.url], reason: 'ok', validation, imageDetails: [{ url: image.url, description: candidate.description, title: candidate.title, sourceUrl: candidate.sourceUrl, sourceTitle: candidate.sourceTitle }] };
             break;
           } catch (error) {
-            const reason = signal.aborted ? 'verification_timeout' : error.message === 'image_unavailable' ? 'image_unavailable' : 'verification_failed';
+            const reason = signal.aborted ? 'verification_timeout' : error.message === 'image_unavailable' ? 'image_unavailable' : String(error.message || '').startsWith('unsuitable_image_dimensions') ? 'unsuitable_image_dimensions' : 'verification_failed';
             reject(reason, candidate);
             rejectionErrors[error.message || 'unknown_error'] = (rejectionErrors[error.message || 'unknown_error'] || 0) + 1;
           }

@@ -696,6 +696,7 @@ function App() {
       // les images de catalogue générales ne doivent pas court-circuiter cette pertinence.
       const globallyExcluded = diversify ? imageUseHistory[animeIdentity(title)] || [] : [];
       const imagesByScene = [];
+      const responseModes = [];
       for (let offset = 0; offset < targetScenes.length; offset += 20) {
         if (epoch !== imageEpoch.current) return;
         const batch = targetScenes.slice(offset, offset + 20);
@@ -709,6 +710,7 @@ function App() {
         });
         if (!response.ok) throw new Error('Image search failed');
         const result = await response.json();
+        if (result.mode) responseModes.push(result.mode);
         imagesByScene.push(...(result.imagesByScene || []));
       }
       const data = { imagesByScene };
@@ -724,9 +726,16 @@ function App() {
       });
       setImageSearchDone(true);
       const hasImages = results.some((result) => animeIdentity(result.anime) === animeIdentity(title) && result.images?.length);
-      notify(hasImages ? `Images de ${title} prêtes · une image par plan` : (!providers.tavily || !providers.gemini
+      const hasProviderConfigProblem = responseModes.includes('unavailable') || !providers.tavily || !providers.gemini;
+      const hasDownloadProblem = results.some((result) => Object.keys(result?.rejections || {}).some((key) => ['verification_failed', 'image_unavailable', 'unsuitable_image_dimensions'].includes(key)) || Object.keys(result?.rejections?.errors || {}).some((key) => key.startsWith('unsuitable_image_dimensions')));
+      const hasVisualRejection = results.some((result) => result?.rejections?.visual_verification_rejected);
+      notify(hasImages ? `Images de ${title} prêtes · une image par plan` : hasProviderConfigProblem
         ? `Recherche d’images indisponible : Tavily et Gemini doivent être connectés dans Cloudflare Pages.`
-        : `Aucune image confirmée pour ${title}. Gemini a refusé les résultats qui ne reflètent pas le texte.`));
+        : hasDownloadProblem
+          ? `Les résultats d’images de ${title} n’ont pas pu être téléchargés ou lus. Aucun visuel non vérifié n’a été utilisé.`
+          : hasVisualRejection
+            ? `Aucune image confirmée pour ${title}. Gemini a refusé les images qui ne reflètent pas précisément le texte.`
+            : `Aucun candidat exploitable trouvé pour ${title}. Tavily n’a pas fourni d’image suffisamment pertinente.`);
     } catch {
       if (epoch === imageEpoch.current) notify('Recherche indisponible · aucune image d’un autre anime ne sera utilisée.');
     }
