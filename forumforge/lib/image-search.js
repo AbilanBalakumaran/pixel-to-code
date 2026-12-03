@@ -412,8 +412,8 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
             if (!await validateImageWithGemini(image, identity, { scene, apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, fetchImpl, signal })) {
               // Gemini can reject a valid animation still when the narration is
               // arc-heavy. Permit metadata fallback only when Tavily's source
-              // independently contains at least two scene/arc terms.
-              if (!metadataFallback && sceneEvidenceScore(candidate) >= 2) metadataFallback = { candidate, image };
+              // independently contains an explicit scene/arc term.
+              if (!metadataFallback && sceneEvidenceScore(candidate) >= 1) metadataFallback = { candidate, image };
               reject('visual_verification_rejected', candidate); continue;
             }
             results[index] = { id: scene.id, anime, images: [image.url], reason: 'ok', validation, imageDetails: [{ url: image.url, description: candidate.description, title: candidate.title, sourceUrl: candidate.sourceUrl, sourceTitle: candidate.sourceTitle }] };
@@ -422,7 +422,7 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
             // Keep the online, source-linked image when Gemini itself times out
             // after the bytes were downloaded. Never use this path for an
             // explicit visual rejection, an unsafe URL, or a local fallback.
-            if (!metadataFallback && error?.message === 'The operation was aborted due to timeout' && sceneEvidenceScore(candidate) >= 2) {
+            if (!metadataFallback && error?.message === 'The operation was aborted due to timeout' && sceneEvidenceScore(candidate) >= 1) {
               try {
                 const downloaded = await downloadCandidateImage(assessment.url, { fetchImpl, signal: AbortSignal.timeout(2500) });
                 metadataFallback = { candidate, image: downloaded };
