@@ -43,6 +43,7 @@ const MAX_SCENES = 20;
 const MAX_CANDIDATES = 4;
 const MAX_VISION_CALLS = 8;
 const clean = (value, max = 1200) => typeof value === 'string' ? value.slice(0, max).trim() : '';
+const diagnosticId = () => `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const normalize = (value) => clean(value).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const aliases = SERIES.map((entry) => ({ title: entry[0], aliases: [...new Set(entry.map(normalize))] }));
 const contains = (text, alias) => {
@@ -356,11 +357,16 @@ export async function validateImageWithGemini(image, identity, { scene = {}, api
 }
 
 export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch } = {}) {
+  const requestId = diagnosticId();
+  const startedAt = Date.now();
+  const diagnostics = { requestId, startedAt: new Date().toISOString(), events: [] };
+  const diagnostic = (event, details = {}) => diagnostics.events.push({ at: new Date().toISOString(), event, ...details });
   const requestedAnime = clean(body?.anime, 200);
   const articleContext = clean(body?.articleContext, 900);
   const scenes = Array.isArray(body?.scenes) ? body.scenes : [];
-  if (!requestedAnime || !scenes.length) return { status: 400, body: { error: 'Anime and scenes are required.' } };
-  if (scenes.length > MAX_SCENES) return { status: 400, body: { error: `At most ${MAX_SCENES} scenes are allowed.` } };
+  if (!requestedAnime || !scenes.length) return { status: 400, body: { error: 'Anime and scenes are required.', diagnostics } };
+  if (scenes.length > MAX_SCENES) return { status: 400, body: { error: `At most ${MAX_SCENES} scenes are allowed.`, diagnostics } };
+  diagnostic('request.received', { anime: requestedAnime, sceneCount: scenes.length, tavilyConfigured: Boolean(env.TAVILY_API_KEY), geminiConfigured: Boolean(env.GEMINI_API_KEY), geminiModel: clean(env.GEMINI_MODEL || 'gemini-2.0-flash', 100) });
   const identity = resolveAnimeIdentity(requestedAnime);
   const anime = requestedAnime;
   const globalExcluded = Array.isArray(body?.excludeUrls) ? body.excludeUrls : [];
@@ -403,13 +409,14 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
         ? { id: scene?.id, anime, images: [selected.url], suggestions: ordered.filter((candidate) => candidate.url !== selected.url).map((candidate) => candidate.url), imageDetails: [{ url: selected.url, description: selected.description, sourceUrl: selected.sourceUrl, sourceTitle: selected.sourceTitle }], reason: 'ok', validation: 'gemini-vision' }
         : { id: scene?.id, anime, images: [], reason: 'article_images_unavailable', validation: 'gemini-vision' });
     }
-    if (results.some((result) => result.images.length)) return { status: 200, body: { mode: 'article-images', limitation: 'Images extraites de l’article sélectionné et validées avant utilisation.', imagesByScene: results } };
+    if (results.some((result) => result.images.length)) return { status: 200, body: { mode: 'article-images', limitation: 'Images extraites de l’article sélectionné et validées avant utilisation.', imagesByScene: results, diagnostics: { ...diagnostics, durationMs: Date.now() - startedAt } } };
   }
   const validation = 'gemini-vision';
   const limitation = 'Chaque image est recherchée par scène avec Tavily puis vérifiée par Gemini sur les pixels et la narration. Les images incertaines sont refusées.';
   const empty = (scene, reason, rejections) => ({ id: scene?.id, anime, images: [], reason, validation, ...(rejections ? { rejections } : {}) });
   if (!identity || !env.TAVILY_API_KEY || !env.GEMINI_API_KEY) {
-    return { status: 200, body: { mode: 'unavailable', limitation, imagesByScene: scenes.map((scene) => empty(scene, !identity ? 'anime_unconfirmed' : 'image_providers_not_configured')) } };
+    diagnostic('providers.unavailable', { identityResolved: Boolean(identity) });
+    return { status: 200, body: { mode: 'unavailable', limitation, imagesByScene: scenes.map((scene) => empty(scene, !identity ? 'anime_unconfirmed' : 'image_providers_not_configured')), diagnostics: { ...diagnostics, durationMs: Date.now() - startedAt } } };
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 35000);
@@ -435,8 +442,11 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
         if (!scene || typeof scene !== 'object') { results[index] = empty(scene, 'invalid_scene'); continue; }
         signal.throwIfAborted();
         const excluded = new Set((Array.isArray(scene.excludeUrls) ? scene.excludeUrls : []).map(safeImageUrl).filter(Boolean));
-        const candidates = await searchTavilyImages(buildImageQuery(identity, scene, articleContext), env.TAVILY_API_KEY, { fetchImpl, signal });
+        const searchQuery = buildImageQuery(identity, scene, articleContext);
+        diagnostic('scene.search.started', { sceneId: scene.id, query: searchQuery, excludedCount: excluded.size });
+        const candidates = await searchTavilyImages(searchQuery, env.TAVILY_API_KEY, { fetchImpl, signal });
         const candidateHosts = candidateSourceHosts(candidates);
+        diagnostic('scene.search.completed', { sceneId: scene.id, candidateCount: candidates.length, candidateHosts: [...candidateHosts].slice(0, 12) });
         let inspected = 0;
         let metadataFallback = null;
         const sceneWords = new Set(normalize(`${scene.title || ''} ${scene.narration || ''} ${scene.description || ''}`).split(' ').filter((word) => word.length >= 4));
@@ -483,16 +493,19 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
           results[index] = { id: scene.id, anime, images: [image.url], reason: 'ok', validation: 'tavily-metadata-timeout', imageDetails: [{ url: image.url, description: candidate.description, title: candidate.title, sourceUrl: candidate.sourceUrl, sourceTitle: candidate.sourceTitle }] };
         }
         results[index] ||= empty(scene, signal.aborted ? 'request_timeout' : 'no_reliable_images', { ...rejections, hosts: rejectionHosts, errors: rejectionErrors });
+        diagnostic('scene.completed', { sceneId: scene.id, reason: results[index].reason, imageCount: results[index].images.length, rejections: results[index].rejections || {} });
       } catch (error) {
         const message = String(error?.message || 'unknown_error').slice(0, 160);
         const reason = signal.aborted
           ? 'request_timeout'
           : message === 'image_search_failed' || message.startsWith('image_search_failed_') ? 'image_search_failed' : 'scene_search_failed';
         console.error('[image-search]', reason, message);
+        diagnostic('scene.failed', { sceneId: scene?.id, reason, error: message });
         results[index] = empty(scene, reason, { error: message });
       }
     }
   };
   try { await Promise.all([worker(), worker(), worker()]); } finally { clearTimeout(timer); }
-  return { status: 200, body: { mode: 'tavily', limitation, imagesByScene: results } };
+  diagnostic('request.completed', { mode: 'tavily', visionCalls, durationMs: Date.now() - startedAt });
+  return { status: 200, body: { mode: 'tavily', limitation, imagesByScene: results, diagnostics: { ...diagnostics, durationMs: Date.now() - startedAt } } };
 }

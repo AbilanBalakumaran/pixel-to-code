@@ -83,6 +83,7 @@ const SOURCE_FILTERS = [
 const ANIME_SUGGESTIONS = ['One Piece', 'Naruto', 'Demon Slayer', 'Attack on Titan', 'My Hero Academia', 'Dragon Ball'];
 const STORAGE_KEY = 'forumforge-project-v4';
 const LEGACY_STORAGE_KEY = 'forumforge-project-v3';
+const LOG_STORAGE_KEY = 'forumforge-debug-logs-v1';
 const DEMO_ANIME = { title: 'Jujutsu Kaisen', japaneseTitle: '呪術廻戦', synopsis: 'A supernatural action anime where character choices and world rules fuel as many debates as battles.', source: 'Déduit de la requête et des discussions sélectionnées', confidence: 'ÉLEVÉE', coverUrl: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg' };
 const EMPTY_ANIME = { ...DEMO_ANIME, title: '', synopsis: '', source: '', confidence: '', coverUrl: '' };
 const EMPTY_ANALYSIS = { angle: '', ideas: [], tensions: [], script: '', suggestedTitle: '' };
@@ -220,6 +221,31 @@ function App() {
   const [musicVolume, setMusicVolume] = useState(0.08);
   const [renderedMusicVolume, setRenderedMusicVolume] = useState(null);
   const [voiceProvider, setVoiceProvider] = useState('google-translate-free');
+  const [debugLogs, setDebugLogs] = useState([]);
+
+  function addDebugLog(level, event, details = {}) {
+    const entry = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, at: new Date().toISOString(), level, event, details };
+    setDebugLogs((current) => {
+      const next = [...current, entry].slice(-300);
+      try { window.localStorage.setItem(LOG_STORAGE_KEY, JSON.stringify(next)); } catch { /* logging must never block production */ }
+      return next;
+    });
+  }
+
+  function clearDebugLogs() {
+    setDebugLogs([]);
+    try { window.localStorage.removeItem(LOG_STORAGE_KEY); } catch { /* ignore storage failures */ }
+  }
+
+  function downloadDebugLogs() {
+    const payload = { app: 'ForumForge', exportedAt: new Date().toISOString(), page: window.location.href, userAgent: navigator.userAgent, logs: debugLogs };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `forumforge-logs-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
 
   const selectedSources = useMemo(() => sources.filter((source) => selectedIds.has(source.id)), [sources, selectedIds]);
   const orderedSources = useMemo(() => sortArticleResults(sources), [sources]);
@@ -290,6 +316,13 @@ function App() {
 
   useEffect(() => {
     try {
+      const savedLogs = JSON.parse(window.localStorage.getItem(LOG_STORAGE_KEY) || '[]');
+      if (Array.isArray(savedLogs)) setDebugLogs(savedLogs.slice(-300));
+    } catch { /* ignore corrupted diagnostic history */ }
+  }, []);
+
+  useEffect(() => {
+    try {
       const currentSnapshot = window.localStorage.getItem(STORAGE_KEY);
       const legacySnapshot = currentSnapshot ? null : window.localStorage.getItem(LEGACY_STORAGE_KEY);
       const saved = JSON.parse(currentSnapshot || legacySnapshot || 'null');
@@ -313,10 +346,15 @@ function App() {
   }, []);
 
   useEffect(() => {
+    addDebugLog('info', 'health.request');
     fetch('/api/health')
-      .then((response) => response.ok ? response.json() : null)
+      .then(async (response) => {
+        const data = response.ok ? await response.json() : null;
+        addDebugLog(response.ok ? 'info' : 'error', 'health.response', { status: response.status, providers: data?.providers || null });
+        return data;
+      })
       .then((data) => data?.providers && setProviders(data.providers))
-      .catch(() => undefined);
+      .catch((error) => { addDebugLog('error', 'health.failed', { message: String(error?.message || error) }); });
   }, []);
 
   useEffect(() => {
@@ -691,6 +729,7 @@ function App() {
     const epoch = imageEpoch.current;
     const title = anime.title.trim();
     if (!title) return notify('Indiquez d’abord l’anime traité.');
+    addDebugLog('info', 'images.request.started', { anime: title, sceneIds: targetScenes.map((scene) => scene.id), replace, diversify, providerState: providers });
     try {
       // L’API classe d’abord la bibliothèque vérifiée avec les mots du titre et de la phrase ;
       // les images de catalogue générales ne doivent pas court-circuiter cette pertinence.
@@ -711,8 +750,9 @@ function App() {
             excludeUrls: [...new Set([...globallyExcluded, ...(replace ? [scene.imageUrl] : []), ...(scene.imageHistory || [])].filter(Boolean))],
           })) }),
         });
-        if (!response.ok) throw new Error('Image search failed');
         const result = await response.json();
+        addDebugLog(response.ok ? 'info' : 'error', 'images.response', { status: response.status, mode: result.mode, diagnostics: result.diagnostics || null, imagesByScene: (result.imagesByScene || []).map((item) => ({ id: item.id, reason: item.reason, imageCount: item.images?.length || 0, rejections: item.rejections || {} })) });
+        if (!response.ok) throw new Error(result.error || `Image search failed (${response.status})`);
         if (result.mode) responseModes.push(result.mode);
         imagesByScene.push(...(result.imagesByScene || []));
       }
@@ -739,7 +779,8 @@ function App() {
           : hasVisualRejection
             ? `Aucune image confirmée pour ${title}. Gemini a refusé les images qui ne reflètent pas précisément le texte.`
             : `Aucun candidat exploitable trouvé pour ${title}. Tavily n’a pas fourni d’image suffisamment pertinente.`);
-    } catch {
+    } catch (error) {
+      addDebugLog('error', 'images.request.failed', { message: String(error?.message || error), anime: title });
       if (epoch === imageEpoch.current) notify('Recherche indisponible · aucune image d’un autre anime ne sera utilisée.');
     }
   }
@@ -1240,6 +1281,14 @@ function App() {
       setBusy(false);
     }
   }
+  if (view === 'logs') return <div className="wizard-shell">
+    <header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('studio')}>← Retour au studio</button><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique</button></div></header>
+    <main className="logs-page">
+      <div className="logs-heading"><span className="kicker">DIAGNOSTIC LOCAL · {debugLogs.length} ÉVÉNEMENTS</span><h1>Logs de production</h1><p>Ces informations servent à identifier pourquoi une recherche d’images échoue. Les clés Tavily et Gemini ne sont jamais enregistrées. Lancez une recherche, puis téléchargez ce fichier et envoyez-le avec le message d’erreur.</p><div className="logs-actions"><button type="button" className="main-action" onClick={downloadDebugLogs} disabled={!debugLogs.length}>Télécharger les logs</button><button type="button" className="secondary-action" onClick={clearDebugLogs} disabled={!debugLogs.length}>Effacer</button></div></div>
+      {!debugLogs.length ? <section className="logs-empty"><Icon name="settings" size={28}/><h2>Aucun événement pour le moment</h2><p>Retournez au studio, relancez la recherche d’images, puis revenez ici.</p></section> : <section className="logs-list" aria-label="Événements de diagnostic">{[...debugLogs].reverse().map((entry) => <article className={`log-entry log-${entry.level}`} key={entry.id}><div className="log-entry-top"><span className="log-level">{entry.level.toUpperCase()}</span><time dateTime={entry.at}>{new Date(entry.at).toLocaleString('fr-FR')}</time><b>{entry.event}</b></div><pre>{JSON.stringify(entry.details || {}, null, 2)}</pre></article>)}</section>}
+    </main>
+    {toast && <div className="toast">{toast}</div>}
+  </div>;
   if (view === 'history') return <div className="wizard-shell">
     <header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><button type="button" className="back-link" onClick={() => setView('studio')}>← Retour au studio</button></header>
     <main className="history-page">
@@ -1265,7 +1314,7 @@ function App() {
   </div>;
 
   return <div className="wizard-shell">
-    <header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique <span>{generationHistory.length}</span></button><span className="wizard-format">ANIME VIDEO · 16:9</span></div></header>
+    <header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('logs')}><Icon name="settings" size={15}/> Logs <span>{debugLogs.length}</span></button><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique <span>{generationHistory.length}</span></button><span className="wizard-format">ANIME VIDEO · 16:9</span></div></header>
     <main className="wizard-main">
       {anime.title.trim() && sourceSearchStarted && <div className="wizard-progress" aria-label="Étapes de production">{wizardSteps.map((step, index) => <button type="button" className={`wizard-progress-item ${wizardStep === step.id ? 'active' : ''} ${step.done ? 'done' : ''}`} disabled={busy || renderingVideo} onClick={() => jumpToStep(step.id)} key={step.id}><span>0{index + 1}</span><b>{step.label}</b></button>)}</div>}
       <section className={`wizard-anime ${!anime.coverUrl ? 'without-cover' : ''}`}>
