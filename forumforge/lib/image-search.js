@@ -401,8 +401,13 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
           }
         }
         results[index] ||= empty(scene, signal.aborted ? 'request_timeout' : 'no_reliable_images', { ...rejections, hosts: rejectionHosts, errors: rejectionErrors });
-      } catch {
-        results[index] = empty(scene, signal.aborted ? 'request_timeout' : 'scene_search_failed');
+      } catch (error) {
+        const message = String(error?.message || 'unknown_error').slice(0, 160);
+        const reason = signal.aborted
+          ? 'request_timeout'
+          : message === 'image_search_failed' ? 'image_search_failed' : 'scene_search_failed';
+        console.error('[image-search]', reason, message);
+        results[index] = empty(scene, reason, { error: message });
       }
     }
   };
