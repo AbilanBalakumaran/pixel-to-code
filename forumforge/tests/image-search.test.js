@@ -250,8 +250,8 @@ test('redirected images still respect excludeUrls and reject unsuitable final UR
   }
 });
 
-test('oversized content-length and oversized streamed images are rejected with a 3 MiB cap', async () => {
-  const oversized = new Uint8Array(3 * 1024 * 1024 + 1);
+test('oversized content-length and oversized streamed images are rejected with a 512 KiB cap', async () => {
+  const oversized = new Uint8Array(512 * 1024 + 1);
   for (const response of [new Response(PNG, { headers: { 'content-type': 'image/png', 'content-length': '99999999' } }), new Response(oversized, { headers: { 'content-type': 'image/png' } })]) {
     await assert.rejects(downloadCandidateImage(URL_A, { fetchImpl: async () => response }), /image_too_large/);
   }
