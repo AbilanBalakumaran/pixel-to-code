@@ -160,6 +160,7 @@ function App() {
   const [sourceRefreshing, setSourceRefreshing] = useState(false);
   const [sourceUpdatedAt, setSourceUpdatedAt] = useState('');
   const [sourceStatus, setSourceStatus] = useState('');
+  const [sourceSearchStarted, setSourceSearchStarted] = useState(false);
   const sourceRefreshLock = useRef(null);
   const sourceSearchEpoch = useRef(0);
   const [selectedIds, setSelectedIds] = useState(new Set(DEMO_SOURCES.map((source) => source.id)));
@@ -373,6 +374,7 @@ function App() {
     setSourcePage(1);
     setSourceUpdatedAt('');
     setSourceStatus('');
+    setSourceSearchStarted(false);
     setScenes(withLibraryImages(SCENES.map(resetSceneImage), currentAnime.title));
     setView('studio');
     setSection('production');
@@ -414,6 +416,7 @@ function App() {
     setSourcePage(1);
     setSourceUpdatedAt('');
     setSourceStatus('');
+    setSourceSearchStarted(false);
     setScriptReady(false);
     setScriptValidated(false);
     setVoiceValidated(false);
@@ -1064,6 +1067,7 @@ function App() {
     setThumbnailImages([]);
     setRenderedMusicVolume(snapshot.renderedMusicVolume);
     setMusicVolume(snapshot.musicVolume);
+    setSourceSearchStarted(true);
     const restoredStep = snapshot.wizardStep || 'script';
     setWizardStep(restoredStep);
     setView('studio');
@@ -1145,6 +1149,7 @@ function App() {
     setSelectedIds(new Set());
     setSourcePage(1);
     setSourceStatus('Recherche de nouveaux articles…');
+    setSourceSearchStarted(true);
     await refreshArticleList();
   }
 
@@ -1218,7 +1223,7 @@ function App() {
   return <div className="wizard-shell">
     <header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique <span>{generationHistory.length}</span></button><span className="wizard-format">ANIME VIDEO · 16:9</span></div></header>
     <main className="wizard-main">
-      {anime.title.trim() && <div className="wizard-progress" aria-label="Étapes de production">{wizardSteps.map((step, index) => <button type="button" className={`wizard-progress-item ${wizardStep === step.id ? 'active' : ''} ${step.done ? 'done' : ''}`} disabled={busy || renderingVideo} onClick={() => jumpToStep(step.id)} key={step.id}><span>0{index + 1}</span><b>{step.label}</b></button>)}</div>}
+      {anime.title.trim() && sourceSearchStarted && <div className="wizard-progress" aria-label="Étapes de production">{wizardSteps.map((step, index) => <button type="button" className={`wizard-progress-item ${wizardStep === step.id ? 'active' : ''} ${step.done ? 'done' : ''}`} disabled={busy || renderingVideo} onClick={() => jumpToStep(step.id)} key={step.id}><span>0{index + 1}</span><b>{step.label}</b></button>)}</div>}
       <section className={`wizard-anime ${!anime.coverUrl ? 'without-cover' : ''}`}>
         {anime.coverUrl && <img src={anime.coverUrl} alt={anime.title} onError={() => setAnime((current) => ({ ...current, coverUrl: '' }))} />}
         <div><span className="kicker">ANIME TRAITÉ</span><h1>{anime.title || 'Choisissez un anime'}</h1><p>{anime.synopsis}</p>
@@ -1228,7 +1233,7 @@ function App() {
           <div className="anime-choices" aria-label="Suggestions d’anime"><span>{animeChoices.length ? 'Anime détectés et suggestions à rechercher' : 'Suggestions à rechercher'}</span><div>{[...new Set([...animeChoices, ...ANIME_SUGGESTIONS])].map((title) => <button type="button" key={title} onClick={() => chooseDetectedAnime(title)} disabled={busy || renderingVideo}>{title}</button>)}</div></div>
         </div>
       </section>
-      {anime.title.trim() && <div className="production-sheet">
+      {anime.title.trim() && sourceSearchStarted && <div className="production-sheet">
         <section id="production-step-script" className={`wizard-step ${wizardStep === 'script' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 01 / SCRIPT</span><h2>Choisir un article et construire la narration</h2>
           <p className="step-intro">La recherche garde les articles dont le titre mentionne l’anime choisi. Sélectionnez une discussion pour générer le script, puis relisez-le ici avant de continuer.</p>
