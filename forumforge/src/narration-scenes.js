@@ -29,7 +29,13 @@ export function buildNarrationScenes(timeline, previousScenes, anime, options = 
       imageUrl: reusable?.imageUrl || '',
     };
   });
-  return avoidAdjacentDuplicates(withLibraryImages(scenes, anime, { excludeUrls: [...excluded], seed: options.seed }), anime);
+  // The narration is now the exact subject of each shot. Never refill an
+  // unmatched phrase with a generic anime image while rebuilding the timeline.
+  return avoidAdjacentDuplicates(withLibraryImages(scenes, anime, {
+    excludeUrls: [...excluded],
+    seed: options.seed,
+    requireTagMatch: true,
+  }), anime);
 }
 
 export function avoidAdjacentDuplicates(scenes, anime) {

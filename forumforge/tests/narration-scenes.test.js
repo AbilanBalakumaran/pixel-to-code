@@ -5,16 +5,24 @@ import { buildNarrationScenes, avoidAdjacentDuplicates } from '../src/narration-
 const timeline = Array.from({ length: 12 }, (_, index) => ({ text: `Narration sentence number ${index + 1}.`, start: index * 3, end: index * 3 + 3, seconds: 3 }));
 
 test('every narration group becomes a shot instead of stretching five fixed scenes', () => {
-  const scenes = buildNarrationScenes(timeline, [], 'Dragon Ball');
+  const scenes = buildNarrationScenes(timeline, [], 'Naruto');
   assert.equal(scenes.length, 12);
   for (let index = 0; index < scenes.length; index++) {
     assert.equal(scenes[index].narration, timeline[index].text);
     assert.equal(scenes[index].seconds, 3);
     assert.equal(scenes[index].start, timeline[index].start);
-    assert.match(scenes[index].imageUrl, /^\/anime-images\/dragon-ball\//);
-    if (index) assert.notEqual(scenes[index].imageUrl, scenes[index - 1].imageUrl);
+    assert.equal(scenes[index].imageUrl, '');
+    if (index && scenes[index].imageUrl && scenes[index - 1].imageUrl) assert.notEqual(scenes[index].imageUrl, scenes[index - 1].imageUrl);
   }
   assert.deepEqual(scenes.slice(0, 6).map((scene) => scene.motion), ['zoom-in', 'zoom-out', 'pan-left', 'pan-right', 'drift-up', 'drift-down']);
+});
+
+test('rebuilding a phrase without a matching local tag does not add a generic bundled image', () => {
+  const scenes = buildNarrationScenes([
+    { text: 'An unrelated production theory with no named character or arc.', start: 0, end: 3, seconds: 3 },
+  ], [], 'Dragon Ball');
+  assert.equal(scenes[0].imageUrl, '');
+  assert.deepEqual(scenes[0].suggestions, []);
 });
 
 test('rebuilding narration cannot leak an image from a different anime', () => {
