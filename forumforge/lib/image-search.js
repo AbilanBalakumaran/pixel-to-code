@@ -40,7 +40,7 @@ const IMAGE_HOSTS = new Set([
 ]);
 const MAX_BYTES = 3 * 1024 * 1024;
 const MAX_SCENES = 20;
-const MAX_CANDIDATES = 8;
+const MAX_CANDIDATES = 4;
 const MAX_VISION_CALLS = 8;
 const clean = (value, max = 1200) => typeof value === 'string' ? value.slice(0, max).trim() : '';
 const normalize = (value) => clean(value).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -337,7 +337,7 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
     return { status: 200, body: { mode: 'unavailable', limitation, imagesByScene: scenes.map((scene) => empty(scene, !identity ? 'anime_unconfirmed' : 'image_providers_not_configured')) } };
   }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25000);
+  const timer = setTimeout(() => controller.abort(), 28000);
   const signal = controller.signal;
   const results = new Array(scenes.length);
   let cursor = 0;
