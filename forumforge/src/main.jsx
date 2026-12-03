@@ -17,7 +17,6 @@ import { paginateArticleResults, sortArticleResults } from './article-results.js
 const VIDEO_DURATION_OPTIONS = [20, 30, 45, 60, 90, 120, 180, 240, 300];
 const ARTICLE_PAGE_SIZE = 10;
 const ARTICLE_RESULT_LIMIT = 30;
-const ARTICLE_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
 const formatVideoDuration = (seconds) => seconds < 60 ? `${seconds} secondes`
   : seconds % 60 === 0 ? `${seconds / 60} ${seconds === 60 ? 'minute' : 'minutes'}`
     : `${Math.floor(seconds / 60)} min ${seconds % 60}`;
@@ -310,14 +309,6 @@ function App() {
       .then((data) => data?.providers && setProviders(data.providers))
       .catch(() => undefined);
   }, []);
-
-  useEffect(() => {
-    if (!hydrated || view !== 'studio' || !anime.title.trim() || !sourceUpdatedAt || scriptReady || busy) return undefined;
-    const interval = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void refreshArticleList({ silent: true, background: true });
-    }, ARTICLE_REFRESH_INTERVAL_MS);
-    return () => window.clearInterval(interval);
-  }, [anime.title, busy, hydrated, query, scriptReady, sourceUpdatedAt, view]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -1249,7 +1240,7 @@ function App() {
           {!anime.title.trim() && <p className="step-note">Saisissez ou sélectionnez un anime ci-dessus pour commencer.</p>}
           {anime.title.trim() && !sources.length && !scriptReady && <div className="step-gate"><p>{busy ? 'Recherche des articles récents en cours…' : sourceStatus || `Aucun article n’est encore chargé pour ${anime.title}.`}</p><button type="button" className="secondary-action" onClick={searchArticles} disabled={busy || renderingVideo}>{busy ? 'Recherche en cours…' : 'Rechercher les articles'}</button></div>}
           {anime.title.trim() && sources.length > 0 && !scriptReady && <div className="article-results" aria-label="Articles trouvés">
-            <div className="article-results-toolbar"><div><span>PROPOSITIONS D’ARTICLES · PLUS RÉCENT AU PLUS ANCIEN</span><small>{sourceStatus || `${orderedSources.length} article${orderedSources.length > 1 ? 's' : ''}`} · jusqu’à 30 propositions · actualisation auto toutes les 10 min</small></div><button type="button" className="article-refresh" onClick={() => void refreshArticleList({ background: true })} disabled={sourceRefreshing || busy}>{sourceRefreshing ? 'Actualisation…' : 'Actualiser'} <Icon name="refresh" size={14}/></button></div>
+            <div className="article-results-toolbar"><div><span>PROPOSITIONS D’ARTICLES · PLUS RÉCENT AU PLUS ANCIEN</span><small>{sourceStatus || `${orderedSources.length} article${orderedSources.length > 1 ? 's' : ''}`} · jusqu’à 30 propositions</small></div><button type="button" className="article-refresh" onClick={() => void refreshArticleList({ background: true })} disabled={sourceRefreshing || busy}>{sourceRefreshing ? 'Actualisation…' : 'Actualiser'} <Icon name="refresh" size={14}/></button></div>
             {articlePage.items.map((source) => <article key={source.id}><a href={source.url} target="_blank" rel="noreferrer"><b>{source.title}</b><small>{source.domain} · {source.date || 'date inconnue'} · Anime : {source.anime || anime.title}</small></a><button type="button" onClick={() => makeScript(source)} disabled={busy}>Générer le script vidéo <Icon name="arrow" size={15}/></button></article>)}
             {articlePage.pageCount > 1 && <nav className="article-pagination" aria-label="Pages des propositions d’articles"><button type="button" onClick={() => setSourcePage((page) => Math.max(1, page - 1))} disabled={articlePage.page === 1}>Précédent</button>{Array.from({ length: articlePage.pageCount }, (_, index) => index + 1).map((page) => <button type="button" key={page} aria-current={page === articlePage.page ? 'page' : undefined} className={page === articlePage.page ? 'current' : ''} onClick={() => setSourcePage(page)}>{page}</button>)}<span>Page {articlePage.page} / {articlePage.pageCount}</span><button type="button" onClick={() => setSourcePage((page) => Math.min(articlePage.pageCount, page + 1))} disabled={articlePage.page === articlePage.pageCount}>Suivant</button></nav>}
           </div>}
