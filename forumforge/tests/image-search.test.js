@@ -21,6 +21,7 @@ const findStoryboardImages = (body, env, options = {}) => findProductionImages(b
 
 const URL_A = 'https://static.wikia.nocookie.net/onepiece/images/a/ab/Luffy_scene.png';
 const URL_B = 'https://static.wikia.nocookie.net/onepiece/images/b/bc/Zoro_scene.png';
+const URL_C = 'https://cdn.myanimelist.net/images/anime/onepiece/one-piece-still.png';
 const URL_JJK = 'https://static.wikia.nocookie.net/jujutsu-kaisen/images/a/ab/Gojo_scene.png';
 // Local, fixed pixel fixture only; no external images or paid API requests.
 function pngFixture(width = 640, height = 360) {
@@ -125,6 +126,11 @@ test('image queries prioritize a named character or an explicit emotion, not a g
   const genericQuery = buildImageQuery(identity, scene(3, { title: 'Phrase 3', narration: 'A new chapter begins.' }), 'latest trailer release date');
   assert.match(genericQuery, /recognizable character memorable moment/i);
   assert.doesNotMatch(genericQuery, /phrase 3|latest|trailer|release date/i);
+  const nextSceneQuery = buildImageQuery(identity, scene(4, { title: 'Phrase 4', narration: 'A new chapter begins.' }));
+  assert.notEqual(genericQuery, nextSceneQuery, 'different scenes rotate the search angle even when their text is generic');
+  const regeneratedQuery = buildImageQuery(identity, scene(3, { title: 'Phrase 3', narration: 'A new chapter begins.', searchVariant: 1 }));
+  assert.match(regeneratedQuery, /official animated scene still frame/i, 'regeneration can rotate the angle independently of the scene ID');
+  assert.notEqual(genericQuery, regeneratedQuery);
 });
 
 test('Tavily preserves image descriptions, titles and source provenance rather than flattening to URLs', () => {
@@ -212,7 +218,7 @@ test('all scene anime fields preserve the exact requested base even when narrati
 
 test('excludeUrls refresh chooses a different image and returns empty if all results were excluded', async () => {
   const mock = mockFetch({ images: [candidate(), candidate(URL_B)] });
-  const { body } = await findStoryboardImages(requestBody([scene(1, { excludeUrls: [`${URL_A}#old`] }), scene(2, { excludeUrls: [URL_A, URL_B] })]), apiEnv, mock);
+  const { body } = await findStoryboardImages(requestBody([scene(1, { excludeUrls: [`${URL_A}#old`] }), scene(2, { excludeUrls: [URL_A, URL_B] })]), visionEnv, mock);
   assert.deepEqual(body.imagesByScene[0].images, [URL_B]);
   assert.deepEqual(body.imagesByScene[1].images, []);
   assert.equal(body.imagesByScene[1].rejections.excluded, 2);
@@ -350,6 +356,21 @@ test('Gemini HTTP 429 retries image verification once with Gemini 3.1 Flash-Lite
   ]);
 });
 
+test('one scene receives a deduplicated pool of at most two visually verified alternatives', async () => {
+  const mock = mockFetch({ images: [candidate(URL_A), candidate(URL_B, 'One Piece anime screenshot of Zoro on deck')] });
+  const { body } = await findStoryboardImages(requestBody(), visionEnv, { ...mock, maxVisionCalls: 2 });
+  const accepted = body.imagesByScene[0].images;
+  assert.deepEqual(accepted, [URL_A, URL_B]);
+  assert.equal(new Set(accepted).size, accepted.length);
+  assert.equal(mock.calls.filter((call) => call.url.includes('generativelanguage.googleapis.com')).length, 2);
+});
+
+test('the verified image pool interleaves candidate image hosts instead of letting one host monopolize it', async () => {
+  const mock = mockFetch({ images: [candidate(URL_A), candidate(URL_B), candidate(URL_C)] });
+  const { body } = await findStoryboardImages(requestBody(), visionEnv, { ...mock, maxVisionCalls: 2 });
+  assert.deepEqual(body.imagesByScene[0].images, [URL_A, URL_C]);
+});
+
 test('ambiguous metadata reaches Gemini rather than being discarded before visual verification', async () => {
   const mock = mockFetch({ images: [candidate(URL_A, 'One Piece animated scene from a manga comparison article')] });
   const { body } = await findStoryboardImages(requestBody(), visionEnv, mock);
@@ -446,7 +467,7 @@ test('vision requests and input size are bounded', async () => {
   const { body } = await findStoryboardImages(requestBody(Array.from({ length: 12 }, (_, i) => scene(i))), visionEnv, mock);
   assert.equal(mock.calls.filter((call) => call.url.includes('generativelanguage')).length, 8);
   assert.equal(body.imagesByScene.length, 12);
-  assert.ok(body.imagesByScene.every((item) => item.images.length <= 1));
+  assert.ok(body.imagesByScene.every((item) => item.images.length <= 2));
   const invalid = await findStoryboardImages(requestBody(Array.from({ length: 21 }, (_, i) => scene(i))), apiEnv, mock);
   assert.equal(invalid.status, 400);
 });

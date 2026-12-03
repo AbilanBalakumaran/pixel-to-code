@@ -44,6 +44,7 @@ const IMAGE_HOSTS = new Set([
 const MAX_BYTES = 256 * 1024;
 const MAX_SCENES = 20;
 const MAX_CANDIDATES = 5;
+const MAX_SCENE_IMAGES = 2;
 const MAX_ARTICLE_CANDIDATES = 3;
 const MAX_VISION_CALLS = 8;
 const GEMINI_429_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
@@ -102,8 +103,15 @@ const VISUAL_THEMES = [
   { id: 'power', pattern: /\b(?:power|awakening|transformation|transforms|aura|puissance|eveil|transformation)\b/, search: 'power awakening transformation anime scene' },
   { id: 'friendship', pattern: /\b(?:friendship|bond|crew|teamwork|alliance|nakama|amitie|equipage|equipe)\b/, search: 'anime friends crew together emotional scene' },
 ];
-const IMAGE_QUERY_STOPWORDS = new Set('the and for that with from this into when what how why their them they have has had was were are its our your about after before while because closer actual made capture well take fresh global original question remains'.split(' '));
-const EDITORIAL_QUERY_WORDS = new Set('latest trailer release date announced announcement premiere speculation fans adaptation adapt new coming soon news episode article'.split(' '));
+const SCENE_SEARCH_ANGLES = [
+  'episode scene screenshot',
+  'official animated scene still frame',
+  'recognizable anime episode frame',
+  'dramatic in-universe anime scene',
+  'anime character episode still',
+];
+const IMAGE_QUERY_STOPWORDS = new Set('the and for that with from this into when what how why their them they have has had was were are its our your about after before while because closer actual made capture well take fresh global original question remains story stories reading contract accounting sides side argument arguments opinion perspective viewers audience community discuss discussion debate fans fan franchise adaptation relationship interesting begin begins beginning same another reason reasons fact article says said claim argues explains saying explains explains'.split(' '));
+const EDITORIAL_QUERY_WORDS = new Set('latest trailer release date announced announcement premiere speculation fans fan adapt new coming soon news episode article review editorial controversy controversial'.split(' '));
 function detectSceneIntent(identity, scene = {}) {
   const text = normalize(`${clean(scene.title, 150)} ${clean(scene.narration, 700)} ${clean(scene.description, 300)}`);
   const characterAliases = (CHARACTER_ALIASES[identity.title] || [])
@@ -135,13 +143,15 @@ export function buildImageQuery(identity, scene = {}, _articleContext = '') {
   }
   context = context.replace(stripPattern, ' ').trim();
   const intent = detectSceneIntent(identity, scene);
+  const requestedVariant = Number(scene.searchVariant);
+  const sceneId = Number(scene.id);
+  const variant = Number.isFinite(requestedVariant) ? requestedVariant : Number.isFinite(sceneId) ? sceneId - 1 : 0;
+  const angle = SCENE_SEARCH_ANGLES[((Math.trunc(variant) % SCENE_SEARCH_ANGLES.length) + SCENE_SEARCH_ANGLES.length) % SCENE_SEARCH_ANGLES.length];
   const characterTerms = intent.characters.join(' ');
   const themeTerms = intent.theme?.search || '';
-  const keywords = intent.characters.length || intent.theme
-    ? [...new Set(context.split(' ').filter((word) => word.length >= 4 && !IMAGE_QUERY_STOPWORDS.has(word) && !EDITORIAL_QUERY_WORDS.has(word)))].slice(0, 7)
-    : [];
+  const keywords = [...new Set(context.split(' ').filter((word) => word.length >= 4 && !IMAGE_QUERY_STOPWORDS.has(word) && !EDITORIAL_QUERY_WORDS.has(word)))].slice(0, intent.characters.length || intent.theme ? 7 : 4);
   const genericTerms = !characterTerms && !themeTerms ? 'recognizable character memorable moment' : '';
-  return `"${identity.title}" anime episode scene screenshot ${characterTerms} ${themeTerms} ${genericTerms} ${keywords.join(' ')}`.replace(/\s+/g, ' ').trim().slice(0, 390);
+  return `"${identity.title}" anime ${angle} ${characterTerms} ${themeTerms} ${genericTerms} ${keywords.join(' ')}`.replace(/\s+/g, ' ').trim().slice(0, 390);
 }
 
 function rankArticleCandidates(candidates, scene) {
@@ -223,6 +233,22 @@ export function extractImageCandidates(data = {}, searchQuery = '') {
   const uniqueCandidates = [...unique.values()];
   const candidateScores = new Map(uniqueCandidates.map((candidate) => [candidate, overlapScore(`${candidate.title} ${candidate.description} ${candidate.sourceTitle} ${candidate.sourceDescription}`, queryWords)]));
   return uniqueCandidates.sort((left, right) => candidateScores.get(right) - candidateScores.get(left)).slice(0, 24);
+}
+
+function interleaveImageCandidates(candidates) {
+  const byHost = new Map();
+  for (const candidate of candidates) {
+    let host = '';
+    try { host = new URL(candidate.url).hostname; } catch { host = 'unknown'; }
+    if (!byHost.has(host)) byHost.set(host, []);
+    byHost.get(host).push(candidate);
+  }
+  const sources = [...byHost.values()];
+  const interleaved = [];
+  for (let index = 0; sources.some((source) => index < source.length); index += 1) {
+    for (const source of sources) if (index < source.length) interleaved.push(source[index]);
+  }
+  return interleaved;
 }
 
 export function safeImageUrl(raw, extraHosts = new Set()) {
@@ -538,13 +564,15 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, 
         const excluded = new Set((Array.isArray(scene.excludeUrls) ? scene.excludeUrls : []).map(safeImageUrl).filter(Boolean));
         const searchQuery = buildImageQuery(identity, scene, articleContext);
         diagnostic('scene.search.started', { sceneId: scene.id, query: searchQuery, excludedCount: excluded.size });
-        const candidates = await searchTavilyImages(searchQuery, env.TAVILY_API_KEY, { fetchImpl, signal });
+        const candidates = interleaveImageCandidates(await searchTavilyImages(searchQuery, env.TAVILY_API_KEY, { fetchImpl, signal }));
         const candidateHosts = candidateSourceHosts(candidates);
         diagnostic('scene.search.completed', { sceneId: scene.id, candidateCount: candidates.length, candidateHosts: [...candidateHosts].slice(0, 12) });
         let inspected = 0;
         let metadataFallback = null;
         const sceneWords = new Set(normalize(`${scene.title || ''} ${scene.narration || ''} ${scene.description || ''}`).split(' ').filter((word) => word.length >= 4));
         const sceneEvidenceScore = (candidate) => overlapScore(`${candidate.title} ${candidate.description} ${candidate.sourceTitle} ${candidate.sourceDescription} ${candidate.sourceUrl}`, sceneWords);
+        const selectedImages = [];
+        const selectedDetails = [];
         for (const candidate of candidates) {
           const assessment = assessCandidate(candidate, identity, excluded, candidateHosts);
           if (!assessment.accepted) { reject(assessment.reason, candidate); continue; }
@@ -563,8 +591,9 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, 
               // never return an image Gemini has judged unrelated to the scene.
               reject('visual_verification_rejected', candidate); continue;
             }
-            results[index] = { id: scene.id, anime, images: [image.url], reason: 'ok', validation, imageDetails: [{ url: image.url, description: candidate.description, title: candidate.title, sourceUrl: candidate.sourceUrl, sourceTitle: candidate.sourceTitle }] };
-            break;
+            selectedImages.push(image.url);
+            selectedDetails.push({ url: image.url, description: candidate.description, title: candidate.title, sourceUrl: candidate.sourceUrl, sourceTitle: candidate.sourceTitle });
+            if (selectedImages.length >= MAX_SCENE_IMAGES) break;
           } catch (error) {
             const errorMessage = String(error?.message || error);
             if (/too many subrequests by single worker invocation/i.test(errorMessage)) {
@@ -587,6 +616,9 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, 
             reject(reason, candidate);
             rejectionErrors[errorMessage || 'unknown_error'] = (rejectionErrors[errorMessage || 'unknown_error'] || 0) + 1;
           }
+        }
+        if (selectedImages.length) {
+          results[index] = { id: scene.id, anime, images: selectedImages, reason: 'ok', validation, imageDetails: selectedDetails };
         }
         if (!results[index] && metadataFallback) {
           const { candidate, image } = metadataFallback;

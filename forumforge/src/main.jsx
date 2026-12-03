@@ -193,6 +193,7 @@ function App() {
   const [imageSearchDone, setImageSearchDone] = useState(false);
   const [replacingSceneIds, setReplacingSceneIds] = useState(new Set());
   const imageEpoch = useRef(0);
+  const imageSearchRotation = useRef(0);
   const imageLocks = useRef(new Set());
   const imageVersions = useRef(new Map());
   const animeManuallySelected = useRef(false);
@@ -736,6 +737,12 @@ function App() {
       // L’API classe d’abord la bibliothèque vérifiée avec les mots du titre et de la phrase ;
       // les images de catalogue générales ne doivent pas court-circuiter cette pertinence.
       const globallyExcluded = diversify ? imageUseHistory[animeIdentity(title)] || [] : [];
+      const usedImageUrls = new Set([
+        ...scenes.map((scene) => scene.imageUrl),
+        ...targetScenes.flatMap((scene) => scene.imageHistory || []),
+        ...globallyExcluded,
+      ].filter((url) => typeof url === 'string' && /^https:\/\//i.test(url)));
+      const searchVariantBase = imageSearchRotation.current++;
       const imagesByScene = [];
       const responseModes = [];
       let cloudflareUnavailable = false;
@@ -766,9 +773,9 @@ function App() {
             response = await fetch('/api/images', {
               method: 'POST', signal: AbortSignal.timeout(45_000), headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ anime: title, articleImages: articleImages.slice(0, 3), articleContext, scenes: batch.map((scene) => ({
-                id: scene.id, title: scene.title, narration: scene.narration,
+                id: scene.id, title: scene.title, narration: scene.narration, searchVariant: searchVariantBase + offset,
                 currentImageUrl: scene.imageUrl || '',
-                excludeUrls: [...new Set([...globallyExcluded, ...(replace ? [scene.imageUrl] : []), ...(scene.imageHistory || [])].filter(Boolean))],
+                excludeUrls: [...new Set([...usedImageUrls, ...(replace ? [scene.imageUrl] : []), ...(scene.imageHistory || [])].filter((url) => typeof url === 'string' && /^https:\/\//i.test(url)))],
               })) }),
             });
             transportError = null;
@@ -816,7 +823,11 @@ function App() {
           continue;
         }
         if (result.mode) responseModes.push(result.mode);
-        imagesByScene.push(...(result.imagesByScene || []));
+        const sceneResults = result.imagesByScene || [];
+        for (const sceneResult of sceneResults) {
+          if (Array.isArray(sceneResult.images)) for (const imageUrl of sceneResult.images) usedImageUrls.add(imageUrl);
+        }
+        imagesByScene.push(...sceneResults);
       }
       const data = { imagesByScene };
       if (epoch !== imageEpoch.current) return;

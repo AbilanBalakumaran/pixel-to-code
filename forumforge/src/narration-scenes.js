@@ -39,14 +39,15 @@ export function buildNarrationScenes(timeline, previousScenes, anime, options = 
 }
 
 export function avoidAdjacentDuplicates(scenes, anime) {
-  let previousUrl = '';
+  const usedUrls = new Set();
   return scenes.map((scene) => {
     let updated = scene;
-    if (scene.imageUrl && scene.imageUrl === previousUrl) {
-      const alternate = sceneImageCandidates(scene).find((url) => url !== previousUrl);
+    if (scene.imageUrl && usedUrls.has(scene.imageUrl)) {
+      const alternate = sceneImageCandidates(scene).find((url) => !usedUrls.has(url));
       if (alternate) updated = selectSceneImage(scene, alternate, anime);
+      else updated = { ...scene, imageUrl: '' };
     }
-    previousUrl = updated.imageUrl;
+    if (updated.imageUrl) usedUrls.add(updated.imageUrl);
     return updated;
   });
 }

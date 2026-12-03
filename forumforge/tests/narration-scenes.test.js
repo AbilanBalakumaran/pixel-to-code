@@ -50,3 +50,26 @@ test('fallback results cannot leave two identical neighbouring images if an alte
   assert.equal(result[1].animeContext, 'Naruto');
   assert.equal(scenes[1].imageUrl, scenes[0].imageUrl);
 });
+
+test('fallback results remove non-adjacent duplicates across the entire storyboard', () => {
+  const first = 'https://example.org/naruto-1.jpg';
+  const second = 'https://example.org/naruto-2.jpg';
+  const third = 'https://example.org/naruto-3.jpg';
+  const scenes = [
+    { id: 1, imageUrl: first, suggestions: [first] },
+    { id: 2, imageUrl: second, suggestions: [second] },
+    { id: 3, imageUrl: first, suggestions: [first, third] },
+  ];
+  const result = avoidAdjacentDuplicates(scenes, 'Naruto');
+  assert.deepEqual(result.map((scene) => scene.imageUrl), [first, second, third]);
+  assert.equal(scenes[2].imageUrl, first, 'the input scene list remains immutable');
+});
+
+test('a duplicate with no unique alternative is left blank instead of repeating across scenes', () => {
+  const url = 'https://example.org/naruto-1.jpg';
+  const result = avoidAdjacentDuplicates([
+    { id: 1, imageUrl: url, suggestions: [url] },
+    { id: 2, imageUrl: url, suggestions: [url] },
+  ], 'Naruto');
+  assert.deepEqual(result.map((scene) => scene.imageUrl), [url, '']);
+});
