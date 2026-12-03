@@ -43,7 +43,8 @@ const IMAGE_HOSTS = new Set([
 // Keep image buffers small before base64 encoding them into the Gemini request.
 const MAX_BYTES = 256 * 1024;
 const MAX_SCENES = 20;
-const MAX_CANDIDATES = 3;
+const MAX_CANDIDATES = 5;
+const MAX_ARTICLE_CANDIDATES = 3;
 const MAX_VISION_CALLS = 8;
 const GEMINI_429_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
 const clean = (value, max = 1200) => typeof value === 'string' ? value.slice(0, max).trim() : '';
@@ -395,7 +396,7 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, 
   const identity = resolveAnimeIdentity(requestedAnime);
   const anime = requestedAnime;
   const globalExcluded = Array.isArray(body?.excludeUrls) ? body.excludeUrls : [];
-  const articleImages = Array.isArray(body?.articleImages) ? body.articleImages.slice(0, MAX_CANDIDATES) : [];
+  const articleImages = Array.isArray(body?.articleImages) ? body.articleImages.slice(0, MAX_ARTICLE_CANDIDATES) : [];
   const articleImageHosts = new Set();
   const articleCandidates = articleImages.map((item) => {
     let rawUrl;

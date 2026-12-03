@@ -233,6 +233,25 @@ test('unavailable images, HTML and invalid bytes are rejected before acceptance'
   }
 });
 
+test('Tavily search continues beyond three non-image URLs and verifies a later candidate within its one-call budget', async () => {
+  const invalidUrls = Array.from({ length: 3 }, (_, index) => `https://lookaside.fbsbx.com/onepiece/frame-${index}.jpg`);
+  const validUrl = 'https://media.thepopverse.com/onepiece/episode-frame.png';
+  const images = [...invalidUrls, validUrl].map((url) => candidate(url, 'One Piece anime episode scene'));
+  const mock = mockFetch({
+    images,
+    download: (url) => invalidUrls.includes(url)
+      ? new Response('<html>not an image</html>', { headers: { 'content-type': 'text/html' } })
+      : picture(),
+  });
+  const { body } = await findStoryboardImages(requestBody(), visionEnv, mock, { maxVisionCalls: 1 });
+  const imageDownloads = mock.calls.filter((call) => invalidUrls.includes(call.url) || call.url === validUrl);
+  const visionCalls = mock.calls.filter((call) => call.url.includes('generativelanguage.googleapis.com'));
+
+  assert.deepEqual(body.imagesByScene[0].images, [validUrl]);
+  assert.equal(imageDownloads.length, 4);
+  assert.equal(visionCalls.length, 1);
+});
+
 test('downloads reject unverified redirects without making a request to the private target', async () => {
   const calls = [];
   await assert.rejects(downloadCandidateImage(URL_A, { fetchImpl: async (url, options) => {
