@@ -268,6 +268,15 @@ test('Gemini actually receives the image bytes, not just the URL/caption, and mu
   assert.equal(body.imagesByScene[0].validation, 'gemini-vision');
 });
 
+test('retired Gemini 2.0 Flash configuration is transparently migrated for image verification', async () => {
+  const mock = mockFetch();
+  const { body } = await findStoryboardImages(requestBody(), { ...visionEnv, GEMINI_MODEL: 'gemini-2.0-flash' }, mock);
+  assert.deepEqual(body.imagesByScene[0].images, [URL_A]);
+  const visionCalls = mock.calls.filter((call) => call.url.includes('generativelanguage.googleapis.com'));
+  assert.equal(visionCalls.length, 1);
+  assert.match(visionCalls[0].url, /models\/gemini-3\.6-flash:generateContent$/);
+});
+
 test('uncertain, mismatched, malformed and failed visual verdicts fail closed with no metadata fallback', async () => {
   const visions = [
     () => verdictResponse({ ...positiveVerdict, confidence: 0.7 }),
