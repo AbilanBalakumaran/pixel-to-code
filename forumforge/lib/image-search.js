@@ -74,17 +74,22 @@ function rankArticleCandidates(candidates, scene) {
 
 // Keep Tavily image descriptions; parent article text must never turn an
 // unidentified image into a supposedly identified image.
-export function extractImageCandidates(data = {}) {
+export function extractImageCandidates(data = {}, searchQuery = '') {
   const images = [];
   const sources = Array.isArray(data.results) ? data.results.filter((source) => source && typeof source === 'object') : [];
   // Tavily often returns `images` as plain URL strings, separately from
   // `results`. Preserve the result provenance so the URL is not validated as
   // an unexplained, generic image.
-  const sharedSource = sources.map((source) => ({
+  const sourceCandidates = sources.map((source) => ({
     url: clean(source.url, 2048),
     title: clean(source.title, 300),
     content: clean(source.content || source.snippet, 1200),
-  })).filter((source) => source.title || source.content).slice(0, 5);
+  })).filter((source) => source.title || source.content);
+  const queryWords = new Set(normalize(searchQuery).split(' ').filter((word) => word.length >= 4));
+  const sharedSource = [...sourceCandidates].sort((left, right) => {
+    const score = (source) => [...queryWords].reduce((total, word) => total + (normalize(`${source.title} ${source.content}`).includes(word) ? 1 : 0), 0);
+    return score(right) - score(left);
+  }).slice(0, 1);
   const add = (image, source = {}) => {
     const item = typeof image === 'string' ? { url: image } : image;
     if (!item || typeof item !== 'object') return;
@@ -132,10 +137,15 @@ export function assessCandidate(candidate, identity, excluded = new Set(), extra
   const url = safeImageUrl(candidate.url, extraHosts);
   if (!url) return { accepted: false, reason: 'unsafe_or_unsupported_url' };
   if (excluded.has(url)) return { accepted: false, reason: 'excluded' };
-  const evidence = normalize(`${candidate.title || ''} ${candidate.description || ''} ${candidate.sourceTitle || ''} ${candidate.sourceDescription || ''} ${candidate.sourceUrl || ''}`);
+  const imageEvidence = normalize(`${candidate.title || ''} ${candidate.description || ''}`);
+  const sourceEvidence = normalize(`${candidate.sourceTitle || ''} ${candidate.sourceDescription || ''} ${candidate.sourceUrl || ''}`);
+  const evidence = normalize(`${imageEvidence} ${sourceEvidence}`);
   let path = '';
   try { path = decodeURIComponent(new URL(url).pathname); } catch { /* malformed escapes remain non-evidence */ }
-  const context = normalize(`${evidence} ${path} ${candidate.sourceTitle || ''}`);
+  // Article prose can mention posters, manga, or merchandise while the linked
+  // image is a valid animation still. Apply visual exclusions only to image
+  // metadata and the URL, not to the entire parent article description.
+  const context = normalize(`${imageEvidence} ${path} ${candidate.sourceTitle || ''}`);
   if (BAD_CONTENT.test(context)) return { accepted: false, reason: 'unsuitable_content' };
   const pathAliasMatch = identity.aliases.some((alias) => {
     const compactAlias = alias.replace(/\s+/g, '');
@@ -162,7 +172,7 @@ export async function searchTavilyImages(query, apiKey, { fetchImpl = fetch, sig
     body: JSON.stringify({ api_key: apiKey, query, search_depth: 'advanced', include_images: true, include_image_descriptions: true, include_answer: false, max_results: 5 }),
   }, signal, 6500);
   if (!response.ok) throw new Error('image_search_failed');
-  return extractImageCandidates(await response.json());
+  return extractImageCandidates(await response.json(), query);
 }
 
 async function limitedBytes(response, signal) {
