@@ -342,7 +342,14 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
       const index = cursor++;
       const scene = scenes[index];
       const rejections = {};
-      const reject = (reason) => { rejections[reason] = (rejections[reason] || 0) + 1; };
+      const rejectionHosts = {};
+      const reject = (reason, candidate) => {
+        rejections[reason] = (rejections[reason] || 0) + 1;
+        try {
+          const hostname = new URL(candidate?.url || '').hostname;
+          if (hostname) rejectionHosts[hostname] = (rejectionHosts[hostname] || 0) + 1;
+        } catch {}
+      };
       try {
         if (!scene || typeof scene !== 'object') { results[index] = empty(scene, 'invalid_scene'); continue; }
         signal.throwIfAborted();
@@ -351,25 +358,25 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
         let inspected = 0;
         for (const candidate of candidates) {
           const assessment = assessCandidate(candidate, identity, excluded);
-          if (!assessment.accepted) { reject(assessment.reason); continue; }
-          if (inspected++ >= MAX_CANDIDATES) { reject('candidate_limit'); break; }
-          if (visionCalls >= MAX_VISION_CALLS) { reject('visual_verification_budget'); break; }
+          if (!assessment.accepted) { reject(assessment.reason, candidate); continue; }
+          if (inspected++ >= MAX_CANDIDATES) { reject('candidate_limit', candidate); break; }
+          if (visionCalls >= MAX_VISION_CALLS) { reject('visual_verification_budget', candidate); break; }
           try {
             const image = await downloadCandidateImage(assessment.url, { fetchImpl, signal });
-            if (excluded.has(image.url)) { reject('excluded'); continue; }
+            if (excluded.has(image.url)) { reject('excluded', candidate); continue; }
             const finalAssessment = assessCandidate({ ...candidate, url: image.url }, identity, excluded);
-            if (!finalAssessment.accepted) { reject(finalAssessment.reason); continue; }
+            if (!finalAssessment.accepted) { reject(finalAssessment.reason, candidate); continue; }
             // Reserve synchronously after downloading; concurrent workers cannot overspend.
-            if (visionCalls >= MAX_VISION_CALLS) { reject('visual_verification_budget'); break; }
+            if (visionCalls >= MAX_VISION_CALLS) { reject('visual_verification_budget', candidate); break; }
             visionCalls++;
             if (!await validateImageWithGemini(image, identity, { scene, apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, fetchImpl, signal })) {
-              reject('visual_verification_rejected'); continue;
+              reject('visual_verification_rejected', candidate); continue;
             }
             results[index] = { id: scene.id, anime, images: [image.url], reason: 'ok', validation, imageDetails: [{ url: image.url, description: candidate.description, title: candidate.title, sourceUrl: candidate.sourceUrl, sourceTitle: candidate.sourceTitle }] };
             break;
-          } catch (error) { reject(signal.aborted ? 'verification_timeout' : error.message === 'image_unavailable' ? 'image_unavailable' : 'verification_failed'); }
+          } catch (error) { reject(signal.aborted ? 'verification_timeout' : error.message === 'image_unavailable' ? 'image_unavailable' : 'verification_failed', candidate); }
         }
-        results[index] ||= empty(scene, signal.aborted ? 'request_timeout' : 'no_reliable_images', rejections);
+        results[index] ||= empty(scene, signal.aborted ? 'request_timeout' : 'no_reliable_images', { ...rejections, hosts: rejectionHosts });
       } catch {
         results[index] = empty(scene, signal.aborted ? 'request_timeout' : 'scene_search_failed');
       }
