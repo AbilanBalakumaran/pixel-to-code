@@ -110,7 +110,6 @@ export function safeImageUrl(raw, extraHosts = new Set()) {
 }
 
 const BAD_CONTENT = /\b(?:avatar|avatars|pfp|profile|logo|logos|icon|icons|favicon|placeholder|no image|image not found|image unavailable|not found|404|deleted|removed|missing|broken|default|live action|liveaction|cosplay|cosplayer|actor|actress|photograph|photography|photorealistic|realistic portrait|real person|real people|netflix|collage|collages|crossover|crossovers|mashup|mash up|manga|manhwa|comic|comics|panel|panels|merchandise|figurine|figure|toy|poster|cover|book|fanart|fan art|ai generated)\b/;
-const ANIMATED_SCENE = /\b(?:screenshot|screencap|screen capture|episode|scene|frame|animated|animation|illustration|anime still|key visual|capture|episode anime)\b/;
 
 export function assessCandidate(candidate, identity, excluded = new Set(), extraHosts = new Set()) {
   const url = safeImageUrl(candidate.url, extraHosts);
@@ -121,11 +120,17 @@ export function assessCandidate(candidate, identity, excluded = new Set(), extra
   try { path = decodeURIComponent(new URL(url).pathname); } catch { /* malformed escapes remain non-evidence */ }
   const context = normalize(`${evidence} ${path} ${candidate.sourceTitle || ''}`);
   if (BAD_CONTENT.test(context)) return { accepted: false, reason: 'unsuitable_content' };
-  if (!identity.aliases.some((alias) => contains(evidence, alias))) return { accepted: false, reason: 'series_unconfirmed' };
+  const pathAliasMatch = identity.aliases.some((alias) => {
+    const compactAlias = alias.replace(/\s+/g, '');
+    return compactAlias.length >= 5 && path.toLowerCase().includes(compactAlias);
+  });
+  if (!identity.aliases.some((alias) => contains(evidence, alias)) && !pathAliasMatch) return { accepted: false, reason: 'series_unconfirmed' };
   if (aliases.some((series) => series.title !== identity.title && series.aliases.some((alias) => contains(context, alias)))) {
     return { accepted: false, reason: 'different_series_or_crossover' };
   }
-  if (!ANIMATED_SCENE.test(evidence)) return { accepted: false, reason: 'animated_scene_unconfirmed' };
+  // Tavily image descriptions are often sparse or absent. Gemini receives the
+  // actual pixels and the full narration, so it is the authority for deciding
+  // whether the candidate is an animated scene and matches the requested action.
   return { accepted: true, url };
 }
 
