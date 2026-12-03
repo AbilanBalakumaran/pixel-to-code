@@ -54,7 +54,6 @@ jobs:
       # When the application keys are also stored in GitHub, copy them into the
       # production Pages runtime without ever writing them to the repository/logs.
       - name: Sync optional application secrets to Pages runtime
-        if: ${{ secrets.TAVILY_API_KEY != '' || secrets.GEMINI_API_KEY != '' }}
         working-directory: forumforge
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
