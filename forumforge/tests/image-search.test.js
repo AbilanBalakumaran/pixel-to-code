@@ -13,6 +13,7 @@ import { onRequestPost as cloudflareImages } from '../functions/api/images.js';
 import { onRequestPost as cloudflareAnalyze } from '../functions/api/analyze.js';
 import { inferAnimeFromSources } from '../functions/api/_lib.js';
 import { selectAnimeSources } from '../lib/source-selection.js';
+import { containsGeminiRateLimit } from '../lib/gemini-rate-limit.js';
 
 // Exercise the provider branch explicitly. Real production routes and the
 // bundled reserve are checked separately, without mocking their image bytes.
@@ -331,6 +332,15 @@ test('Cloudflare stops after one rejected visual check to stay within its per-re
   assert.equal(response.status, 200);
   assert.deepEqual(body.imagesByScene[0].images, []);
   assert.equal(mock.calls.filter((call) => call.url.includes('generativelanguage.googleapis.com')).length, 1);
+});
+
+test('Gemini HTTP 429 is detectable so the client can stop the remaining scene calls', async () => {
+  const mock = mockFetch({ vision: () => new Response(JSON.stringify({ error: { message: 'quota exceeded' } }), { status: 429 }) });
+  const { body } = await findStoryboardImages(requestBody(), visionEnv, mock);
+
+  assert.equal(body.imagesByScene[0].rejections.errors.visual_verification_failed_429, 1);
+  assert.equal(containsGeminiRateLimit(body), true);
+  assert.equal(containsGeminiRateLimit({ imagesByScene: [{ rejections: { errors: { visual_verification_failed_503: 1 } } }] }), false);
 });
 
 test('uncertain, mismatched, malformed and failed visual verdicts fail closed with no metadata fallback', async () => {

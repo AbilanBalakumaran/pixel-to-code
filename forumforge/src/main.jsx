@@ -6,6 +6,7 @@ import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive 
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
 import { preloadSceneImages } from './video-images.js';
 import { selectAnimeSources } from '../lib/source-selection.js';
+import { containsGeminiRateLimit } from '../lib/gemini-rate-limit.js';
 import { narrationGroups } from '../lib/narration.js';
 import { spokenNarration as cleanNarration } from '../lib/narration-text.js';
 import { assembleSentenceAudio, encodeMonoWav, shotAtTime } from './audio-timeline.js';
@@ -737,11 +738,16 @@ function App() {
       const imagesByScene = [];
       const responseModes = [];
       let cloudflareUnavailable = false;
+      let geminiRateLimited = false;
       // Une invocation Pages par scène évite d’accumuler les fetch Tavily,
       // téléchargements CDN et vérifications Gemini dans le quota Cloudflare.
       for (let offset = 0; offset < targetScenes.length; offset += 1) {
         if (epoch !== imageEpoch.current) return;
         const batch = targetScenes.slice(offset, offset + 1);
+        if (geminiRateLimited) {
+          imagesByScene.push({ id: batch[0]?.id, anime: title, images: [], reason: 'gemini_rate_limited', rejections: { errors: { gemini_rate_limited: 1 } } });
+          continue;
+        }
         if (cloudflareUnavailable) {
           imagesByScene.push({ id: batch[0]?.id, anime: title, images: [], reason: 'cloudflare_unavailable', rejections: { error: 'Recherche interrompue après plusieurs erreurs Cloudflare 502/503/504.' } });
           continue;
@@ -792,7 +798,12 @@ function App() {
           imagesByScene.push({ id: batch[0]?.id, anime: title, images: [], reason: 'request_failed', rejections: { error: message } });
           continue;
         }
-        addDebugLog(response.ok ? 'info' : 'error', 'images.response', { status: response.status, mode: result.mode, diagnostics: result.diagnostics || null, imagesByScene: (result.imagesByScene || []).map((item) => ({ id: item.id, reason: item.reason, imageCount: item.images?.length || 0, rejections: item.rejections || {} })) });
+        const hitGeminiRateLimit = containsGeminiRateLimit(result);
+        if (hitGeminiRateLimit) {
+          geminiRateLimited = true;
+          addDebugLog('error', 'images.gemini.rate_limited', { sceneId: batch[0]?.id, status: 429, message: 'Gemini rate limit reached; remaining scene calls stopped.' });
+        }
+        addDebugLog(response.ok ? 'info' : 'error', 'images.response', { status: response.status, mode: result.mode, geminiRateLimited: hitGeminiRateLimit, diagnostics: result.diagnostics || null, imagesByScene: (result.imagesByScene || []).map((item) => ({ id: item.id, reason: item.reason, imageCount: item.images?.length || 0, rejections: item.rejections || {} })) });
         if (!response.ok) {
           const message = result.error || `Image search failed (${response.status})`;
           addDebugLog('error', 'images.batch.failed', { sceneId: batch[0]?.id, status: response.status, message });
@@ -815,10 +826,14 @@ function App() {
       });
       setImageSearchDone(true);
       const hasImages = results.some((result) => animeIdentity(result.anime) === animeIdentity(title) && result.images?.length);
+      const hasGeminiRateLimit = containsGeminiRateLimit(results);
+      const verifiedImageCount = results.filter((result) => animeIdentity(result.anime) === animeIdentity(title) && result.images?.length).length;
       const hasProviderConfigProblem = responseModes.includes('unavailable') || !providers.tavily || !providers.gemini;
       const hasDownloadProblem = results.some((result) => Object.keys(result?.rejections || {}).some((key) => ['verification_failed', 'image_unavailable', 'unsuitable_image_dimensions'].includes(key)) || Object.keys(result?.rejections?.errors || {}).some((key) => key.startsWith('unsuitable_image_dimensions')));
       const hasVisualRejection = results.some((result) => result?.rejections?.visual_verification_rejected);
-      notify(hasImages ? `Images de ${title} prêtes · une image par plan` : hasProviderConfigProblem
+      notify(hasGeminiRateLimit
+        ? `Quota Gemini atteint (HTTP 429) : ${verifiedImageCount} image(s) validée(s). Les scènes restantes ont été arrêtées pour éviter d’autres appels inutiles. Vérifiez le quota du projet ou réessayez plus tard.`
+        : hasImages ? `Images de ${title} prêtes · une image par plan` : hasProviderConfigProblem
         ? `Recherche d’images indisponible : Tavily et Gemini doivent être connectés dans Cloudflare Pages.`
         : hasDownloadProblem
           ? `Les résultats d’images de ${title} n’ont pas pu être téléchargés ou lus. Aucun visuel non vérifié n’a été utilisé.`
