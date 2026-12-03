@@ -40,7 +40,7 @@ const IMAGE_HOSTS = new Set([
 ]);
 const MAX_BYTES = 3 * 1024 * 1024;
 const MAX_SCENES = 20;
-const MAX_CANDIDATES = 3;
+const MAX_CANDIDATES = 8;
 const MAX_VISION_CALLS = 8;
 const clean = (value, max = 1200) => typeof value === 'string' ? value.slice(0, max).trim() : '';
 const normalize = (value) => clean(value).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
