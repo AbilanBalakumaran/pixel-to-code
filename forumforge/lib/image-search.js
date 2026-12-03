@@ -76,21 +76,35 @@ function rankArticleCandidates(candidates, scene) {
 // unidentified image into a supposedly identified image.
 export function extractImageCandidates(data = {}) {
   const images = [];
+  const sources = Array.isArray(data.results) ? data.results.filter((source) => source && typeof source === 'object') : [];
+  // Tavily often returns `images` as plain URL strings, separately from
+  // `results`. Preserve the result provenance so the URL is not validated as
+  // an unexplained, generic image.
+  const sharedSource = sources.map((source) => ({
+    url: clean(source.url, 2048),
+    title: clean(source.title, 300),
+    content: clean(source.content || source.snippet, 1200),
+  })).filter((source) => source.title || source.content).slice(0, 5);
   const add = (image, source = {}) => {
     const item = typeof image === 'string' ? { url: image } : image;
     if (!item || typeof item !== 'object') return;
+    const sourceTitle = clean(item.source_title || source.title || sharedSource[0]?.title, 300);
+    const sourceDescription = clean(item.source_description || source.content || source.snippet, 1200);
+    const inheritedEvidence = source.title || source.content || source.snippet
+      ? ''
+      : sharedSource.map((entry) => `${entry.title} ${entry.content}`).join(' ');
     const candidate = {
       url: clean(item.url || item.image_url, 2048),
       description: clean(item.description || item.alt || item.alt_text),
       title: clean(item.title, 300),
-      sourceUrl: clean(item.source_url || source.url, 2048),
-      sourceTitle: clean(source.title, 300),
-      sourceDescription: clean(source.content || source.snippet),
+      sourceUrl: clean(item.source_url || source.url || sharedSource[0]?.url, 2048),
+      sourceTitle,
+      sourceDescription: sourceDescription || clean(inheritedEvidence, 2400),
     };
     if (candidate.url) images.push(candidate);
   };
   if (Array.isArray(data.images)) data.images.forEach((image) => add(image));
-  if (Array.isArray(data.results)) data.results.forEach((source) => {
+  sources.forEach((source) => {
     if (source && Array.isArray(source.images)) source.images.forEach((image) => add(image, source));
   });
   const unique = new Map();
@@ -118,7 +132,7 @@ export function assessCandidate(candidate, identity, excluded = new Set(), extra
   const url = safeImageUrl(candidate.url, extraHosts);
   if (!url) return { accepted: false, reason: 'unsafe_or_unsupported_url' };
   if (excluded.has(url)) return { accepted: false, reason: 'excluded' };
-  const evidence = normalize(`${candidate.title || ''} ${candidate.description || ''}`);
+  const evidence = normalize(`${candidate.title || ''} ${candidate.description || ''} ${candidate.sourceTitle || ''} ${candidate.sourceDescription || ''} ${candidate.sourceUrl || ''}`);
   let path = '';
   try { path = decodeURIComponent(new URL(url).pathname); } catch { /* malformed escapes remain non-evidence */ }
   const context = normalize(`${evidence} ${path} ${candidate.sourceTitle || ''}`);

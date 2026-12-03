@@ -120,6 +120,16 @@ test('Tavily preserves image descriptions, titles and source provenance rather t
   assert.equal(data[0].sourceUrl, 'https://example.org/review');
 });
 
+test('Tavily attaches result provenance to top-level image URLs', () => {
+  const [item] = extractImageCandidates({
+    images: [URL_A],
+    results: [{ title: 'One Piece episode review', content: 'Luffy scene from the anime.', url: 'https://example.org/one-piece' }],
+  });
+  assert.equal(item.sourceTitle, 'One Piece episode review');
+  assert.match(item.sourceDescription, /Luffy scene/);
+  assert.equal(assessCandidate(item, resolveAnimeIdentity('One Piece')).accepted, true);
+});
+
 test('metadata rejects JJK for One Piece, crossovers, generic anime, substring matches and URL-only identity', () => {
   const identity = resolveAnimeIdentity('One Piece');
   for (const description of ['Jujutsu Kaisen anime episode screenshot', 'One Piece and Jujutsu Kaisen episode screenshot', 'Beautiful anime landscape screenshot', 'One Pieceman anime screenshot', 'Luffy anime screenshot']) {
