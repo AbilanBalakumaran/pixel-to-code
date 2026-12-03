@@ -697,11 +697,14 @@ function App() {
       const globallyExcluded = diversify ? imageUseHistory[animeIdentity(title)] || [] : [];
       const imagesByScene = [];
       const responseModes = [];
-      for (let offset = 0; offset < targetScenes.length; offset += 20) {
+      // Chaque scène appelle Tavily puis télécharge et vérifie plusieurs
+      // candidats. Des lots de 20 dépassent le délai navigateur/Cloudflare et
+      // déclenchent à tort « Recherche indisponible » pour toute la série.
+      for (let offset = 0; offset < targetScenes.length; offset += 4) {
         if (epoch !== imageEpoch.current) return;
-        const batch = targetScenes.slice(offset, offset + 20);
+        const batch = targetScenes.slice(offset, offset + 4);
         const response = await fetch('/api/images', {
-          method: 'POST', signal: AbortSignal.timeout(60_000), headers: { 'Content-Type': 'application/json' },
+          method: 'POST', signal: AbortSignal.timeout(90_000), headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ anime: title, articleImages, articleContext, scenes: batch.map((scene) => ({
             id: scene.id, title: scene.title, narration: scene.narration,
             currentImageUrl: scene.imageUrl || '',
