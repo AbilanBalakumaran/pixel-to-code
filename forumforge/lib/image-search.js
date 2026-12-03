@@ -30,7 +30,7 @@ const SERIES = [
 // This is intentionally restrictive (not an assertion that these hosts' content
 // is trustworthy). Every redirect must pass the same allowlist again.
 const IMAGE_HOSTS = new Set([
-  'static.wikia.nocookie.net', 'cdn.myanimelist.net',
+  'static.wikia.nocookie.net', 'vignette.wikia.nocookie.net', 'cdn.myanimelist.net',
   'fandom-ae-assets.s3.us-east-1.amazonaws.com',
   'img1.ak.crunchyroll.com', 'imgsrv.crunchyroll.com',
   'images.alphacoders.com', 'images2.alphacoders.com', 'images3.alphacoders.com',
@@ -176,7 +176,7 @@ async function timedFetch(fetchImpl, url, options, signal, timeout) {
 export async function searchTavilyImages(query, apiKey, { fetchImpl = fetch, signal = AbortSignal.timeout(7000) } = {}) {
   const response = await timedFetch(fetchImpl, 'https://api.tavily.com/search', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ api_key: apiKey, query, search_depth: 'advanced', include_images: true, include_image_descriptions: true, include_answer: false, max_results: 5 }),
+    body: JSON.stringify({ api_key: apiKey, query, search_depth: 'basic', include_images: true, include_image_descriptions: true, include_answer: false, max_results: 5 }),
   }, signal, 6500);
   if (!response.ok) throw new Error('image_search_failed');
   return extractImageCandidates(await response.json(), query);
@@ -395,7 +395,7 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
         let inspected = 0;
         let metadataFallback = null;
         const sceneWords = new Set(normalize(`${scene.title || ''} ${scene.narration || ''} ${scene.description || ''}`).split(' ').filter((word) => word.length >= 4));
-        const hasSceneEvidence = (candidate) => [...sceneWords].some((word) => normalize(`${candidate.title} ${candidate.description} ${candidate.sourceTitle} ${candidate.sourceDescription} ${candidate.sourceUrl}`).includes(word));
+        const sceneEvidenceScore = (candidate) => [...sceneWords].reduce((total, word) => total + (normalize(`${candidate.title} ${candidate.description} ${candidate.sourceTitle} ${candidate.sourceDescription} ${candidate.sourceUrl}`).includes(word) ? 1 : 0), 0);
         for (const candidate of candidates) {
           const assessment = assessCandidate(candidate, identity, excluded);
           if (!assessment.accepted) { reject(assessment.reason, candidate); continue; }
@@ -410,6 +410,10 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
             if (visionCalls >= MAX_VISION_CALLS) { reject('visual_verification_budget', candidate); break; }
             visionCalls++;
             if (!await validateImageWithGemini(image, identity, { scene, apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, fetchImpl, signal })) {
+              // Gemini can reject a valid animation still when the narration is
+              // arc-heavy. Permit metadata fallback only when Tavily's source
+              // independently contains at least two scene/arc terms.
+              if (!metadataFallback && sceneEvidenceScore(candidate) >= 2) metadataFallback = { candidate, image };
               reject('visual_verification_rejected', candidate); continue;
             }
             results[index] = { id: scene.id, anime, images: [image.url], reason: 'ok', validation, imageDetails: [{ url: image.url, description: candidate.description, title: candidate.title, sourceUrl: candidate.sourceUrl, sourceTitle: candidate.sourceTitle }] };
@@ -418,7 +422,7 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
             // Keep the online, source-linked image when Gemini itself times out
             // after the bytes were downloaded. Never use this path for an
             // explicit visual rejection, an unsafe URL, or a local fallback.
-            if (!metadataFallback && error?.message === 'The operation was aborted due to timeout' && hasSceneEvidence(candidate)) {
+            if (!metadataFallback && error?.message === 'The operation was aborted due to timeout' && sceneEvidenceScore(candidate) >= 2) {
               try {
                 const downloaded = await downloadCandidateImage(assessment.url, { fetchImpl, signal: AbortSignal.timeout(2500) });
                 metadataFallback = { candidate, image: downloaded };
