@@ -736,12 +736,11 @@ function App() {
       const globallyExcluded = diversify ? imageUseHistory[animeIdentity(title)] || [] : [];
       const imagesByScene = [];
       const responseModes = [];
-      // Chaque scène appelle Tavily puis télécharge et vérifie plusieurs
-      // candidats. Des lots de 20 dépassent le délai navigateur/Cloudflare et
-      // déclenchent à tort « Recherche indisponible » pour toute la série.
-      for (let offset = 0; offset < targetScenes.length; offset += 4) {
+      // Limiter à deux scènes par requête réduit les pics de latence et les
+      // réponses 502 de Pages lorsque Tavily et Gemini sont sollicités ensemble.
+      for (let offset = 0; offset < targetScenes.length; offset += 2) {
         if (epoch !== imageEpoch.current) return;
-        const batch = targetScenes.slice(offset, offset + 4);
+        const batch = targetScenes.slice(offset, offset + 2);
         const response = await fetch('/api/images', {
           method: 'POST', signal: AbortSignal.timeout(90_000), headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ anime: title, articleImages, articleContext, scenes: batch.map((scene) => ({
@@ -750,7 +749,12 @@ function App() {
             excludeUrls: [...new Set([...globallyExcluded, ...(replace ? [scene.imageUrl] : []), ...(scene.imageHistory || [])].filter(Boolean))],
           })) }),
         });
-        const result = await response.json();
+        const responseText = await response.text();
+        let result;
+        try { result = JSON.parse(responseText); } catch {
+          const contentType = response.headers.get('content-type') || 'inconnu';
+          throw new Error(`API images : réponse non JSON (HTTP ${response.status}, ${contentType}). ${responseText.slice(0, 120).replace(/\s+/g, ' ')}`);
+        }
         addDebugLog(response.ok ? 'info' : 'error', 'images.response', { status: response.status, mode: result.mode, diagnostics: result.diagnostics || null, imagesByScene: (result.imagesByScene || []).map((item) => ({ id: item.id, reason: item.reason, imageCount: item.images?.length || 0, rejections: item.rejections || {} })) });
         if (!response.ok) throw new Error(result.error || `Image search failed (${response.status})`);
         if (result.mode) responseModes.push(result.mode);
