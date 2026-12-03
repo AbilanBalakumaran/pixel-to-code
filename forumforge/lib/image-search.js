@@ -132,6 +132,7 @@ export function safeImageUrl(raw, extraHosts = new Set()) {
 }
 
 const BAD_CONTENT = /\b(?:avatar|avatars|pfp|profile|logo|logos|icon|icons|favicon|placeholder|no image|image not found|image unavailable|not found|404|deleted|removed|missing|broken|default|live action|liveaction|cosplay|cosplayer|actor|actress|photograph|photography|photorealistic|realistic portrait|real person|real people|netflix|collage|collages|crossover|crossovers|mashup|mash up|manga|manhwa|comic|comics|panel|panels|merchandise|figurine|figure|toy|poster|cover|book|fanart|fan art|ai generated)\b/;
+const BAD_URL_CONTENT = /\b(?:avatar|avatars|pfp|profile|logo|logos|icon|icons|favicon|placeholder|no[-_ ]image|image[-_ ](?:not[-_ ]found|unavailable)|404|deleted|removed|missing|broken|default|live[-_ ]?action|cosplay|cosplayer|photorealistic|realistic[-_ ]portrait|real[-_ ](?:person|people)|collage|crossover|mash[-_ ]?up|merchandise|figurine|toy|fan[-_ ]?art|ai[-_ ]generated)\b/i;
 
 export function assessCandidate(candidate, identity, excluded = new Set(), extraHosts = new Set()) {
   const url = safeImageUrl(candidate.url, extraHosts);
@@ -145,13 +146,15 @@ export function assessCandidate(candidate, identity, excluded = new Set(), extra
   // Article prose can mention posters, manga, or merchandise while the linked
   // image is a valid animation still. Apply visual exclusions only to image
   // metadata and the URL, not to the entire parent article description.
-  const context = normalize(`${imageEvidence} ${path} ${candidate.sourceTitle || ''}`);
-  if (BAD_CONTENT.test(context)) return { accepted: false, reason: 'unsuitable_content' };
+  const metadataContext = normalize(imageEvidence);
+  const urlContext = normalize(`${path} ${candidate.sourceTitle || ''}`);
+  if (BAD_CONTENT.test(metadataContext) || BAD_URL_CONTENT.test(urlContext)) return { accepted: false, reason: 'unsuitable_content' };
   const pathAliasMatch = identity.aliases.some((alias) => {
     const compactAlias = alias.replace(/\s+/g, '');
     return compactAlias.length >= 5 && path.toLowerCase().includes(compactAlias);
   });
   if (!identity.aliases.some((alias) => contains(evidence, alias)) && !pathAliasMatch) return { accepted: false, reason: 'series_unconfirmed' };
+  const context = normalize(`${evidence} ${path} ${candidate.sourceTitle || ''}`);
   if (aliases.some((series) => series.title !== identity.title && series.aliases.some((alias) => contains(context, alias)))) {
     return { accepted: false, reason: 'different_series_or_crossover' };
   }
