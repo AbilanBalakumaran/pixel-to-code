@@ -736,28 +736,51 @@ function App() {
       const globallyExcluded = diversify ? imageUseHistory[animeIdentity(title)] || [] : [];
       const imagesByScene = [];
       const responseModes = [];
+      let cloudflareUnavailable = false;
       // Une invocation Pages par scène évite d’accumuler les fetch Tavily,
       // téléchargements CDN et vérifications Gemini dans le quota Cloudflare.
       for (let offset = 0; offset < targetScenes.length; offset += 1) {
-        // Un court intervalle explicite espace aussi les appels successifs
-        // même si la réponse précédente revient quasi instantanément.
-        if (offset > 0) await new Promise((resolve) => setTimeout(resolve, 400));
         if (epoch !== imageEpoch.current) return;
         const batch = targetScenes.slice(offset, offset + 1);
-        let response;
-        try {
-          response = await fetch('/api/images', {
-            method: 'POST', signal: AbortSignal.timeout(90_000), headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ anime: title, articleImages, articleContext, scenes: batch.map((scene) => ({
-              id: scene.id, title: scene.title, narration: scene.narration,
-              currentImageUrl: scene.imageUrl || '',
-              excludeUrls: [...new Set([...globallyExcluded, ...(replace ? [scene.imageUrl] : []), ...(scene.imageHistory || [])].filter(Boolean))],
-            })) }),
-          });
-        } catch (error) {
-          const message = String(error?.message || error).slice(0, 180);
-          addDebugLog('error', 'images.batch.failed', { sceneId: batch[0]?.id, message });
-          imagesByScene.push({ id: batch[0]?.id, anime: title, images: [], reason: 'request_failed', rejections: { error: message } });
+        if (cloudflareUnavailable) {
+          imagesByScene.push({ id: batch[0]?.id, anime: title, images: [], reason: 'cloudflare_unavailable', rejections: { error: 'Recherche interrompue après plusieurs erreurs Cloudflare 502/503/504.' } });
+          continue;
+        }
+        // Espace les appels; si le premier 503 se répète, coupe la rafale.
+        if (offset > 0) await new Promise((resolve) => setTimeout(resolve, 1200));
+        if (epoch !== imageEpoch.current) return;
+        let response = null;
+        let transportError = null;
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          try {
+            response = await fetch('/api/images', {
+              method: 'POST', signal: AbortSignal.timeout(90_000), headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ anime: title, articleImages, articleContext, scenes: batch.map((scene) => ({
+                id: scene.id, title: scene.title, narration: scene.narration,
+                currentImageUrl: scene.imageUrl || '',
+                excludeUrls: [...new Set([...globallyExcluded, ...(replace ? [scene.imageUrl] : []), ...(scene.imageHistory || [])].filter(Boolean))],
+              })) }),
+            });
+            transportError = null;
+          } catch (error) {
+            transportError = error;
+            response = null;
+          }
+          if (response && ![502, 503, 504].includes(response.status)) break;
+          if (attempt === 0) {
+            await response?.body?.cancel().catch(() => {});
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+            if (epoch !== imageEpoch.current) return;
+          }
+        }
+        if (!response || [502, 503, 504].includes(response.status)) {
+          const detail = response ? await response.text().catch(() => '') : String(transportError?.message || 'Échec réseau');
+          const message = response
+            ? `Cloudflare HTTP ${response.status}: ${detail.slice(0, 120).replace(/\s+/g, ' ')}`
+            : String(transportError?.message || 'Échec réseau').slice(0, 180);
+          cloudflareUnavailable = true;
+          addDebugLog('error', 'images.batch.failed', { sceneId: batch[0]?.id, status: response?.status || null, message, retryCount: 1 });
+          imagesByScene.push({ id: batch[0]?.id, anime: title, images: [], reason: 'cloudflare_unavailable', rejections: { error: message } });
           continue;
         }
         const responseText = await response.text();
