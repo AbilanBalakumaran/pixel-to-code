@@ -344,6 +344,7 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
       const scene = scenes[index];
       const rejections = {};
       const rejectionHosts = {};
+      const rejectionErrors = {};
       const reject = (reason, candidate) => {
         rejections[reason] = (rejections[reason] || 0) + 1;
         try {
@@ -375,9 +376,13 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
             }
             results[index] = { id: scene.id, anime, images: [image.url], reason: 'ok', validation, imageDetails: [{ url: image.url, description: candidate.description, title: candidate.title, sourceUrl: candidate.sourceUrl, sourceTitle: candidate.sourceTitle }] };
             break;
-          } catch (error) { reject(signal.aborted ? 'verification_timeout' : error.message === 'image_unavailable' ? 'image_unavailable' : 'verification_failed', candidate); }
+          } catch (error) {
+            const reason = signal.aborted ? 'verification_timeout' : error.message === 'image_unavailable' ? 'image_unavailable' : 'verification_failed';
+            reject(reason, candidate);
+            rejectionErrors[error.message || 'unknown_error'] = (rejectionErrors[error.message || 'unknown_error'] || 0) + 1;
+          }
         }
-        results[index] ||= empty(scene, signal.aborted ? 'request_timeout' : 'no_reliable_images', { ...rejections, hosts: rejectionHosts });
+        results[index] ||= empty(scene, signal.aborted ? 'request_timeout' : 'no_reliable_images', { ...rejections, hosts: rejectionHosts, errors: rejectionErrors });
       } catch {
         results[index] = empty(scene, signal.aborted ? 'request_timeout' : 'scene_search_failed');
       }
