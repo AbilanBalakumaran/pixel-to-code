@@ -7,6 +7,9 @@ export async function onRequestPost({ request, env }) {
   } catch {
     return json({ error: 'Corps de requête JSON invalide.' }, 400);
   }
+  if (Array.isArray(body?.scenes) && body.scenes.length > 1) {
+    return json({ error: 'Envoyez une seule scène par requête image pour respecter les limites Cloudflare.' }, 400);
+  }
   try {
     const result = await findStoryboardImages(body, env);
     return json(result.body, result.status);
