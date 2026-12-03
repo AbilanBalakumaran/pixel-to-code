@@ -63,6 +63,9 @@
 @keyframes shot-drift-up { from { transform: scale(1.10) translateY(1.5%); } to { transform: scale(1.10) translateY(-1.5%); } }
 @keyframes shot-drift-down { from { transform: scale(1.10) translateY(-1.5%); } to { transform: scale(1.10) translateY(1.5%); } }
 .voice-card { flex-wrap: wrap; }
+.voice-provider-picker { display: grid; gap: 6px; min-width: 210px; color: var(--yellow); font: 10px var(--mono); text-transform: uppercase; }
+.voice-provider-picker select { min-height: 42px; padding: 0 12px; background: #111114; border: 1px solid var(--yellow); color: var(--text); font: 12px var(--body); text-transform: none; }
+.voice-provider-picker select:focus { outline: 1px solid var(--yellow-hi); }
 .caption-label textarea[readonly] { color: var(--muted); cursor: default; }
 @media (prefers-reduced-motion: reduce) { .visual-image { animation: none; transform: scale(1.05); } }
 

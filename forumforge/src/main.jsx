@@ -15,6 +15,11 @@ import { buildThumbnailSvg, fallbackVideoTitle } from './thumbnail.js';
 import { paginateArticleResults, sortArticleResults } from './article-results.js';
 
 const VIDEO_DURATION_OPTIONS = [20, 30, 45, 60, 90, 120, 180, 240, 300];
+const VOICE_PROVIDER_OPTIONS = [
+  { id: 'google-translate-free', label: 'Google TTS (gratuit)' },
+  { id: 'gemini', label: 'Gemini TTS' },
+  { id: 'cloudflare-aura-2', label: 'Cloudflare Aura-2' },
+];
 const ARTICLE_PAGE_SIZE = 10;
 const ARTICLE_RESULT_LIMIT = 30;
 const formatVideoDuration = (seconds) => seconds < 60 ? `${seconds} secondes`
@@ -214,6 +219,7 @@ function App() {
   const activeGenerationId = useRef('');
   const [musicVolume, setMusicVolume] = useState(0.08);
   const [renderedMusicVolume, setRenderedMusicVolume] = useState(null);
+  const [voiceProvider, setVoiceProvider] = useState('google-translate-free');
 
   const selectedSources = useMemo(() => sources.filter((source) => selectedIds.has(source.id)), [sources, selectedIds]);
   const orderedSources = useMemo(() => sortArticleResults(sources), [sources]);
@@ -293,6 +299,7 @@ function App() {
         setMusicVolume(Math.min(0.2, Math.max(0, Number(saved.musicVolume ?? 0.08))));
         const savedDuration = Number(saved.targetDurationSeconds);
         setTargetDurationSeconds(VIDEO_DURATION_OPTIONS.includes(savedDuration) ? savedDuration : 60);
+        setVoiceProvider(VOICE_PROVIDER_OPTIONS.some((option) => option.id === saved.voiceProvider) ? saved.voiceProvider : 'google-translate-free');
         // A new visit always opens a clean studio. Completed generations,
         // archived video/audio, image-use history and preferences are retained
         // above; the old in-progress draft is intentionally not rehydrated.
@@ -315,11 +322,11 @@ function App() {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, scenes, stage, anime, animeManuallySelected: animeManuallySelected.current, scriptReady, targetDurationSeconds, generationHistory: generationHistory.slice(0, 15), imageUseHistory, musicVolume }));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, scenes, stage, anime, animeManuallySelected: animeManuallySelected.current, scriptReady, targetDurationSeconds, voiceProvider, generationHistory: generationHistory.slice(0, 15), imageUseHistory, musicVolume }));
     } catch {
       // Le studio reste utilisable même si le navigateur bloque le stockage local.
     }
-  }, [analysis, anime, articleContext, articleImages, generationHistory, hydrated, imageUseHistory, musicVolume, query, scenes, script, scriptReady, selectedIds, sources, stage, targetDurationSeconds]);
+  }, [analysis, anime, articleContext, articleImages, generationHistory, hydrated, imageUseHistory, musicVolume, query, scenes, script, scriptReady, selectedIds, sources, stage, targetDurationSeconds, voiceProvider]);
 
   useEffect(() => {
     const id = activeGenerationId.current;
@@ -327,7 +334,7 @@ function App() {
     const snapshot = createProjectSnapshot({
       query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, scriptReady, scriptValidated,
       anime, targetDurationSeconds, stage, wizardStep, voiceReady, voiceValidated, voiceTimeline,
-      voicedScript, voiceArchiveSaved, imagesValidated, imageSearchDone, scenes, videoTitle,
+      voicedScript, voiceArchiveSaved, voiceProvider, imagesValidated, imageSearchDone, scenes, videoTitle,
       renderedMusicVolume, musicVolume,
     });
     setGenerationHistory((current) => {
@@ -337,7 +344,7 @@ function App() {
       updated[index] = { ...updated[index], snapshot };
       return updated;
     });
-  }, [analysis, anime, articleContext, articleImages, hydrated, imageSearchDone, imagesValidated, musicVolume, query, renderedMusicVolume, scenes, script, scriptReady, scriptValidated, selectedIds, sources, stage, targetDurationSeconds, videoTitle, voiceArchiveSaved, voiceReady, voiceTimeline, voiceValidated, voicedScript, wizardStep]);
+  }, [analysis, anime, articleContext, articleImages, hydrated, imageSearchDone, imagesValidated, musicVolume, query, renderedMusicVolume, scenes, script, scriptReady, scriptValidated, selectedIds, sources, stage, targetDurationSeconds, videoTitle, voiceArchiveSaved, voiceProvider, voiceReady, voiceTimeline, voiceValidated, voicedScript, wizardStep]);
 
   function notify(message) {
     setToast(message);
@@ -548,8 +555,9 @@ function App() {
       let completed = 0;
       let primaryWorkerError = null;
       const requestTrack = async (text, provider = null) => {
-        let track = voiceCache.current.get(text);
-        if (track && (provider ? track.provider !== provider : track.provider !== 'gemini')) track = null;
+        const cacheKey = `${provider || voiceProvider}:${text}`;
+        let track = voiceCache.current.get(cacheKey);
+        if (track && provider && track.provider !== provider) track = null;
         if (track) return track;
         const response = await fetch('/api/voice', {
           method: 'POST', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]),
@@ -570,23 +578,13 @@ function App() {
         }
         const selectedProvider = response.headers.get('x-voice-provider') || provider || 'gemini';
         track = { text, samples, sampleRate: decoded.sampleRate, provider: selectedProvider };
-        if (selectedProvider === 'gemini') voiceCache.current.set(text, track);
+        voiceCache.current.set(cacheKey, track);
         return track;
       };
-      // Select one provider before processing the rest. Prefer Aura-2, then
-      // Gemini, and keep the free Google voice as the final emergency fallback.
-      // Once selected, this provider is forced for every remaining phrase.
-      let firstProviderError = null;
-      for (const candidate of ['cloudflare-aura-2', 'gemini', 'google-translate-free']) {
-        try {
-          tracks[0] = await requestTrack(groups[0], candidate);
-          generationProvider = tracks[0].provider;
-          break;
-        } catch (error) {
-          firstProviderError = error;
-        }
-      }
-      if (!generationProvider) throw firstProviderError || new Error('Aucun fournisseur vocal n’est disponible.');
+      // The selected provider is explicit and remains the same for every phrase.
+      // Google TTS is the default because it is free and convenient for testing.
+      tracks[0] = await requestTrack(groups[0], voiceProvider);
+      generationProvider = tracks[0].provider;
       completed = 1;
       if (epoch === imageEpoch.current) setVoiceProgress(`${completed} / ${groups.length} phrases`);
       // Two bounded requests, never a request for every phrase at once.
@@ -635,13 +633,8 @@ function App() {
       setVoiceArchiveSaved(archivedAudio);
       setVoicePlaying(false);
       setVoicePaused(false);
-      const usedCloudflareFallback = tracks.some((track) => track.provider === 'cloudflare-aura-2');
-      const usedFreeFallback = tracks.some((track) => track.provider === 'google-translate-free');
-      notify(usedFreeFallback
-        ? `Voix off prête avec la voix gratuite de secours · Gemini et Cloudflare seront retentés en premier à la prochaine génération.`
-        : usedCloudflareFallback
-          ? `Voix off prête avec Cloudflare Aura‑2 · Gemini sera retenté en premier à la prochaine génération.`
-          : `Voix off prête avec Gemini · ${groups.length} plans calés sur les phrases, sans titres d’étapes.`);
+      const providerLabel = VOICE_PROVIDER_OPTIONS.find((option) => option.id === generationProvider)?.label || generationProvider;
+      notify(`Voix off prête avec ${providerLabel} · ${groups.length} plans calés sur les phrases, sans titres d’étapes.`);
     } catch (error) {
       setVoiceReady(false);
       const message = error.message || 'connexion au serveur échouée.';
@@ -832,10 +825,23 @@ function App() {
       };
       const loadedImages = await preloadSceneImages(scenes, loadImage, 4);
       const audioBuffer = await audioContext.decodeAudioData(await (await fetch(voiceAudioUrl)).arrayBuffer());
+      // The narration duration is measured from the generated voice, but the
+      // exported film must also respect the duration selected in the wizard.
+      // Pad with silence when the narration is shorter; never cut a sentence
+      // when the narration is longer than the requested target.
+      const renderDuration = Math.max(audioBuffer.duration, targetDurationSeconds);
+      const renderAudioBuffer = renderDuration > audioBuffer.duration + 0.001
+        ? audioContext.createBuffer(audioBuffer.numberOfChannels, Math.ceil(renderDuration * audioBuffer.sampleRate), audioBuffer.sampleRate)
+        : audioBuffer;
+      if (renderAudioBuffer !== audioBuffer) {
+        for (let channel = 0; channel < audioBuffer.numberOfChannels; channel++) {
+          renderAudioBuffer.getChannelData(channel).set(audioBuffer.getChannelData(channel));
+        }
+      }
       const canvasStream = canvas.captureStream(30);
       const audioDestination = audioContext.createMediaStreamDestination();
       audioSource = audioContext.createBufferSource();
-      audioSource.buffer = audioBuffer;
+      audioSource.buffer = renderAudioBuffer;
       audioSource.connect(audioDestination);
       try {
         const musicResponse = await fetch('/audio/forumforge-ambient-bed.mp3');
@@ -878,8 +884,8 @@ function App() {
       const started = audioContext.currentTime;
       if (musicSource && musicGain) {
         const targetGain = Math.max(0, musicVolume);
-        const narrationEnd = started + audioBuffer.duration;
-        const fadeDuration = Math.min(2.5, Math.max(1.1, audioBuffer.duration * 0.08));
+        const narrationEnd = started + renderAudioBuffer.duration;
+        const fadeDuration = Math.min(2.5, Math.max(1.1, renderAudioBuffer.duration * 0.08));
         const fadeStart = Math.min(narrationEnd, Math.max(started + 0.25, narrationEnd - fadeDuration));
         const fadeInEnd = Math.min(started + 0.65, fadeStart);
         musicGain.gain.setValueAtTime(0.0001, started);
@@ -892,7 +898,7 @@ function App() {
       }
       audioSource.start(started);
       audioSource.onended = () => {
-        draw(audioBuffer.duration);
+        draw(renderAudioBuffer.duration);
         if (musicSource && musicGain) {
           try { musicSource.stop(audioContext.currentTime + 0.04); } catch {}
           stopTimer = window.setTimeout(() => { if (recorder.state !== 'inactive') recorder.stop(); }, 350);
@@ -905,7 +911,7 @@ function App() {
       };
       animationFrame = requestAnimationFrame(animate);
       const renderWatchdog = new Promise((_, reject) => {
-        watchdogTimer = window.setTimeout(() => reject(new Error('Le rendu vidéo a dépassé le délai de sécurité. Vérifiez que la voix se termine correctement puis réessayez.')), (audioBuffer.duration + 15) * 1000);
+        watchdogTimer = window.setTimeout(() => reject(new Error('Le rendu vidéo a dépassé le délai de sécurité. Vérifiez que la voix se termine correctement puis réessayez.')), (renderAudioBuffer.duration + 15) * 1000);
       });
       const blob = await Promise.race([videoReady, renderWatchdog]);
       if (watchdogTimer) { window.clearTimeout(watchdogTimer); watchdogTimer = null; }
@@ -1063,6 +1069,7 @@ function App() {
     setScriptReady(snapshot.scriptReady);
     setScriptValidated(snapshot.scriptValidated);
     setVoiceValidated(snapshot.voiceValidated);
+    setVoiceProvider(VOICE_PROVIDER_OPTIONS.some((option) => option.id === snapshot.voiceProvider) ? snapshot.voiceProvider : 'google-translate-free');
     const scenesToRestore = snapshot.scenes.length ? snapshot.scenes : SCENES.map(resetSceneImage);
     const restoredScenes = withLibraryImages(scenesToRestore.map((scene) => restoreSceneImage(scene, animeTitle)), animeTitle);
     setScenes(restoredScenes);
@@ -1268,7 +1275,7 @@ function App() {
               editScript('');
               notify('Durée modifiée. Régénérez le script pour appliquer cette durée.');
             }
-          }}>{VIDEO_DURATION_OPTIONS.map((seconds) => <option value={seconds} key={seconds}>{formatVideoDuration(seconds)}</option>)}</select><p>{scriptReady ? 'Changer la durée efface le script courant de l’éditeur afin de le régénérer à la nouvelle durée.' : 'Choisissez-la avant de générer le script. La narration visera environ ' + Math.round(targetDurationSeconds * 140 / 60) + ' mots ; la durée réelle sera mesurée après la voix off.'}</p></div>
+          }}>{VIDEO_DURATION_OPTIONS.map((seconds) => <option value={seconds} key={seconds}>{formatVideoDuration(seconds)}</option>)}</select><p>{scriptReady ? 'Changer la durée efface le script courant de l’éditeur afin de le régénérer à la nouvelle durée.' : 'Choisissez-la avant de générer le script. La narration visera environ ' + Math.round(targetDurationSeconds * 140 / 60) + ' mots ; si la voix est plus courte, le rendu final sera prolongé jusqu’à cette durée avec le dernier visuel et un fondu audio.'}</p></div>
           {!anime.title.trim() && <p className="step-note">Saisissez ou sélectionnez un anime ci-dessus pour commencer.</p>}
           {anime.title.trim() && !sources.length && !scriptReady && <div className="step-gate"><p>{busy ? 'Recherche des articles récents en cours…' : sourceStatus || `Aucun article n’est encore chargé pour ${anime.title}.`}</p><button type="button" className="secondary-action" onClick={searchArticles} disabled={busy || renderingVideo}>{busy ? 'Recherche en cours…' : 'Rechercher les articles'}</button></div>}
           {anime.title.trim() && sources.length > 0 && !scriptReady && <div className="article-results" aria-label="Articles trouvés">
@@ -1282,7 +1289,7 @@ function App() {
           <span className="kicker">ÉTAPE 02 / VOIX OFF</span><h2>Préparer et lisser la voix off</h2>
           <p className="step-intro">La narration est découpée en phrases calées sur leur durée audio réelle. Les petits blancs sont raccourcis prudemment et les bords fondus sur quelques millisecondes pour éviter les clics, sans couper les mots.</p>
           {!scriptReady && <p className="step-note">Générez d’abord le script à l’étape 1.</p>}
-          <div className="voice-card"><button className="voice-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying ? 'pause' : 'play'}/> {voicePlaying ? 'Pause' : voicePaused ? 'Reprendre' : 'Écouter'}</button><span>Anglais · {wordCount} mots</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); }} preload="auto" /></div>
+          <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={voiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{VOICE_PROVIDER_OPTIONS.map((option) => <option value={option.id} key={option.id}>{option.label}</option>)}</select></label><button className="voice-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying ? 'pause' : 'play'}/> {voicePlaying ? 'Pause' : voicePaused ? 'Reprendre' : 'Écouter'}</button><span>Anglais · {wordCount} mots</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); }} preload="auto" /></div>
           {voiceReady && <button className="main-action" onClick={validateVoice} disabled={busy}>Valider la voix et continuer <Icon name="arrow"/></button>}
         </section>}
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>
