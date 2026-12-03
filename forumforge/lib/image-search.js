@@ -36,7 +36,7 @@ const IMAGE_HOSTS = new Set([
   'images.alphacoders.com', 'images2.alphacoders.com', 'images3.alphacoders.com',
   'images4.alphacoders.com', 'images5.alphacoders.com', 'images6.alphacoders.com',
   'images7.alphacoders.com', 'images8.alphacoders.com',
-  'cdn.animecorner.me', 'static.crunchyroll.com', 'static0.cbrimages.com',
+  'cdn.animecorner.me', 'static.crunchyroll.com', 'static0.cbrimages.com', 'otakukart.com',
 ]);
 const MAX_BYTES = 3 * 1024 * 1024;
 const MAX_SCENES = 20;
