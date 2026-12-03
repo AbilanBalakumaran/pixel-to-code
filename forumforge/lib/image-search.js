@@ -72,6 +72,24 @@ function rankArticleCandidates(candidates, scene) {
   });
 }
 
+function safeDynamicHost(hostname) {
+  return Boolean(hostname) && hostname.includes('.')
+    && !/^(?:localhost|.*\.local|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|0\.)/i.test(hostname)
+    && !/^\d+$/.test(hostname.replace(/\./g, ''));
+}
+
+function candidateSourceHosts(candidates) {
+  const hosts = new Set();
+  for (const candidate of candidates) {
+    try {
+      const imageHost = new URL(candidate.url).hostname;
+      const sourceHost = candidate.sourceUrl ? new URL(candidate.sourceUrl).hostname : '';
+      if (imageHost && imageHost === sourceHost && safeDynamicHost(imageHost)) hosts.add(imageHost);
+    } catch { /* malformed candidates remain rejected by safeImageUrl */ }
+  }
+  return hosts;
+}
+
 // Keep Tavily image descriptions; parent article text must never turn an
 // unidentified image into a supposedly identified image.
 export function extractImageCandidates(data = {}, searchQuery = '') {
@@ -392,19 +410,20 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
         signal.throwIfAborted();
         const excluded = new Set((Array.isArray(scene.excludeUrls) ? scene.excludeUrls : []).map(safeImageUrl).filter(Boolean));
         const candidates = await searchTavilyImages(buildImageQuery(identity, scene, articleContext), env.TAVILY_API_KEY, { fetchImpl, signal });
+        const candidateHosts = candidateSourceHosts(candidates);
         let inspected = 0;
         let metadataFallback = null;
         const sceneWords = new Set(normalize(`${scene.title || ''} ${scene.narration || ''} ${scene.description || ''}`).split(' ').filter((word) => word.length >= 4));
         const sceneEvidenceScore = (candidate) => [...sceneWords].reduce((total, word) => total + (normalize(`${candidate.title} ${candidate.description} ${candidate.sourceTitle} ${candidate.sourceDescription} ${candidate.sourceUrl}`).includes(word) ? 1 : 0), 0);
         for (const candidate of candidates) {
-          const assessment = assessCandidate(candidate, identity, excluded);
+          const assessment = assessCandidate(candidate, identity, excluded, candidateHosts);
           if (!assessment.accepted) { reject(assessment.reason, candidate); continue; }
           if (inspected++ >= MAX_CANDIDATES) { reject('candidate_limit', candidate); break; }
           if (visionCalls >= MAX_VISION_CALLS) { reject('visual_verification_budget', candidate); break; }
           try {
-            const image = await downloadCandidateImage(assessment.url, { fetchImpl, signal });
+            const image = await downloadCandidateImage(assessment.url, { fetchImpl, signal, extraHosts: candidateHosts });
             if (excluded.has(image.url)) { reject('excluded', candidate); continue; }
-            const finalAssessment = assessCandidate({ ...candidate, url: image.url }, identity, excluded);
+            const finalAssessment = assessCandidate({ ...candidate, url: image.url }, identity, excluded, candidateHosts);
             if (!finalAssessment.accepted) { reject(finalAssessment.reason, candidate); continue; }
             // Reserve synchronously after downloading; concurrent workers cannot overspend.
             if (visionCalls >= MAX_VISION_CALLS) { reject('visual_verification_budget', candidate); break; }
@@ -424,7 +443,7 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
             // explicit visual rejection, an unsafe URL, or a local fallback.
             if (!metadataFallback && error?.message === 'The operation was aborted due to timeout' && sceneEvidenceScore(candidate) >= 1) {
               try {
-                const downloaded = await downloadCandidateImage(assessment.url, { fetchImpl, signal: AbortSignal.timeout(2500) });
+                const downloaded = await downloadCandidateImage(assessment.url, { fetchImpl, signal: AbortSignal.timeout(2500), extraHosts: candidateHosts });
                 metadataFallback = { candidate, image: downloaded };
               } catch { /* another candidate may still pass Gemini */ }
             }
