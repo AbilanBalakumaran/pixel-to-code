@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer';
+
 // Shared by Express and Cloudflare Pages. No generated/demo image fallback.
 // Metadata is evidence, not visual proof. When Gemini is configured, a positive
 // pixel-level verdict is required; unavailable/uncertain verification fails closed.
@@ -38,7 +40,9 @@ const IMAGE_HOSTS = new Set([
   'images7.alphacoders.com', 'images8.alphacoders.com',
   'cdn.animecorner.me', 'static.crunchyroll.com', 'static0.cbrimages.com', 'static0.srcdn.com', 'otakukart.com',
 ]);
-const MAX_BYTES = 3 * 1024 * 1024;
+// Cloudflare Free Workers allow only 10 ms of CPU per request. Keep candidate
+// payloads small before converting them to Gemini's inline base64 format.
+const MAX_BYTES = 512 * 1024;
 const MAX_SCENES = 20;
 const MAX_CANDIDATES = 3;
 const MAX_VISION_CALLS = 8;
@@ -331,9 +335,7 @@ export async function downloadCandidateImage(rawUrl, { fetchImpl = fetch, signal
 }
 
 function base64(bytes) {
-  let binary = '';
-  for (let offset = 0; offset < bytes.length; offset += 8192) binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-  return btoa(binary);
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
 }
 
 export async function validateImageWithGemini(image, identity, { scene = {}, apiKey, model = 'gemini-3.6-flash', fetchImpl = fetch, signal = AbortSignal.timeout(6500) }) {
