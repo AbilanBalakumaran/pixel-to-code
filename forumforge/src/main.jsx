@@ -573,9 +573,21 @@ function App() {
         if (selectedProvider === 'gemini') voiceCache.current.set(text, track);
         return track;
       };
-      // Select the provider once, then force it for every remaining phrase.
-      tracks[0] = await requestTrack(groups[0]);
-      generationProvider = tracks[0].provider;
+      // Select one provider before processing the rest. Prefer Aura-2 and the
+      // free Google voice here: Gemini's free tier allows only a small number
+      // of requests per day, while one narration can contain many phrases.
+      // Once selected, this provider is forced for every remaining phrase.
+      let firstProviderError = null;
+      for (const candidate of ['cloudflare-aura-2', 'google-translate-free', 'gemini']) {
+        try {
+          tracks[0] = await requestTrack(groups[0], candidate);
+          generationProvider = tracks[0].provider;
+          break;
+        } catch (error) {
+          firstProviderError = error;
+        }
+      }
+      if (!generationProvider) throw firstProviderError || new Error('Aucun fournisseur vocal n’est disponible.');
       completed = 1;
       if (epoch === imageEpoch.current) setVoiceProgress(`${completed} / ${groups.length} phrases`);
       // Two bounded requests, never a request for every phrase at once.
