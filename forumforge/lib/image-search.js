@@ -243,7 +243,7 @@ export async function downloadCandidateImage(rawUrl, { fetchImpl = fetch, signal
     const mimeType = actualMime(bytes);
     if (!mimeType || mimeType !== declaredMime) throw new Error('invalid_image_bytes');
     const [width, height] = imageDimensions(bytes, mimeType);
-    if (width < 160 || height < 90 || width / height < 1.1 || width * height > 32000000) throw new Error('unsuitable_image_dimensions');
+    if (width < 160 || height < 90 || width / height < 1.1 || width * height > 32000000) throw new Error(`unsuitable_image_dimensions_${width}x${height}`);
     return { url, bytes, mimeType };
   }
   throw new Error('unsafe_image_redirect');
