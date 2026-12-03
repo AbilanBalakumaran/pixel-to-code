@@ -9,6 +9,7 @@ import { selectAnimeSources } from '../lib/source-selection.js';
 import { containsGeminiRateLimit } from '../lib/gemini-rate-limit.js';
 import { narrationGroups } from '../lib/narration.js';
 import { spokenNarration as cleanNarration } from '../lib/narration-text.js';
+import { countScriptWords, DEFAULT_NARRATION_WPM, extendScriptToMinimumWords, meetsMinimumVoiceDuration, minimumNarrationWords, minimumVoiceDurationSeconds } from '../lib/script-duration.js';
 import { assembleSentenceAudio, encodeMonoWav, shotAtTime } from './audio-timeline.js';
 import { buildNarrationScenes, avoidAdjacentDuplicates } from './narration-scenes.js';
 import { imageMotionRect } from './image-motion.js';
@@ -258,7 +259,7 @@ function App() {
     const selectedTypes = new Set(SOURCE_FILTERS.filter((filter) => activeFilters.has(filter.id)).flatMap((filter) => filter.types));
     return sources.filter((source) => !selectedTypes.size || selectedTypes.has(source.type));
   }, [activeFilters, sources]);
-  const wordCount = script.trim() ? script.trim().split(/\s+/).length : 0;
+  const wordCount = countScriptWords(script);
   const readingTime = Math.max(1, Math.round(wordCount / 140));
   const projectName = query.split(/[—–-]/)[0].trim() || 'Projet sans titre';
 
@@ -576,8 +577,11 @@ function App() {
 
   async function generateVoice() {
     if (busy) return;
-    const spokenText = cleanNarration(script);
-    const groups = narrationGroups(spokenText);
+    let spokenText = cleanNarration(script);
+    const requiredVoiceSeconds = minimumVoiceDurationSeconds(targetDurationSeconds);
+    const minimumWords = minimumNarrationWords(targetDurationSeconds);
+    spokenText = extendScriptToMinimumWords(spokenText, minimumWords);
+    let groups = narrationGroups(spokenText);
     if (!groups.length) return notify('Écrivez la narration avant de générer la voix off.');
     const epoch = imageEpoch.current;
     const controller = new AbortController();
@@ -588,9 +592,13 @@ function App() {
     setVoiceReady(false);
     setVoiceArchiveSaved(false);
     setVoiceProgress(`0 / ${groups.length} phrases`);
+    if (spokenText !== cleanNarration(script)) {
+      setScript(spokenText);
+      notify(`Narration complétée à ${minimumWords} mots minimum pour viser au moins ${requiredVoiceSeconds} s de voix.`);
+    }
     try {
       audioContext = new AudioContext({ sampleRate: 24000 });
-      const tracks = new Array(groups.length);
+      let tracks = new Array(groups.length);
       let generationProvider = null;
       let cursor = 1;
       let completed = 0;
@@ -650,7 +658,37 @@ function App() {
       const failed = results.find((result) => result.status === 'rejected');
       if (failed) throw failed.reason;
       if (epoch !== imageEpoch.current) return;
-      const assembled = assembleSentenceAudio(tracks);
+      let assembled = assembleSentenceAudio(tracks);
+      let correctionPasses = 0;
+      while (assembled.duration < requiredVoiceSeconds && correctionPasses < 2) {
+        const currentWords = countScriptWords(spokenText);
+        const measuredWordsPerMinute = currentWords / Math.max(0.01, assembled.duration) * 60;
+        const desiredWords = Math.max(currentWords + 10, Math.ceil(measuredWordsPerMinute * (requiredVoiceSeconds + 4) / 60));
+        const expandedText = extendScriptToMinimumWords(spokenText, desiredWords);
+        if (expandedText === spokenText) break;
+        spokenText = expandedText;
+        setScript(spokenText);
+        groups = narrationGroups(spokenText);
+        tracks = new Array(groups.length);
+        let correctionCursor = 0;
+        let correctionCompleted = 0;
+        const correctionWorker = async () => {
+          while (correctionCursor < groups.length && !controller.signal.aborted) {
+            const index = correctionCursor++;
+            tracks[index] = await requestTrack(groups[index], generationProvider);
+            correctionCompleted++;
+            if (epoch === imageEpoch.current) setVoiceProgress(`Ajustement audio · ${correctionCompleted} / ${groups.length}`);
+          }
+        };
+        const correctionResults = await Promise.allSettled(Array.from({ length: Math.min(2, groups.length) }, () => correctionWorker()));
+        const correctionFailure = correctionResults.find((result) => result.status === 'rejected');
+        if (correctionFailure) throw correctionFailure.reason;
+        assembled = assembleSentenceAudio(tracks);
+        correctionPasses++;
+      }
+      if (!meetsMinimumVoiceDuration(assembled.duration, targetDurationSeconds)) {
+        throw new Error(`La voix générée couvre ${Math.floor(assembled.duration)} s au lieu des ${requiredVoiceSeconds} s minimum. Le rendu est bloqué pour éviter de remplacer la narration manquante par du silence.`);
+      }
       const blob = new Blob([encodeMonoWav(assembled.samples, assembled.sampleRate)], { type: 'audio/wav' });
       let archivedAudio = false;
       if (activeGenerationId.current) {
@@ -675,7 +713,7 @@ function App() {
       setVoicePlaying(false);
       setVoicePaused(false);
       const providerLabel = VOICE_PROVIDER_OPTIONS.find((option) => option.id === generationProvider)?.label || generationProvider;
-      notify(`Voix off prête avec ${providerLabel} · ${groups.length} plans calés sur les phrases, sans titres d’étapes.`);
+      notify(`Voix off prête avec ${providerLabel} · ${Math.round(assembled.duration)} s de narration pour ${requiredVoiceSeconds} s minimum · ${groups.length} plans calés sur les phrases.`);
     } catch (error) {
       setVoiceReady(false);
       const message = error.message || 'connexion au serveur échouée.';
@@ -1119,7 +1157,7 @@ function App() {
   }
 
   function exportProject() {
-    const payload = { project: 'ForumForge', query, createdAt: new Date().toISOString(), requestedDurationSeconds: targetDurationSeconds, suggestedTitle: analysis.suggestedTitle || fallbackVideoTitle(anime.title), sources: selectedSources, analysis, script, scenes, voice: { mode: providers.voice ? 'provider-ready' : 'browser-preview', durationEstimateSeconds: Math.round(wordCount / (140 / 60)) }, providers };
+    const payload = { project: 'ForumForge', query, createdAt: new Date().toISOString(), requestedDurationSeconds: targetDurationSeconds, suggestedTitle: analysis.suggestedTitle || fallbackVideoTitle(anime.title), sources: selectedSources, analysis, script, scenes, voice: { mode: providers.voice ? 'provider-ready' : 'browser-preview', durationEstimateSeconds: Math.round(wordCount / (DEFAULT_NARRATION_WPM / 60)) }, providers };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
@@ -1425,7 +1463,7 @@ function App() {
               editScript('');
               notify('Durée modifiée. Régénérez le script pour appliquer cette durée.');
             }
-          }}>{VIDEO_DURATION_OPTIONS.map((seconds) => <option value={seconds} key={seconds}>{formatVideoDuration(seconds)}</option>)}</select><p>{scriptReady ? 'Changer la durée efface le script courant de l’éditeur afin de le régénérer à la nouvelle durée.' : 'Choisissez-la avant de générer le script. La narration visera environ ' + Math.round(targetDurationSeconds * 140 / 60) + ' mots ; si la voix est plus courte, le rendu final sera prolongé jusqu’à cette durée avec le dernier visuel et un fondu audio.'}</p></div>
+          }}>{VIDEO_DURATION_OPTIONS.map((seconds) => <option value={seconds} key={seconds}>{formatVideoDuration(seconds)}</option>)}</select><p>{scriptReady ? 'Changer la durée efface le script courant de l’éditeur afin de le régénérer à la nouvelle durée.' : `Choisissez-la avant de générer le script. La voix off devra couvrir au moins ${targetDurationSeconds - 10} secondes ; le texte sera complété et l’audio mesuré avant d’autoriser le rendu.`}</p></div>
           {!anime.title.trim() && <p className="step-note">Saisissez ou sélectionnez un anime ci-dessus pour commencer.</p>}
           {anime.title.trim() && !sources.length && !scriptReady && <div className="step-gate"><p>{busy ? 'Recherche des articles récents en cours…' : sourceStatus || `Aucun article n’est encore chargé pour ${anime.title}.`}</p><button type="button" className="secondary-action" onClick={searchArticles} disabled={busy || renderingVideo}>{busy ? 'Recherche en cours…' : 'Rechercher les articles'}</button></div>}
           {anime.title.trim() && sources.length > 0 && !scriptReady && <div className="article-results" aria-label="Articles trouvés">
@@ -1433,11 +1471,11 @@ function App() {
             {articlePage.items.map((source) => <article key={source.id}><a href={source.url} target="_blank" rel="noreferrer"><b>{source.title}</b><small>{source.domain} · {source.date || 'date inconnue'} · Anime : {source.anime || anime.title}</small></a><button type="button" onClick={() => makeScript(source)} disabled={busy}>Générer le script vidéo <Icon name="arrow" size={15}/></button></article>)}
             {articlePage.pageCount > 1 && <nav className="article-pagination" aria-label="Pages des propositions d’articles"><button type="button" onClick={() => setSourcePage((page) => Math.max(1, page - 1))} disabled={articlePage.page === 1}>Précédent</button>{Array.from({ length: articlePage.pageCount }, (_, index) => index + 1).map((page) => <button type="button" key={page} aria-current={page === articlePage.page ? 'page' : undefined} className={page === articlePage.page ? 'current' : ''} onClick={() => setSourcePage(page)}>{page}</button>)}<span>Page {articlePage.page} / {articlePage.pageCount}</span><button type="button" onClick={() => setSourcePage((page) => Math.min(articlePage.pageCount, page + 1))} disabled={articlePage.page === articlePage.pageCount}>Suivant</button></nav>}
           </div>}
-          {scriptReady && <><div className="script-meta"><span>{anime.title}</span><span>{wordCount} mots · environ {Math.round(wordCount / (140 / 60))} s / {targetDurationSeconds} s visées</span></div><textarea className="wizard-script" aria-label="Script vidéo" value={script} onChange={(event) => editScript(event.target.value)} disabled={busy || renderingVideo}/><button className="main-action" disabled={busy || renderingVideo} onClick={validateScript}>Valider le script et continuer <Icon name="arrow"/></button></>}
+          {scriptReady && <><div className="script-meta"><span>{anime.title}</span><span>{wordCount} mots · environ {Math.round(wordCount / (DEFAULT_NARRATION_WPM / 60))} s / {targetDurationSeconds} s visées</span></div><textarea className="wizard-script" aria-label="Script vidéo" value={script} onChange={(event) => editScript(event.target.value)} disabled={busy || renderingVideo}/><button className="main-action" disabled={busy || renderingVideo} onClick={validateScript}>Valider le script et continuer <Icon name="arrow"/></button></>}
         </section>
         {scriptValidated && <section id="production-step-voice" className={`wizard-step ${wizardStep === 'voice' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 02 / VOIX OFF</span><h2>Préparer et lisser la voix off</h2>
-          <p className="step-intro">La narration est découpée en phrases calées sur leur durée audio réelle. Les petits blancs sont raccourcis prudemment et les bords fondus sur quelques millisecondes pour éviter les clics, sans couper les mots.</p>
+          <p className="step-intro">La durée audio réelle est mesurée. Si le débit vocal est rapide, le texte est complété et resynthétisé ; le rendu reste bloqué tant que la voix ne couvre pas au moins {targetDurationSeconds - 10} secondes. Les petits blancs sont raccourcis prudemment sans couper les mots.</p>
           {!scriptReady && <p className="step-note">Générez d’abord le script à l’étape 1.</p>}
           <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={voiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{VOICE_PROVIDER_OPTIONS.map((option) => <option value={option.id} key={option.id}>{option.label}</option>)}</select></label><button className="voice-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying ? 'pause' : 'play'}/> {voicePlaying ? 'Pause' : voicePaused ? 'Reprendre' : 'Écouter'}</button><span>Anglais · {wordCount} mots</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); }} preload="auto" /></div>
           {voiceReady && <button className="main-action" onClick={validateVoice} disabled={busy}>Valider la voix et continuer <Icon name="arrow"/></button>}

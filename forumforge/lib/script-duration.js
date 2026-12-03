@@ -1,6 +1,7 @@
 import { spokenNarration } from './narration-text.js';
 
-const DEFAULT_WPM = 140;
+export const DEFAULT_NARRATION_WPM = 140;
+const DEFAULT_WPM = DEFAULT_NARRATION_WPM;
 const BRIDGES = [
   'That distinction is worth staying with for a moment.',
   'Look at the debate from another angle, and the same tension appears again.',
@@ -16,6 +17,25 @@ export function targetWordCount(durationSeconds, wordsPerMinute = DEFAULT_WPM) {
   return Math.max(1, Math.round(seconds * wpm / 60));
 }
 
+export function minimumNarrationWords(durationSeconds, wordsPerMinute = DEFAULT_NARRATION_WPM, marginSeconds = 10) {
+  const seconds = Number(durationSeconds);
+  const margin = Number(marginSeconds);
+  if (!Number.isFinite(seconds) || seconds <= 0) return 1;
+  return targetWordCount(Math.max(1, seconds - (Number.isFinite(margin) ? Math.max(0, margin) : 10)), wordsPerMinute);
+}
+
+export function minimumVoiceDurationSeconds(targetDurationSeconds, marginSeconds = 10) {
+  const target = Number(targetDurationSeconds);
+  const margin = Number(marginSeconds);
+  if (!Number.isFinite(target) || target <= 0) return 0;
+  return Math.max(0, target - (Number.isFinite(margin) ? Math.max(0, margin) : 10));
+}
+
+export function meetsMinimumVoiceDuration(actualSeconds, targetDurationSeconds, marginSeconds = 10) {
+  const actual = Number(actualSeconds);
+  return Number.isFinite(actual) && actual >= minimumVoiceDurationSeconds(targetDurationSeconds, marginSeconds);
+}
+
 export function countScriptWords(script) {
   return (String(script || '').match(/[\p{L}\p{N}]+(?:[’'.-][\p{L}\p{N}]+)*/gu) || []).length;
 }
@@ -23,6 +43,27 @@ export function countScriptWords(script) {
 function takeWords(text, limit) {
   const words = String(text || '').trim().split(/\s+/u).filter(Boolean);
   return words.slice(0, Math.max(0, limit)).join(' ');
+}
+
+export function extendScriptToMinimumWords(script, minimumWords) {
+  const cleaned = spokenNarration(script);
+  const sentences = cleaned.split(/\n+/u).map((sentence) => sentence.trim()).filter(Boolean);
+  if (!sentences.length) return '';
+  const target = Math.max(1, Math.ceil(Number(minimumWords) || 1));
+  const existingWords = countScriptWords(cleaned);
+  if (existingWords >= target) return cleaned;
+  const output = [...sentences];
+  let words = existingWords;
+  let cursor = 0;
+  let bridgeIndex = 0;
+  while (words < target) {
+    const addition = `${BRIDGES[bridgeIndex % BRIDGES.length]} ${sentences[cursor % sentences.length]}`;
+    output.push(addition);
+    words += countScriptWords(addition);
+    cursor += 1;
+    bridgeIndex += 1;
+  }
+  return output.join('\n\n');
 }
 
 /**

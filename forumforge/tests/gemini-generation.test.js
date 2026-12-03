@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { onRequestPost as analyze } from '../functions/api/analyze.js';
 import { onRequestPost as voice } from '../functions/api/voice.js';
+import { countScriptWords, minimumNarrationWords } from '../lib/script-duration.js';
 
 const request = (path, body) => new Request(`https://forumforge.test${path}`, {
   method: 'POST',
@@ -31,10 +32,13 @@ test('analysis uses one current default text model without first fetching the fu
   assert.equal(response.status, 200);
   assert.equal(body.model, 'gemini-3.5-flash-lite');
   assert.equal(body.analysis.anime, 'Naruto');
-  assert.equal(body.analysis.script, 'A test script');
+  assert.ok(countScriptWords(body.analysis.script) >= minimumNarrationWords(45));
+  assert.match(body.analysis.script, /A test script/);
   assert.equal(body.analysis.suggestedTitle, 'Why Naruto Fans Still Debate This Ending');
   assert.match(lastPrompt, /45 seconds/);
   assert.match(lastPrompt, /about 105 spoken words/);
+  assert.match(lastPrompt, /at least 82 spoken words/);
+  assert.match(lastPrompt, /at least 35 seconds/);
   assert.equal(callCount, 1);
 });
 
@@ -48,6 +52,8 @@ test('analysis honors the new 20-second and five-minute target durations', async
     assert.equal(response.status, 200);
     assert.match(lastPrompt, new RegExp(`${durationSeconds} seconds`));
     assert.match(lastPrompt, new RegExp(`about ${expectedWords} spoken words`));
+    const body = await response.json();
+    assert.ok(countScriptWords(body.analysis.script) >= minimumNarrationWords(durationSeconds));
   }
 });
 

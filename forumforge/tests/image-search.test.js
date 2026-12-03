@@ -47,7 +47,7 @@ const scene = (id = 1, extra = {}) => ({ id, title: 'Luffy at sea', narration: '
 const requestBody = (scenes = [scene()], anime = 'One Piece') => ({ anime, scenes });
 const apiEnv = { TAVILY_API_KEY: 'fake-tavily-key' };
 const visionEnv = { ...apiEnv, GEMINI_API_KEY: 'fake-gemini-key' };
-const positiveVerdict = { series: 'One Piece', confidence: 0.99, sameSeries: true, cleanAnimatedScene: true, sceneMatch: true, characterMatch: true, themeMatch: true, locationMatch: true, actionMatch: true, unsuitable: false };
+const positiveVerdict = { series: 'One Piece', confidence: 0.99, sameSeries: true, cleanAnimatedScene: true, highQuality: true, sceneMatch: true, characterMatch: true, themeMatch: true, locationMatch: true, actionMatch: true, unsuitable: false };
 const verdictResponse = (value) => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(value) }] } }] });
 
 function mockFetch({ images = [candidate()], search, download, vision } = {}) {
@@ -283,6 +283,14 @@ test('downloads reject unverified redirects without making a request to the priv
   assert.deepEqual(calls, [URL_A]);
 });
 
+test('low-resolution thumbnails are rejected before visual verification', async () => {
+  for (const [width, height] of [[320, 180], [639, 360]]) {
+    await assert.rejects(downloadCandidateImage(URL_A, {
+      fetchImpl: async () => new Response(pngFixture(width, height), { headers: { 'content-type': 'image/png' } }),
+    }), new RegExp(`unsuitable_image_dimensions_${width}x${height}`));
+  }
+});
+
 test('redirected images still respect excludeUrls and reject unsuitable final URL paths', async () => {
   for (const target of [URL_B, 'https://static.wikia.nocookie.net/onepiece/images/logo.png']) {
     const mock = mockFetch({ download: (url) => url === URL_A ? new Response(null, { status: 302, headers: { location: target } }) : picture() });
@@ -291,8 +299,8 @@ test('redirected images still respect excludeUrls and reject unsuitable final UR
   }
 });
 
-test('oversized content-length and oversized streamed images are rejected with a 256 KiB cap', async () => {
-  const oversized = new Uint8Array(256 * 1024 + 1);
+test('oversized content-length and oversized streamed images are rejected with a 1 MiB cap', async () => {
+  const oversized = new Uint8Array(1024 * 1024 + 1);
   for (const response of [new Response(PNG, { headers: { 'content-type': 'image/png', 'content-length': '99999999' } }), new Response(oversized, { headers: { 'content-type': 'image/png' } })]) {
     await assert.rejects(downloadCandidateImage(URL_A, { fetchImpl: async () => response }), /image_too_large/);
   }
@@ -306,6 +314,8 @@ test('Gemini actually receives the image bytes, not just the URL/caption, and mu
     assert.match(parts[0].text, /ONLY permitted anime is "One Piece"/);
     assert.match(parts[0].text, /The crew sails together/);
     assert.match(parts[0].text, /sceneMatch/);
+    assert.match(parts[0].text, /highQuality=true/);
+    assert.match(parts[0].text, /sharp, clear, sufficiently detailed/i);
     assert.match(parts[0].text, /different anime, crossover, photo, real person, live action/);
     assert.equal(options.headers['x-goog-api-key'], 'fake-gemini-key');
     assert.equal(options.signal instanceof AbortSignal, true);
@@ -434,6 +444,7 @@ test('Gemini HTTP 429 is detectable so the client can stop the remaining scene c
 test('uncertain, mismatched, malformed and failed visual verdicts fail closed with no metadata fallback', async () => {
   const visions = [
     () => verdictResponse({ ...positiveVerdict, confidence: 0.7 }),
+    () => verdictResponse({ ...positiveVerdict, highQuality: false }),
     () => verdictResponse({ ...positiveVerdict, series: 'Jujutsu Kaisen' }),
     () => verdictResponse({ ...positiveVerdict, unsuitable: true }),
     () => verdictResponse({ ...positiveVerdict, cleanAnimatedScene: false }),
