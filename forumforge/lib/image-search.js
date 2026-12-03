@@ -80,11 +80,12 @@ export function extractImageCandidates(data = {}, searchQuery = '') {
   // Tavily often returns `images` as plain URL strings, separately from
   // `results`. Preserve the result provenance so the URL is not validated as
   // an unexplained, generic image.
-  const sourceCandidates = sources.map((source) => ({
+  const sourceRecords = sources.map((source) => ({
     url: clean(source.url, 2048),
     title: clean(source.title, 300),
     content: clean(source.content || source.snippet, 1200),
-  })).filter((source) => source.title || source.content);
+  }));
+  const sourceCandidates = sourceRecords.filter((source) => source.title || source.content);
   const queryWords = new Set(normalize(searchQuery).split(' ').filter((word) => word.length >= 4));
   const sharedSource = [...sourceCandidates].sort((left, right) => {
     const score = (source) => [...queryWords].reduce((total, word) => total + (normalize(`${source.title} ${source.content}`).includes(word) ? 1 : 0), 0);
@@ -108,7 +109,7 @@ export function extractImageCandidates(data = {}, searchQuery = '') {
     };
     if (candidate.url) images.push(candidate);
   };
-  if (Array.isArray(data.images)) data.images.forEach((image) => add(image));
+  if (Array.isArray(data.images)) data.images.forEach((image, index) => add(image, sourceRecords[index] || sharedSource[0]));
   sources.forEach((source) => {
     if (source && Array.isArray(source.images)) source.images.forEach((image) => add(image, source));
   });
@@ -117,7 +118,10 @@ export function extractImageCandidates(data = {}, searchQuery = '') {
     const previous = unique.get(candidate.url);
     if (!previous || candidate.description.length > previous.description.length) unique.set(candidate.url, candidate);
   }
-  return [...unique.values()].slice(0, 24);
+  return [...unique.values()].sort((left, right) => {
+    const score = (candidate) => [...queryWords].reduce((total, word) => total + (normalize(`${candidate.title} ${candidate.description} ${candidate.sourceTitle} ${candidate.sourceDescription}`).includes(word) ? 1 : 0), 0);
+    return score(right) - score(left);
+  }).slice(0, 24);
 }
 
 export function safeImageUrl(raw, extraHosts = new Set()) {
@@ -390,6 +394,8 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
         const candidates = await searchTavilyImages(buildImageQuery(identity, scene, articleContext), env.TAVILY_API_KEY, { fetchImpl, signal });
         let inspected = 0;
         let metadataFallback = null;
+        const sceneWords = new Set(normalize(`${scene.title || ''} ${scene.narration || ''} ${scene.description || ''}`).split(' ').filter((word) => word.length >= 4));
+        const hasSceneEvidence = (candidate) => [...sceneWords].some((word) => normalize(`${candidate.title} ${candidate.description} ${candidate.sourceTitle} ${candidate.sourceDescription} ${candidate.sourceUrl}`).includes(word));
         for (const candidate of candidates) {
           const assessment = assessCandidate(candidate, identity, excluded);
           if (!assessment.accepted) { reject(assessment.reason, candidate); continue; }
@@ -412,7 +418,7 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
             // Keep the online, source-linked image when Gemini itself times out
             // after the bytes were downloaded. Never use this path for an
             // explicit visual rejection, an unsafe URL, or a local fallback.
-            if (!metadataFallback && error?.message === 'The operation was aborted due to timeout') {
+            if (!metadataFallback && error?.message === 'The operation was aborted due to timeout' && hasSceneEvidence(candidate)) {
               try {
                 const downloaded = await downloadCandidateImage(assessment.url, { fetchImpl, signal: AbortSignal.timeout(2500) });
                 metadataFallback = { candidate, image: downloaded };
