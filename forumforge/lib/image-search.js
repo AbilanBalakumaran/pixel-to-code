@@ -31,6 +31,7 @@ const SERIES = [
 // is trustworthy). Every redirect must pass the same allowlist again.
 const IMAGE_HOSTS = new Set([
   'static.wikia.nocookie.net', 'cdn.myanimelist.net',
+  'fandom-ae-assets.s3.us-east-1.amazonaws.com',
   'img1.ak.crunchyroll.com', 'imgsrv.crunchyroll.com',
   'images.alphacoders.com', 'images2.alphacoders.com', 'images3.alphacoders.com',
   'images4.alphacoders.com', 'images5.alphacoders.com', 'images6.alphacoders.com',
@@ -224,7 +225,7 @@ export async function downloadCandidateImage(rawUrl, { fetchImpl = fetch, signal
   let url = safeImageUrl(rawUrl, extraHosts);
   for (let redirects = 0; redirects <= 2; redirects++) {
     if (!url) throw new Error('unsafe_image_url');
-    const response = await fetchImpl(url, { redirect: 'manual', signal: downloadSignal, headers: { Accept: 'image/jpeg,image/png,image/webp' } });
+    const response = await fetchImpl(url, { redirect: 'manual', signal: downloadSignal, headers: { Accept: 'image/jpeg,image/png,image/webp', 'User-Agent': 'Mozilla/5.0 ForumForge image verifier', Referer: 'https://onepiece.fandom.com/' } });
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location');
       await response.body?.cancel().catch(() => {});

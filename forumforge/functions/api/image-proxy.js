@@ -1,6 +1,7 @@
 const ALLOWED_HOSTS = new Set([
   's4.anilist.co',
   'static.wikia.nocookie.net',
+  'fandom-ae-assets.s3.us-east-1.amazonaws.com',
   'cdn.myanimelist.net',
   'img1.ak.crunchyroll.com',
   'imgsrv.crunchyroll.com',
@@ -26,7 +27,7 @@ export async function onRequestGet({ request }) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       upstream = await fetch(target.href, {
-        headers: { Accept: 'image/avif,image/webp,image/*,*/*;q=0.8' },
+        headers: { Accept: 'image/avif,image/webp,image/*,*/*;q=0.8', 'User-Agent': 'Mozilla/5.0 ForumForge image proxy', Referer: 'https://onepiece.fandom.com/' },
         cf: { cacheTtl: 86400, cacheEverything: true, cacheTtlByStatus: { '200-299': 86400, '400-499': 0, '500-599': 0 } },
       });
     } catch {

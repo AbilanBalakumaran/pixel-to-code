@@ -172,12 +172,12 @@ app.get('/api/health', (_req, res) => {
 });
 
 app.get('/api/image-proxy', async (req, res) => {
-  const allowedHosts = new Set(['s4.anilist.co', 'static.wikia.nocookie.net', 'cdn.myanimelist.net', 'img1.ak.crunchyroll.com', 'imgsrv.crunchyroll.com', 'images.alphacoders.com', 'images2.alphacoders.com', 'images3.alphacoders.com', 'images4.alphacoders.com', 'images5.alphacoders.com', 'images6.alphacoders.com', 'images7.alphacoders.com', 'images8.alphacoders.com', 'cdn.animecorner.me', 'static.crunchyroll.com']);
+  const allowedHosts = new Set(['s4.anilist.co', 'static.wikia.nocookie.net', 'fandom-ae-assets.s3.us-east-1.amazonaws.com', 'cdn.myanimelist.net', 'img1.ak.crunchyroll.com', 'imgsrv.crunchyroll.com', 'images.alphacoders.com', 'images2.alphacoders.com', 'images3.alphacoders.com', 'images4.alphacoders.com', 'images5.alphacoders.com', 'images6.alphacoders.com', 'images7.alphacoders.com', 'images8.alphacoders.com', 'cdn.animecorner.me', 'static.crunchyroll.com']);
   let target;
   try { target = new URL(String(req.query.url || '')); } catch { return res.status(400).send('Invalid image URL'); }
   if (target.protocol !== 'https:' || !allowedHosts.has(target.hostname)) return res.status(403).send('Image host not allowed');
   try {
-    const response = await fetch(target.href);
+    const response = await fetch(target.href, { headers: { Accept: 'image/avif,image/webp,image/*,*/*;q=0.8', 'User-Agent': 'Mozilla/5.0 ForumForge image proxy', Referer: 'https://onepiece.fandom.com/' } });
     if (!response.ok) return res.status(502).send('Image unavailable');
     const contentType = response.headers.get('content-type') || '';
     if (!contentType.startsWith('image/')) return res.status(415).send('Not an image');
