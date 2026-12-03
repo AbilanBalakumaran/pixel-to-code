@@ -1109,7 +1109,7 @@ function App() {
   return <div className="wizard-shell">
     <header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><span className="wizard-format">ANIME VIDEO · 16:9</span></header>
     <main className="wizard-main">
-      <div className="wizard-progress" aria-label="Étapes de production">{wizardSteps.map((step, index) => <button type="button" className={`wizard-progress-item ${wizardStep === step.id ? 'active' : ''} ${step.done ? 'done' : ''}`} disabled={busy || renderingVideo} onClick={() => jumpToStep(step.id)} key={step.id}><span>0{index + 1}</span><b>{step.label}</b></button>)}</div>
+      {anime.title.trim() && <div className="wizard-progress" aria-label="Étapes de production">{wizardSteps.map((step, index) => <button type="button" className={`wizard-progress-item ${wizardStep === step.id ? 'active' : ''} ${step.done ? 'done' : ''}`} disabled={busy || renderingVideo} onClick={() => jumpToStep(step.id)} key={step.id}><span>0{index + 1}</span><b>{step.label}</b></button>)}</div>}
       <section className={`wizard-anime ${!anime.coverUrl ? 'without-cover' : ''}`}>
         {anime.coverUrl && <img src={anime.coverUrl} alt={anime.title} onError={() => setAnime((current) => ({ ...current, coverUrl: '' }))} />}
         <div><span className="kicker">ANIME TRAITÉ</span><h1>{anime.title || 'Choisissez un anime'}</h1><p>{anime.synopsis}</p>
@@ -1119,7 +1119,7 @@ function App() {
           <div className="anime-choices" aria-label="Suggestions d’anime"><span>{animeChoices.length ? 'Anime détectés et suggestions à rechercher' : 'Suggestions à rechercher'}</span><div>{[...new Set([...animeChoices, ...ANIME_SUGGESTIONS])].map((title) => <button type="button" key={title} onClick={() => chooseDetectedAnime(title)} disabled={busy || renderingVideo}>{title}</button>)}</div></div>
         </div>
       </section>
-      <div className="production-sheet">
+      {anime.title.trim() && <div className="production-sheet">
         <section id="production-step-script" className={`wizard-step ${wizardStep === 'script' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 01 / SCRIPT</span><h2>Choisir un article et construire la narration</h2>
           <p className="step-intro">La recherche garde les articles dont le titre mentionne l’anime choisi. Sélectionnez une discussion pour générer le script, puis relisez-le ici avant de continuer.</p>
@@ -1169,7 +1169,7 @@ function App() {
             <div className="thumbnail-section"><span className="kicker">MINIATURE · SVG EN CALQUES</span><h3>Une image à partager avec la vidéo</h3><label className="title-editor">Titre proposé en anglais<input value={videoTitle} onChange={(event) => setVideoTitle(event.target.value)} aria-label="Titre anglais de la miniature" /></label><div className="thumbnail-actions"><button type="button" className="secondary-action" onClick={copyVideoTitle}>Copier le titre</button>{thumbnailFiles.pngUrl && <a className="secondary-action" href={thumbnailFiles.pngUrl} download="forumforge-thumbnail.png">Télécharger PNG</a>}{thumbnailFiles.svgUrl && <a className="secondary-action" href={thumbnailFiles.svgUrl} download="forumforge-thumbnail.svg">Télécharger SVG</a>}</div>{thumbnailBusy && <p className="step-note">Assemblage des calques de la miniature…</p>}{thumbnailFiles.svgUrl && <img className="thumbnail-preview" src={thumbnailFiles.svgUrl} alt={`Miniature : ${videoTitle}`} />}{!thumbnailBusy && !thumbnailImages.length && <p className="step-note">La miniature n’a pas pu être assemblée. Le rendu vidéo reste disponible.</p>}</div>
           </> : <p className="step-note">La vidéo finale s’affichera ici après le rendu.</p>}
         </section>}
-      </div>
+      </div>}
       <section className="generation-history" aria-labelledby="generation-history-title">
         <div className="history-heading"><div><span className="kicker">ARCHIVE LOCALE</span><h2 id="generation-history-title">Historique des générations</h2></div><span>{generationHistory.length} / 15</span></div>
         {!generationHistory.length && <p className="step-note">Les scripts générés apparaîtront ici. L’historique reste consultable après rechargement de la page.</p>}
