@@ -434,9 +434,7 @@ function App() {
 
   function chooseDetectedAnime(title) {
     changeAnime(title);
-    const matchingSources = selectAnimeSources(sources, title);
-    setSelectedIds(new Set(matchingSources.map((source) => source.id)));
-    notify(`${title} sélectionné · les discussions correspondantes sont prêtes`);
+    notify(`${title} sélectionné · cliquez sur « Rechercher » pour charger les discussions`);
   }
 
   function toggleFilter(id) {
@@ -1103,7 +1101,7 @@ function App() {
       const updatedAt = data.updatedAt || new Date().toISOString();
       setSourceUpdatedAt(updatedAt);
       setSourceStatus(data.warning ? `${unique.length} proposition${unique.length > 1 ? 's' : ''} · ${data.warning}` : `${unique.length} proposition${unique.length > 1 ? 's' : ''} · actualisé le ${new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(updatedAt))}`);
-      if (!silent) notify(unique.length ? `${unique.length} article${unique.length > 1 ? 's' : ''} affiché${unique.length > 1 ? 's' : ''} · les plus récents apparaissent en premier.` : 'Aucun article pertinent trouvé pour cet anime. Vous pouvez relancer la recherche.');
+      if (!silent) notify(unique.length ? `Recherche terminée · ${unique.length} article${unique.length > 1 ? 's' : ''} affiché${unique.length > 1 ? 's' : ''} · les discussions correspondantes sont prêtes.` : 'Aucun article pertinent trouvé pour cet anime. Vous pouvez relancer la recherche.');
     } catch (error) {
       if (requestEpoch === sourceSearchEpoch.current) {
         setSourceStatus(background && sources.length ? 'Actualisation impossible · les derniers résultats restent affichés.' : 'Recherche indisponible · réessayez dans quelques instants.');
