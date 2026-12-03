@@ -45,7 +45,7 @@ const scene = (id = 1, extra = {}) => ({ id, title: 'Luffy at sea', narration: '
 const requestBody = (scenes = [scene()], anime = 'One Piece') => ({ anime, scenes });
 const apiEnv = { TAVILY_API_KEY: 'fake-tavily-key' };
 const visionEnv = { ...apiEnv, GEMINI_API_KEY: 'fake-gemini-key' };
-const positiveVerdict = { series: 'One Piece', confidence: 0.99, sameSeries: true, cleanAnimatedScene: true, unsuitable: false };
+const positiveVerdict = { series: 'One Piece', confidence: 0.99, sameSeries: true, cleanAnimatedScene: true, sceneMatch: true, characterMatch: true, locationMatch: true, actionMatch: true, unsuitable: false };
 const verdictResponse = (value) => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(value) }] } }] });
 
 function mockFetch({ images = [candidate()], search, download, vision } = {}) {
@@ -247,6 +247,8 @@ test('Gemini actually receives the image bytes, not just the URL/caption, and mu
     assert.equal(parts[1].inlineData.mimeType, 'image/png');
     assert.equal(parts[1].inlineData.data, PNG.toString('base64'));
     assert.match(parts[0].text, /ONLY permitted anime is "One Piece"/);
+    assert.match(parts[0].text, /The crew sails together/);
+    assert.match(parts[0].text, /sceneMatch/);
     assert.equal(options.headers['x-goog-api-key'], 'fake-gemini-key');
     assert.equal(options.signal instanceof AbortSignal, true);
     return verdictResponse(positiveVerdict);
