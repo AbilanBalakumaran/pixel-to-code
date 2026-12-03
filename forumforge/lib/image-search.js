@@ -55,13 +55,21 @@ export function resolveAnimeIdentity(value) {
   return aliases.find((series) => series.aliases.includes(title)) || null;
 }
 
-export function buildImageQuery(identity, scene = {}) {
-  let context = normalize(`${clean(scene.title, 150)} ${clean(scene.narration, 300)} ${clean(scene.description, 150)}`);
+export function buildImageQuery(identity, scene = {}, articleContext = '') {
+  let context = normalize(`${clean(scene.title, 150)} ${clean(scene.narration, 300)} ${clean(scene.description, 150)} ${clean(articleContext, 500)}`);
   for (const series of aliases) {
     if (series.title === identity.title) continue;
     for (const alias of series.aliases) context = ` ${context} `.split(` ${alias} `).join(' ').trim();
   }
   return `"${identity.title}" anime episode screenshot ${context.slice(0, 180)} -manga -"live action" -cosplay -logo -avatar -collage -crossover`.slice(0, 390);
+}
+
+function rankArticleCandidates(candidates, scene) {
+  const sceneWords = new Set(normalize(`${scene?.title || ''} ${scene?.narration || ''}`).split(' ').filter((word) => word.length >= 4));
+  return [...candidates].sort((left, right) => {
+    const score = (candidate) => [...sceneWords].reduce((total, word) => total + (normalize(`${candidate.description} ${candidate.title} ${candidate.sourceTitle}`).includes(word) ? 1 : 0), 0);
+    return score(right) - score(left);
+  });
 }
 
 // Keep Tavily image descriptions; parent article text must never turn an
@@ -264,6 +272,7 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, 
   useLibrary = body?.skipLibrary === true || body?.useLibrary === false ? false : useLibrary;
   useCatalog = body?.skipCatalog === true || body?.useCatalog === false ? false : useCatalog;
   const requestedAnime = clean(body?.anime, 200);
+  const articleContext = clean(body?.articleContext, 900);
   const scenes = Array.isArray(body?.scenes) ? body.scenes : [];
   if (!requestedAnime || !scenes.length) return { status: 400, body: { error: 'Anime and scenes are required.' } };
   if (scenes.length > MAX_SCENES) return { status: 400, body: { error: `At most ${MAX_SCENES} scenes are allowed.` } };
@@ -291,7 +300,8 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, 
     for (let index = 0; index < scenes.length; index++) {
       const scene = scenes[index];
       const excluded = new Set([...globalExcluded, ...(Array.isArray(scene?.excludeUrls) ? scene.excludeUrls : [])]);
-      const ordered = [...articleCandidates.slice(index % articleCandidates.length), ...articleCandidates.slice(0, index % articleCandidates.length)]
+      const ranked = rankArticleCandidates(articleCandidates, scene);
+      const ordered = [...ranked.slice(index % ranked.length), ...ranked.slice(0, index % ranked.length)]
         .filter((candidate) => !excluded.has(candidate.url));
       let selected = null;
       for (const candidate of ordered) {
@@ -383,7 +393,7 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, 
         if (!scene || typeof scene !== 'object') { results[index] = empty(scene, 'invalid_scene'); continue; }
         signal.throwIfAborted();
         const excluded = new Set((Array.isArray(scene.excludeUrls) ? scene.excludeUrls : []).map(safeImageUrl).filter(Boolean));
-        const candidates = await searchTavilyImages(buildImageQuery(identity, scene), env.TAVILY_API_KEY, { fetchImpl, signal });
+        const candidates = await searchTavilyImages(buildImageQuery(identity, scene, articleContext), env.TAVILY_API_KEY, { fetchImpl, signal });
         let inspected = 0;
         for (const candidate of candidates) {
           const assessment = assessCandidate(candidate, identity, excluded);

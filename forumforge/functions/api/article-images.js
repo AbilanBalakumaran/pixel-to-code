@@ -39,8 +39,11 @@ function extractArticleImages(html, baseUrl) {
   for (const match of html.matchAll(reversedMetaPattern)) addCandidate(candidates, match[1], baseUrl, 'Image principale de l’article');
   for (const match of html.matchAll(/<link\b[^>]+rel\s*=\s*["']image_src["'][^>]+href\s*=\s*["']([^"']+)["'][^>]*>/giu)) addCandidate(candidates, match[1], baseUrl, 'Image de l’article');
   for (const match of html.matchAll(/"image"\s*:\s*(?:\[\s*)?["']([^"']+)["']/giu)) addCandidate(candidates, match[1], baseUrl, 'Image issue des données de l’article');
-  for (const match of html.matchAll(/<img\b[^>]+(?:src|data-src)\s*=\s*["']([^"']+)["'][^>]*>/giu)) {
-    addCandidate(candidates, match[1], baseUrl, 'Image intégrée dans l’article');
+  for (const match of html.matchAll(/<img\b([^>]+)>/giu)) {
+    const attributes = match[1];
+    const source = attributes.match(/(?:src|data-src)\s*=\s*["']([^"']+)["']/iu)?.[1];
+    const alt = attributes.match(/alt\s*=\s*["']([^"']*)["']/iu)?.[1] || '';
+    if (source) addCandidate(candidates, source, baseUrl, `Image intégrée dans l’article${alt ? ` · ${decodeHtml(alt).slice(0, 240)}` : ''}`);
     if (candidates.length >= MAX_IMAGES) break;
   }
   return candidates.slice(0, MAX_IMAGES);

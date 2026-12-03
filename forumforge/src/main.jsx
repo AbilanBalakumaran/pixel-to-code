@@ -156,6 +156,7 @@ function App() {
   const [query, setQuery] = useState('');
   const [sources, setSources] = useState(DEMO_SOURCES);
   const [articleImages, setArticleImages] = useState([]);
+  const [articleContext, setArticleContext] = useState('');
   const [sourcePage, setSourcePage] = useState(1);
   const [sourceRefreshing, setSourceRefreshing] = useState(false);
   const [sourceUpdatedAt, setSourceUpdatedAt] = useState('');
@@ -314,17 +315,17 @@ function App() {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ query, sources, articleImages, selectedIds: [...selectedIds], analysis, script, scenes, stage, anime, animeManuallySelected: animeManuallySelected.current, scriptReady, targetDurationSeconds, generationHistory: generationHistory.slice(0, 15), imageUseHistory, musicVolume }));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, scenes, stage, anime, animeManuallySelected: animeManuallySelected.current, scriptReady, targetDurationSeconds, generationHistory: generationHistory.slice(0, 15), imageUseHistory, musicVolume }));
     } catch {
       // Le studio reste utilisable même si le navigateur bloque le stockage local.
     }
-  }, [analysis, anime, articleImages, generationHistory, hydrated, imageUseHistory, musicVolume, query, scenes, script, scriptReady, selectedIds, sources, stage, targetDurationSeconds]);
+  }, [analysis, anime, articleContext, articleImages, generationHistory, hydrated, imageUseHistory, musicVolume, query, scenes, script, scriptReady, selectedIds, sources, stage, targetDurationSeconds]);
 
   useEffect(() => {
     const id = activeGenerationId.current;
     if (!hydrated || !id || !scriptReady) return;
     const snapshot = createProjectSnapshot({
-      query, sources, articleImages, selectedIds: [...selectedIds], analysis, script, scriptReady, scriptValidated,
+      query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, scriptReady, scriptValidated,
       anime, targetDurationSeconds, stage, wizardStep, voiceReady, voiceValidated, voiceTimeline,
       voicedScript, voiceArchiveSaved, imagesValidated, imageSearchDone, scenes, videoTitle,
       renderedMusicVolume, musicVolume,
@@ -336,7 +337,7 @@ function App() {
       updated[index] = { ...updated[index], snapshot };
       return updated;
     });
-  }, [analysis, anime, articleImages, hydrated, imageSearchDone, imagesValidated, musicVolume, query, renderedMusicVolume, scenes, script, scriptReady, scriptValidated, selectedIds, sources, stage, targetDurationSeconds, videoTitle, voiceArchiveSaved, voiceReady, voiceTimeline, voiceValidated, voicedScript, wizardStep]);
+  }, [analysis, anime, articleContext, articleImages, hydrated, imageSearchDone, imagesValidated, musicVolume, query, renderedMusicVolume, scenes, script, scriptReady, scriptValidated, selectedIds, sources, stage, targetDurationSeconds, videoTitle, voiceArchiveSaved, voiceReady, voiceTimeline, voiceValidated, voicedScript, wizardStep]);
 
   function notify(message) {
     setToast(message);
@@ -363,6 +364,7 @@ function App() {
     setAnime({ ...currentAnime, synopsis: theme.description });
     setSources([]);
     setArticleImages([]);
+    setArticleContext('');
     setSelectedIds(new Set());
     setSourcePage(1);
     setSourceUpdatedAt('');
@@ -406,6 +408,7 @@ function App() {
     setQuery((current) => `${title} — ${current.split(' — ').slice(1).join(' — ') || 'anime forum discussion'}`);
     setSources([]);
     setArticleImages([]);
+    setArticleContext('');
     setSelectedIds(new Set());
     setSourcePage(1);
     setSourceUpdatedAt('');
@@ -688,7 +691,7 @@ function App() {
         const batch = targetScenes.slice(offset, offset + 20);
         const response = await fetch('/api/images', {
           method: 'POST', signal: AbortSignal.timeout(60_000), headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ anime: title, articleImages, useLibrary: true, useCatalog: !diversify, scenes: batch.map((scene) => ({
+          body: JSON.stringify({ anime: title, articleImages, articleContext, useLibrary: true, useCatalog: !diversify, scenes: batch.map((scene) => ({
             id: scene.id, title: scene.title, narration: scene.narration,
             currentImageUrl: scene.imageUrl || '',
             excludeUrls: [...new Set([...globallyExcluded, ...(replace ? [scene.imageUrl] : []), ...(scene.imageHistory || [])].filter(Boolean))],
@@ -1036,6 +1039,7 @@ function App() {
     setQuery(snapshot.query || `${animeTitle} — archive`);
     setSources(snapshot.sources);
     setArticleImages(snapshot.articleImages || []);
+    setArticleContext(snapshot.articleContext || '');
     setSelectedIds(new Set(snapshot.selectedIds));
     setAnalysis(snapshot.analysis);
     setScript(snapshot.script);
@@ -1173,6 +1177,7 @@ function App() {
       if (generatedAnime !== anime.title) changeAnime(generatedAnime, false);
       const articleImageData = articleImagesResponse?.ok ? await articleImagesResponse.json().catch(() => ({})) : {};
       setArticleImages(Array.isArray(articleImageData.images) ? articleImageData.images : []);
+      setArticleContext(`${source.title || ''}\n${source.excerpt || ''}`.trim());
       setScriptReady(true);
       const entry = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
