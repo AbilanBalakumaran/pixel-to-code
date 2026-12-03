@@ -12,6 +12,11 @@ import { buildNarrationScenes, avoidAdjacentDuplicates } from './narration-scene
 import { imageMotionRect } from './image-motion.js';
 import { buildThumbnailSvg, fallbackVideoTitle } from './thumbnail.js';
 
+const VIDEO_DURATION_OPTIONS = [20, 30, 45, 60, 90, 120, 180, 240, 300];
+const formatVideoDuration = (seconds) => seconds < 60 ? `${seconds} secondes`
+  : seconds % 60 === 0 ? `${seconds / 60} ${seconds === 60 ? 'minute' : 'minutes'}`
+    : `${Math.floor(seconds / 60)} min ${seconds % 60}`;
+
 const DEMO_SOURCES = [];
 
 const DEMO_ANALYSIS = {
@@ -281,7 +286,7 @@ function App() {
         setImageUseHistory(saved.imageUseHistory && typeof saved.imageUseHistory === 'object' ? saved.imageUseHistory : {});
         setMusicVolume(Math.min(0.2, Math.max(0, Number(saved.musicVolume ?? 0.08))));
         const savedDuration = Number(saved.targetDurationSeconds);
-        setTargetDurationSeconds([30, 45, 60, 90, 120].includes(savedDuration) ? savedDuration : 60);
+        setTargetDurationSeconds(VIDEO_DURATION_OPTIONS.includes(savedDuration) ? savedDuration : 60);
         setScriptReady(Boolean(saved.scriptReady));
         const implicitDemoAnime = saved.anime?.title && animeIdentity(saved.anime.title) === animeIdentity(DEMO_ANIME.title) && !saved.animeManuallySelected;
         const savedAnime = saved.anime?.title && !implicitDemoAnime ? saved.anime : { ...DEMO_ANIME, title: '', coverUrl: '' };
@@ -989,7 +994,7 @@ function App() {
     setScriptValidated(false);
     setVoiceValidated(false);
     setImagesValidated(false);
-    setTargetDurationSeconds([30, 45, 60, 90, 120].includes(Number(entry.durationSeconds)) ? Number(entry.durationSeconds) : 60);
+    setTargetDurationSeconds(VIDEO_DURATION_OPTIONS.includes(Number(entry.durationSeconds)) ? Number(entry.durationSeconds) : 60);
     setVoiceReady(false);
     setVoiceTimeline([]);
     setVoicedScript('');
@@ -1099,7 +1104,15 @@ function App() {
         <section id="production-step-script" className={`wizard-step ${wizardStep === 'script' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 01 / SCRIPT</span><h2>Choisir un article et construire la narration</h2>
           <p className="step-intro">La recherche garde les articles dont le titre mentionne l’anime choisi. Sélectionnez une discussion pour générer le script, puis relisez-le ici avant de continuer.</p>
-          <div className="duration-picker"><label htmlFor="target-video-duration">Durée cible de la vidéo</label><select id="target-video-duration" value={targetDurationSeconds} disabled={busy || scriptReady} onChange={(event) => setTargetDurationSeconds(Number(event.target.value))}><option value={30}>30 secondes</option><option value={45}>45 secondes</option><option value={60}>1 minute</option><option value={90}>1 min 30</option><option value={120}>2 minutes</option></select><p>Choisissez-la avant le script. La narration visera environ {Math.round(targetDurationSeconds * 140 / 60)} mots ; la durée réelle sera mesurée après la voix off.</p></div>
+          <div className="duration-picker"><label htmlFor="target-video-duration">Durée cible de la vidéo</label><select id="target-video-duration" value={targetDurationSeconds} disabled={busy} onChange={(event) => {
+            const nextDuration = Number(event.target.value);
+            setTargetDurationSeconds(nextDuration);
+            if (scriptReady) {
+              setScriptReady(false);
+              editScript('');
+              notify('Durée modifiée. Régénérez le script pour appliquer cette durée.');
+            }
+          }}>{VIDEO_DURATION_OPTIONS.map((seconds) => <option value={seconds} key={seconds}>{formatVideoDuration(seconds)}</option>)}</select><p>{scriptReady ? 'Changer la durée efface le script courant de l’éditeur afin de le régénérer à la nouvelle durée.' : 'Choisissez-la avant de générer le script. La narration visera environ ' + Math.round(targetDurationSeconds * 140 / 60) + ' mots ; la durée réelle sera mesurée après la voix off.'}</p></div>
           {!anime.title.trim() && <p className="step-note">Saisissez ou sélectionnez un anime ci-dessus pour commencer.</p>}
           {anime.title.trim() && !sources.length && !scriptReady && <div className="step-gate"><p>Aucun article n’est encore chargé pour {anime.title}.</p><button type="button" className="secondary-action" onClick={searchArticles} disabled={busy || renderingVideo}>{busy ? 'Recherche en cours…' : 'Chercher les discussions'}</button></div>}
           {anime.title.trim() && sources.length > 0 && !scriptReady && <div className="article-results" aria-label="Articles trouvés"><span>ARTICLES RETENUS · TITRE VÉRIFIÉ</span>{sources.map((source) => <article key={source.id}><a href={source.url} target="_blank" rel="noreferrer"><b>{source.title}</b><small>{source.domain} · Anime détecté : {source.anime || 'non identifié'}</small></a><button type="button" onClick={() => makeScript(source)} disabled={busy}>Générer le script vidéo <Icon name="arrow" size={15}/></button></article>)}</div>}

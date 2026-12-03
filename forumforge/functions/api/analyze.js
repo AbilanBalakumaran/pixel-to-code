@@ -6,7 +6,7 @@ export async function onRequestPost({ request, env }) {
   const sources = Array.isArray(body.sources) ? body.sources : [];
   const anime = typeof body.anime === 'string' ? body.anime.trim().slice(0, 200) : '';
   const requestedDuration = Number(body.durationSeconds);
-  const durationSeconds = Number.isFinite(requestedDuration) ? Math.min(120, Math.max(30, Math.round(requestedDuration))) : 60;
+  const durationSeconds = Number.isFinite(requestedDuration) ? Math.min(300, Math.max(20, Math.round(requestedDuration))) : 60;
   const inferredAnime = anime || inferAnimeFromSources(sources);
   if (!sources.length) return json({ error: 'Sélectionnez au moins une source.' }, 400);
   if (!env.GEMINI_API_KEY) return json({ mode: 'demo', analysis: normalizeAnalysis({ ...demoAnalysis, script: cleanNarration(demoAnalysis.script) }, inferredAnime) });

@@ -38,6 +38,19 @@ test('analysis uses one current default text model without first fetching the fu
   assert.equal(callCount, 1);
 });
 
+test('analysis honors the new 20-second and five-minute target durations', async () => {
+  for (const [durationSeconds, expectedWords] of [[20, 47], [300, 700]]) {
+    let lastPrompt = '';
+    const response = await withFetch(async (_url, options) => {
+      lastPrompt = JSON.parse(options.body).contents[0].parts[0].text;
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ anime: 'Naruto', angle: 'A debate', ideas: [], tensions: [], script: 'A test script', suggestedTitle: 'A Naruto Debate' }) }] } }] });
+    }, () => analyze({ request: request('/api/analyze', { anime: 'Naruto', durationSeconds, sources: [{ title: 'Naruto debate', excerpt: 'A source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key' } }));
+    assert.equal(response.status, 200);
+    assert.match(lastPrompt, new RegExp(`${durationSeconds} seconds`));
+    assert.match(lastPrompt, new RegExp(`about ${expectedWords} spoken words`));
+  }
+});
+
 test('analysis returns a bounded timeout message and does not invent a fallback script', async () => {
   const response = await withFetch(async () => {
     const error = new Error('deadline');
