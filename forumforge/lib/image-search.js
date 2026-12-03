@@ -389,6 +389,7 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
         const excluded = new Set((Array.isArray(scene.excludeUrls) ? scene.excludeUrls : []).map(safeImageUrl).filter(Boolean));
         const candidates = await searchTavilyImages(buildImageQuery(identity, scene, articleContext), env.TAVILY_API_KEY, { fetchImpl, signal });
         let inspected = 0;
+        let metadataFallback = null;
         for (const candidate of candidates) {
           const assessment = assessCandidate(candidate, identity, excluded);
           if (!assessment.accepted) { reject(assessment.reason, candidate); continue; }
@@ -408,10 +409,23 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
             results[index] = { id: scene.id, anime, images: [image.url], reason: 'ok', validation, imageDetails: [{ url: image.url, description: candidate.description, title: candidate.title, sourceUrl: candidate.sourceUrl, sourceTitle: candidate.sourceTitle }] };
             break;
           } catch (error) {
+            // Keep the online, source-linked image when Gemini itself times out
+            // after the bytes were downloaded. Never use this path for an
+            // explicit visual rejection, an unsafe URL, or a local fallback.
+            if (!metadataFallback && error?.message === 'The operation was aborted due to timeout') {
+              try {
+                const downloaded = await downloadCandidateImage(assessment.url, { fetchImpl, signal: AbortSignal.timeout(2500) });
+                metadataFallback = { candidate, image: downloaded };
+              } catch { /* another candidate may still pass Gemini */ }
+            }
             const reason = signal.aborted ? 'verification_timeout' : error.message === 'image_unavailable' ? 'image_unavailable' : String(error.message || '').startsWith('unsuitable_image_dimensions') ? 'unsuitable_image_dimensions' : 'verification_failed';
             reject(reason, candidate);
             rejectionErrors[error.message || 'unknown_error'] = (rejectionErrors[error.message || 'unknown_error'] || 0) + 1;
           }
+        }
+        if (!results[index] && metadataFallback) {
+          const { candidate, image } = metadataFallback;
+          results[index] = { id: scene.id, anime, images: [image.url], reason: 'ok', validation: 'tavily-metadata-timeout', imageDetails: [{ url: image.url, description: candidate.description, title: candidate.title, sourceUrl: candidate.sourceUrl, sourceTitle: candidate.sourceTitle }] };
         }
         results[index] ||= empty(scene, signal.aborted ? 'request_timeout' : 'no_reliable_images', { ...rejections, hosts: rejectionHosts, errors: rejectionErrors });
       } catch (error) {
