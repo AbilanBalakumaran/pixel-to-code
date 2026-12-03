@@ -413,3 +413,19 @@ test('Express HTTP routes keep One Piece in image and analysis responses without
   const analysis = await post('/api/analyze', { anime: 'One Piece', sources: [{ title: 'One Piece', excerpt: 'A community debate' }] });
   assert.equal(analysis.analysis.anime, 'One Piece');
 });
+
+test('article image verification downloads and validates no more than three candidates per request', async () => {
+  const articleImages = Array.from({ length: 24 }, (_, index) => ({
+    url: `https://article-images-${index}.example.org/one-piece/frame-${index}.png`,
+    title: `One Piece animated scene candidate ${index}`,
+  }));
+  const mock = mockFetch({ vision: () => verdictResponse({ ...positiveVerdict, sceneMatch: false }) });
+  const { body } = await findProductionImages({ ...requestBody(), articleImages }, { GEMINI_API_KEY: 'fake-gemini-key' }, { fetchImpl: mock.fetchImpl });
+  const downloads = mock.calls.filter((call) => call.url.includes('article-images-'));
+  const visionCalls = mock.calls.filter((call) => call.url.includes('generativelanguage.googleapis.com'));
+
+  assert.equal(downloads.length, 3);
+  assert.equal(visionCalls.length, 3);
+  assert.deepEqual(downloads.map((call) => call.url), articleImages.slice(0, 3).map((item) => item.url));
+  assert.deepEqual(body.imagesByScene[0].images, []);
+});

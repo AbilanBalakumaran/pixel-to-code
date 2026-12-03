@@ -391,7 +391,7 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
       sourceUrl: clean(item?.sourceUrl, 2048),
       sourceTitle: clean(item?.sourceTitle || 'Article sélectionné', 300),
     };
-  }).filter(Boolean);
+  }).filter(Boolean).slice(0, MAX_CANDIDATES);
   if (identity && articleCandidates.length) {
     const results = [];
     for (let index = 0; index < scenes.length; index++) {
