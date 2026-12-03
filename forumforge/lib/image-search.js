@@ -45,6 +45,7 @@ const IMAGE_HOSTS = new Set([
 const MAX_BYTES = 512 * 1024;
 const MAX_SCENES = 20;
 const MAX_CANDIDATES = 3;
+const MAX_ARTICLE_CANDIDATES = 1;
 const MAX_VISION_CALLS = 8;
 const clean = (value, max = 1200) => typeof value === 'string' ? value.slice(0, max).trim() : '';
 function resolveGeminiVisionModel(model) {
@@ -400,8 +401,10 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
       const ranked = rankArticleCandidates(articleCandidates, scene);
       const ordered = [...ranked.slice(index % ranked.length), ...ranked.slice(0, index % ranked.length)]
         .filter((candidate) => !excluded.has(candidate.url));
+      const candidatesToInspect = ordered.slice(0, MAX_ARTICLE_CANDIDATES);
+      diagnostic('article-images.candidates.limited', { sceneId: scene?.id, available: ordered.length, inspected: candidatesToInspect.length });
       let selected = null;
-      for (const candidate of ordered) {
+      for (const candidate of candidatesToInspect) {
         const assessment = assessCandidate(candidate, identity, excluded, articleImageHosts);
         if (!assessment.accepted) continue;
         try {

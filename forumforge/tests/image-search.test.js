@@ -298,6 +298,29 @@ test('image search checks a third candidate when Gemini rejects the first two', 
   assert.equal(mock.calls.filter((call) => call.url.includes('generativelanguage.googleapis.com')).length, 3);
 });
 
+test('article image validation checks only its top-ranked candidate before Tavily fallback', async () => {
+  const sceneWithGear5 = scene(1, { title: 'Gear 5 Onigashima', narration: 'Luffy fights Kaido in Gear 5 on Onigashima.' });
+  const articleImages = Array.from({ length: 24 }, (_, index) => ({
+    url: `https://article-images.example/candidate-${index}.png`,
+    title: index === 23 ? 'One Piece Gear 5 Luffy fights Kaido on Onigashima' : `One Piece anime still ${index}`,
+    description: index === 23 ? 'Luffy fights Kaido in Gear 5 on Onigashima.' : 'A One Piece anime still.',
+    sourceTitle: 'One Piece episode article',
+  }));
+  const mock = mockFetch({
+    search: () => Response.json({ images: [] }),
+    vision: () => verdictResponse({ ...positiveVerdict, sceneMatch: false }),
+  });
+  const { body } = await findStoryboardImages({ anime: 'One Piece', scenes: [sceneWithGear5], articleImages }, visionEnv, mock);
+  const visionCalls = mock.calls.filter((call) => call.url.includes('generativelanguage.googleapis.com'));
+  const articleDownloads = mock.calls.filter((call) => call.url.startsWith('https://article-images.example/'));
+  const limitEvent = body.diagnostics.events.find((event) => event.event === 'article-images.candidates.limited');
+  assert.equal(visionCalls.length, 1);
+  assert.equal(articleDownloads.length, 1);
+  assert.equal(articleDownloads[0].url, articleImages[23].url);
+  assert.deepEqual({ available: limitEvent.available, inspected: limitEvent.inspected }, { available: 24, inspected: 1 });
+  assert.deepEqual(body.imagesByScene[0].images, []);
+});
+
 test('uncertain, mismatched, malformed and failed visual verdicts fail closed with no metadata fallback', async () => {
   const visions = [
     () => verdictResponse({ ...positiveVerdict, confidence: 0.7 }),
