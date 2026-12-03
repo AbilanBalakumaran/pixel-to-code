@@ -38,11 +38,6 @@ const DEMO_ANALYSIS = {
   script: `ACCROCHE\nPourquoi une même fin peut-elle être brillante pour certains… et complètement ratée pour d’autres ?\n\nCONTEXTE\nDepuis la conclusion de l’arc final, les forums anime tournent autour d’un désaccord très précis : faut-il juger une fin sur l’émotion qu’elle produit, ou sur les règles qu’elle a elle-même établies ?\n\nDÉVELOPPEMENT\nLe premier camp défend une lecture émotionnelle. Pour lui, une histoire n’est pas un contrat comptable. Si la dernière décision respecte la trajectoire des personnages, les zones d’ombre deviennent une partie du propos.\n\nEn face, une autre lecture réclame une logique plus mécanique. Les indices, les pouvoirs et les promesses narratives doivent aboutir. Sinon, la surprise ressemble moins à un choix qu’à une sortie de secours.\n\nTRANSITION\nLe détail intéressant, c’est que les deux camps emploient le même mot : cohérence. Mais ils ne mesurent pas la même chose.\n\nCONCLUSION\nLe débat ne permet donc pas de trancher définitivement la qualité de la fin. Il montre surtout ce que chacun attend d’un anime : une émotion qui reste, ou une mécanique qui tient. Et vous, de quel côté placez-vous la cohérence ?`,
 };
 
-function looksFrench(text) {
-  const value = String(text || '').toLowerCase();
-  return /\b(pourquoi|depuis|conclusion|débat|émotion|histoire|règles|premier|camp|lecture|cohérence|vous|côté|mécanique)\b/.test(value) || /[àâçéèêëîïôùûüÿœ]/.test(value);
-}
-
 DEMO_ANALYSIS.script = `HOOK
 Why can the same anime ending feel brilliant to one fan and completely broken to another?
 
@@ -296,39 +291,10 @@ function App() {
         setMusicVolume(Math.min(0.2, Math.max(0, Number(saved.musicVolume ?? 0.08))));
         const savedDuration = Number(saved.targetDurationSeconds);
         setTargetDurationSeconds(VIDEO_DURATION_OPTIONS.includes(savedDuration) ? savedDuration : 60);
-        if (legacySnapshot) {
-          // Drop the old demo-filled working draft once, while retaining the
-          // user's generation archive, image-use history and preferences.
-          setQuery('');
-          setSources([]);
-          setSelectedIds(new Set());
-          setAnalysis(EMPTY_ANALYSIS);
-          setScript('');
-          setScriptReady(false);
-          setAnime(EMPTY_ANIME);
-          animeManuallySelected.current = false;
-          setScenes(SCENES);
-          setStage('collect');
-        } else {
-          setQuery(saved.query || '');
-          setSources(Array.isArray(saved.sources) ? saved.sources : []);
-          setSelectedIds(new Set(Array.isArray(saved.selectedIds) ? saved.selectedIds : []));
-          const savedScript = saved.script && !looksFrench(saved.script) ? saved.script : '';
-          setAnalysis(saved.analysis && !looksFrench(`${saved.analysis.angle || ''} ${saved.analysis.script || ''}`) ? saved.analysis : EMPTY_ANALYSIS);
-          setScript(savedScript);
-          setScriptReady(Boolean(saved.scriptReady && savedScript));
-          const implicitDemoAnime = saved.anime?.title && animeIdentity(saved.anime.title) === animeIdentity(DEMO_ANIME.title) && !saved.animeManuallySelected;
-          const savedAnime = saved.anime?.title && !implicitDemoAnime ? saved.anime : EMPTY_ANIME;
-          setAnime(savedAnime);
-          animeManuallySelected.current = Boolean(saved.animeManuallySelected && savedAnime.title);
-          const storedScenes = Array.isArray(saved.scenes) && saved.scenes.length ? saved.scenes : SCENES;
-          const migratedScenes = storedScenes.map((scene) => {
-            const englishScene = SCENES.find((candidate) => candidate.id === scene.id) || {};
-            return looksFrench(`${scene.title || ''} ${scene.narration || ''}`) ? { ...scene, title: englishScene.title, description: englishScene.description, narration: englishScene.narration, tag: englishScene.tag } : scene;
-          });
-          setScenes(withLibraryImages(migratedScenes.map((scene) => restoreSceneImage(scene, savedAnime.title)), savedAnime.title));
-          setStage(saved.stage || 'collect');
-        }
+        // A new visit always opens a clean studio. Completed generations,
+        // archived video/audio, image-use history and preferences are retained
+        // above; the old in-progress draft is intentionally not rehydrated.
+        // Users can reopen any completed project from the History page.
       }
     } catch {
       // Une sauvegarde locale corrompue ne doit pas empêcher l’ouverture du studio.
