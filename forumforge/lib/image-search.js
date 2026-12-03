@@ -40,7 +40,7 @@ const IMAGE_HOSTS = new Set([
 ]);
 const MAX_BYTES = 3 * 1024 * 1024;
 const MAX_SCENES = 20;
-const MAX_CANDIDATES = 2;
+const MAX_CANDIDATES = 3;
 const MAX_VISION_CALLS = 8;
 const clean = (value, max = 1200) => typeof value === 'string' ? value.slice(0, max).trim() : '';
 function resolveGeminiVisionModel(model) {
@@ -67,7 +67,7 @@ export function buildImageQuery(identity, scene = {}, articleContext = '') {
     if (series.title === identity.title) continue;
     for (const alias of series.aliases) context = ` ${context} `.split(` ${alias} `).join(' ').trim();
   }
-  return `"${identity.title}" anime episode screenshot ${context.slice(0, 180)} -manga -"live action" -cosplay -logo -avatar -collage -crossover`.slice(0, 390);
+  return `"${identity.title}" anime episode scene screenshot ${context.slice(0, 180)}`.slice(0, 390);
 }
 
 function rankArticleCandidates(candidates, scene) {
@@ -165,8 +165,8 @@ export function safeImageUrl(raw, extraHosts = new Set()) {
   } catch { return null; }
 }
 
-const BAD_CONTENT = /\b(?:avatar|avatars|pfp|profile|logo|logos|icon|icons|favicon|placeholder|no image|image not found|image unavailable|not found|404|deleted|removed|missing|broken|default|live action|liveaction|cosplay|cosplayer|actor|actress|photograph|photography|photorealistic|realistic portrait|real person|real people|netflix|collage|collages|crossover|crossovers|mashup|mash up|manga|manhwa|comic|comics|panel|panels|merchandise|figurine|figure|toy|poster|cover|book|fanart|fan art|ai generated)\b/;
-const BAD_URL_CONTENT = /\b(?:avatar|avatars|pfp|profile|logo|logos|icon|icons|favicon|placeholder|no[-_ ]image|image[-_ ](?:not[-_ ]found|unavailable)|404|deleted|removed|missing|broken|default|live[-_ ]?action|cosplay|cosplayer|photorealistic|realistic[-_ ]portrait|real[-_ ](?:person|people)|collage|crossover|mash[-_ ]?up|merchandise|figurine|toy|fan[-_ ]?art|ai[-_ ]generated)\b/i;
+const BAD_CONTENT = /\b(?:avatar|avatars|pfp|profile|logo|logos|icon|icons|favicon|placeholder|no image|image not found|image unavailable|not found|404|deleted|removed|missing|broken|default)\b/;
+const BAD_URL_CONTENT = /\b(?:avatar|avatars|pfp|profile|logo|logos|icon|icons|favicon|placeholder|no[-_ ]image|image[-_ ](?:not[-_ ]found|unavailable)|404|deleted|removed|missing|broken|default)\b/i;
 
 export function assessCandidate(candidate, identity, excluded = new Set(), extraHosts = new Set()) {
   const url = safeImageUrl(candidate.url, extraHosts);
@@ -181,14 +181,14 @@ export function assessCandidate(candidate, identity, excluded = new Set(), extra
   // image is a valid animation still. Apply visual exclusions only to image
   // metadata and the URL, not to the entire parent article description.
   const metadataContext = normalize(imageEvidence);
-  const urlContext = normalize(`${path} ${candidate.sourceTitle || ''}`);
+  const urlContext = normalize(path);
   if (BAD_CONTENT.test(metadataContext) || BAD_URL_CONTENT.test(urlContext)) return { accepted: false, reason: 'unsuitable_content' };
   const pathAliasMatch = identity.aliases.some((alias) => {
     const compactAlias = alias.replace(/\s+/g, '');
     return compactAlias.length >= 5 && path.toLowerCase().includes(compactAlias);
   });
   if (!identity.aliases.some((alias) => contains(evidence, alias)) && !pathAliasMatch) return { accepted: false, reason: 'series_unconfirmed' };
-  const context = normalize(`${evidence} ${path} ${candidate.sourceTitle || ''}`);
+  const context = normalize(`${imageEvidence} ${path}`);
   if (aliases.some((series) => series.title !== identity.title && series.aliases.some((alias) => contains(context, alias)))) {
     return { accepted: false, reason: 'different_series_or_crossover' };
   }
@@ -348,7 +348,7 @@ export async function validateImageWithGemini(image, identity, { scene = {}, api
   const response = await timedFetch(fetchImpl, `https://generativelanguage.googleapis.com/v1beta/models/${safeModel}:generateContent`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: image.mimeType, data: base64(image.bytes) } }] }], generationConfig: { temperature: 0, maxOutputTokens: 400, responseMimeType: 'application/json' } }),
-  }, signal, 9000);
+  }, signal, 12000);
   if (!response.ok) throw new Error(`visual_verification_failed_${response.status}`);
   const data = await response.json();
   const text = data.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('') || '';
@@ -423,7 +423,7 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
     return { status: 200, body: { mode: 'unavailable', limitation, imagesByScene: scenes.map((scene) => empty(scene, !identity ? 'anime_unconfirmed' : 'image_providers_not_configured')), diagnostics: { ...diagnostics, durationMs: Date.now() - startedAt } } };
   }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 35000);
+  const timer = setTimeout(() => controller.abort(), 50000);
   const signal = controller.signal;
   const results = new Array(scenes.length);
   let cursor = 0;
@@ -469,10 +469,8 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch }
             if (visionCalls >= MAX_VISION_CALLS) { reject('visual_verification_budget', candidate); break; }
             visionCalls++;
             if (!await validateImageWithGemini(image, identity, { scene, apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, fetchImpl, signal })) {
-              // Gemini can reject a valid animation still when the narration is
-              // arc-heavy. Permit metadata fallback only when Tavily's source
-              // independently contains an explicit scene/arc term.
-              if (!metadataFallback && sceneEvidenceScore(candidate) >= 1) metadataFallback = { candidate, image };
+              // An explicit visual rejection always wins over search metadata;
+              // never return an image Gemini has judged unrelated to the scene.
               reject('visual_verification_rejected', candidate); continue;
             }
             results[index] = { id: scene.id, anime, images: [image.url], reason: 'ok', validation, imageDetails: [{ url: image.url, description: candidate.description, title: candidate.title, sourceUrl: candidate.sourceUrl, sourceTitle: candidate.sourceTitle }] };
