@@ -46,6 +46,7 @@ const MAX_SCENES = 20;
 const MAX_CANDIDATES = 3;
 const MAX_VISION_CALLS = 8;
 const clean = (value, max = 1200) => typeof value === 'string' ? value.slice(0, max).trim() : '';
+const seriesStripPatterns = new Map();
 function resolveGeminiVisionModel(model) {
   const configuredModel = String(model || '').trim().replace(/^models\//, '');
   const validModel = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(configuredModel) ? configuredModel : 'gemini-3.6-flash';
@@ -54,6 +55,12 @@ function resolveGeminiVisionModel(model) {
 const diagnosticId = () => `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const normalize = (value) => clean(value).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const aliases = SERIES.map((entry) => ({ title: entry[0], aliases: [...new Set(entry.map(normalize))] }));
+function overlapScore(value, words) {
+  const text = normalize(value);
+  let score = 0;
+  for (const word of words) if (text.includes(word)) score++;
+  return score;
+}
 const contains = (text, alias) => {
   // Japanese aliases do not have word separators. Latin aliases must be whole tokens.
   if (/[^\x00-\x7f]/.test(alias)) return text.includes(alias);
@@ -66,18 +73,24 @@ export function resolveAnimeIdentity(value) {
 
 export function buildImageQuery(identity, scene = {}, articleContext = '') {
   let context = normalize(`${clean(scene.title, 150)} ${clean(scene.narration, 300)} ${clean(scene.description, 150)} ${clean(articleContext, 500)}`);
-  for (const series of aliases) {
-    if (series.title === identity.title) continue;
-    for (const alias of series.aliases) context = ` ${context} `.split(` ${alias} `).join(' ').trim();
+  let stripPattern = seriesStripPatterns.get(identity.title);
+  if (!stripPattern) {
+    const competingAliases = aliases.filter((series) => series.title !== identity.title)
+      .flatMap((series) => series.aliases)
+      .sort((left, right) => right.length - left.length)
+      .map((alias) => alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    stripPattern = new RegExp(`(?:^|\\s)(?:${competingAliases.join('|')})(?=\\s|$)`, 'gu');
+    seriesStripPatterns.set(identity.title, stripPattern);
   }
+  context = context.replace(stripPattern, ' ').trim();
   return `"${identity.title}" anime episode scene screenshot ${context.slice(0, 180)}`.slice(0, 390);
 }
 
 function rankArticleCandidates(candidates, scene) {
   const sceneWords = new Set(normalize(`${scene?.title || ''} ${scene?.narration || ''}`).split(' ').filter((word) => word.length >= 4));
+  const scores = new Map(candidates.map((candidate) => [candidate, overlapScore(`${candidate.description} ${candidate.title} ${candidate.sourceTitle}`, sceneWords)]));
   return [...candidates].sort((left, right) => {
-    const score = (candidate) => [...sceneWords].reduce((total, word) => total + (normalize(`${candidate.description} ${candidate.title} ${candidate.sourceTitle}`).includes(word) ? 1 : 0), 0);
-    return score(right) - score(left);
+    return scores.get(right) - scores.get(left);
   });
 }
 
@@ -120,10 +133,8 @@ export function extractImageCandidates(data = {}, searchQuery = '') {
   }));
   const sourceCandidates = sourceRecords.filter((source) => source.title || source.content);
   const queryWords = new Set(normalize(searchQuery).split(' ').filter((word) => word.length >= 4));
-  const sharedSource = [...sourceCandidates].sort((left, right) => {
-    const score = (source) => [...queryWords].reduce((total, word) => total + (normalize(`${source.title} ${source.content}`).includes(word) ? 1 : 0), 0);
-    return score(right) - score(left);
-  }).slice(0, 1);
+  const sourceScores = new Map(sourceCandidates.map((source) => [source, overlapScore(`${source.title} ${source.content}`, queryWords)]));
+  const sharedSource = [...sourceCandidates].sort((left, right) => sourceScores.get(right) - sourceScores.get(left)).slice(0, 1);
   const add = (image, source = {}) => {
     const item = typeof image === 'string' ? { url: image } : image;
     if (!item || typeof item !== 'object') return;
@@ -151,10 +162,9 @@ export function extractImageCandidates(data = {}, searchQuery = '') {
     const previous = unique.get(candidate.url);
     if (!previous || candidate.description.length > previous.description.length) unique.set(candidate.url, candidate);
   }
-  return [...unique.values()].sort((left, right) => {
-    const score = (candidate) => [...queryWords].reduce((total, word) => total + (normalize(`${candidate.title} ${candidate.description} ${candidate.sourceTitle} ${candidate.sourceDescription}`).includes(word) ? 1 : 0), 0);
-    return score(right) - score(left);
-  }).slice(0, 24);
+  const uniqueCandidates = [...unique.values()];
+  const candidateScores = new Map(uniqueCandidates.map((candidate) => [candidate, overlapScore(`${candidate.title} ${candidate.description} ${candidate.sourceTitle} ${candidate.sourceDescription}`, queryWords)]));
+  return uniqueCandidates.sort((left, right) => candidateScores.get(right) - candidateScores.get(left)).slice(0, 24);
 }
 
 export function safeImageUrl(raw, extraHosts = new Set()) {
@@ -464,7 +474,7 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, 
         let inspected = 0;
         let metadataFallback = null;
         const sceneWords = new Set(normalize(`${scene.title || ''} ${scene.narration || ''} ${scene.description || ''}`).split(' ').filter((word) => word.length >= 4));
-        const sceneEvidenceScore = (candidate) => [...sceneWords].reduce((total, word) => total + (normalize(`${candidate.title} ${candidate.description} ${candidate.sourceTitle} ${candidate.sourceDescription} ${candidate.sourceUrl}`).includes(word) ? 1 : 0), 0);
+        const sceneEvidenceScore = (candidate) => overlapScore(`${candidate.title} ${candidate.description} ${candidate.sourceTitle} ${candidate.sourceDescription} ${candidate.sourceUrl}`, sceneWords);
         for (const candidate of candidates) {
           const assessment = assessCandidate(candidate, identity, excluded, candidateHosts);
           if (!assessment.accepted) { reject(assessment.reason, candidate); continue; }
