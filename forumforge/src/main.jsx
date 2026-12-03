@@ -12,8 +12,12 @@ import { assembleSentenceAudio, encodeMonoWav, shotAtTime } from './audio-timeli
 import { buildNarrationScenes, avoidAdjacentDuplicates } from './narration-scenes.js';
 import { imageMotionRect } from './image-motion.js';
 import { buildThumbnailSvg, fallbackVideoTitle } from './thumbnail.js';
+import { paginateArticleResults, sortArticleResults } from './article-results.js';
 
 const VIDEO_DURATION_OPTIONS = [20, 30, 45, 60, 90, 120, 180, 240, 300];
+const ARTICLE_PAGE_SIZE = 10;
+const ARTICLE_RESULT_LIMIT = 30;
+const ARTICLE_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
 const formatVideoDuration = (seconds) => seconds < 60 ? `${seconds} secondes`
   : seconds % 60 === 0 ? `${seconds / 60} ${seconds === 60 ? 'minute' : 'minutes'}`
     : `${Math.floor(seconds / 60)} min ${seconds % 60}`;
@@ -157,6 +161,12 @@ function ThemeLibrary({ onSelect }) {
 function App() {
   const [query, setQuery] = useState('');
   const [sources, setSources] = useState(DEMO_SOURCES);
+  const [sourcePage, setSourcePage] = useState(1);
+  const [sourceRefreshing, setSourceRefreshing] = useState(false);
+  const [sourceUpdatedAt, setSourceUpdatedAt] = useState('');
+  const [sourceStatus, setSourceStatus] = useState('');
+  const sourceRefreshLock = useRef(null);
+  const sourceSearchEpoch = useRef(0);
   const [selectedIds, setSelectedIds] = useState(new Set(DEMO_SOURCES.map((source) => source.id)));
   const [activeFilters, setActiveFilters] = useState(new Set(['blogs']));
   const [analysis, setAnalysis] = useState(EMPTY_ANALYSIS);
@@ -209,6 +219,8 @@ function App() {
   const [renderedMusicVolume, setRenderedMusicVolume] = useState(null);
 
   const selectedSources = useMemo(() => sources.filter((source) => selectedIds.has(source.id)), [sources, selectedIds]);
+  const orderedSources = useMemo(() => sortArticleResults(sources), [sources]);
+  const articlePage = useMemo(() => paginateArticleResults(orderedSources, sourcePage, ARTICLE_PAGE_SIZE), [orderedSources, sourcePage]);
   const animeChoices = useMemo(() => [...new Set(sources.map((source) => source.anime).filter(Boolean))], [sources]);
   const visibleSources = useMemo(() => {
     const selectedTypes = new Set(SOURCE_FILTERS.filter((filter) => activeFilters.has(filter.id)).flatMap((filter) => filter.types));
@@ -333,6 +345,14 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (!hydrated || view !== 'studio' || !anime.title.trim() || !sourceUpdatedAt || scriptReady || busy) return undefined;
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refreshArticleList({ silent: true, background: true });
+    }, ARTICLE_REFRESH_INTERVAL_MS);
+    return () => window.clearInterval(interval);
+  }, [anime.title, busy, hydrated, query, scriptReady, sourceUpdatedAt, view]);
+
+  useEffect(() => {
     if (!hydrated) return;
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ query, sources, selectedIds: [...selectedIds], analysis, script, scenes, stage, anime, animeManuallySelected: animeManuallySelected.current, scriptReady, targetDurationSeconds, generationHistory: generationHistory.slice(0, 15), imageUseHistory, musicVolume }));
@@ -372,6 +392,9 @@ function App() {
   }
 
   function selectTheme(theme) {
+    sourceSearchEpoch.current += 1;
+    sourceRefreshLock.current = null;
+    setSourceRefreshing(false);
     imageEpoch.current += 1;
     imageLocks.current.clear();
     setReplacingSceneIds(new Set());
@@ -379,6 +402,11 @@ function App() {
     const currentAnime = anime.title.trim() ? anime : { ...DEMO_ANIME, title: '', coverUrl: '' };
     setQuery(`${currentAnime.title} — ${theme.query}`);
     setAnime({ ...currentAnime, synopsis: theme.description });
+    setSources([]);
+    setSelectedIds(new Set());
+    setSourcePage(1);
+    setSourceUpdatedAt('');
+    setSourceStatus('');
     setScenes(withLibraryImages(SCENES.map(resetSceneImage), currentAnime.title));
     setView('studio');
     setSection('production');
@@ -405,6 +433,9 @@ function App() {
       return;
     }
     imageEpoch.current += 1;
+    sourceSearchEpoch.current += 1;
+    sourceRefreshLock.current = null;
+    setSourceRefreshing(false);
     imageLocks.current.clear();
     setReplacingSceneIds(new Set());
     setImageSearchBusy(false);
@@ -412,6 +443,11 @@ function App() {
     setScenes((current) => withLibraryImages(current.map(resetSceneImage), title));
     setAnime((current) => ({ ...current, title, coverUrl: animeIdentity(title) === animeIdentity(DEMO_ANIME.title) ? DEMO_ANIME.coverUrl : '' }));
     setQuery((current) => `${title} — ${current.split(' — ').slice(1).join(' — ') || 'anime forum discussion'}`);
+    setSources([]);
+    setSelectedIds(new Set());
+    setSourcePage(1);
+    setSourceUpdatedAt('');
+    setSourceStatus('');
     setScriptReady(false);
     setScriptValidated(false);
     setVoiceValidated(false);
@@ -1072,13 +1108,66 @@ function App() {
     else notify('Projet restauré avec ses étapes, ses scènes et ses médias archivés.');
   }
 
+  async function refreshArticleList({ silent = false, background = false } = {}) {
+    const animeTitle = anime.title.trim();
+    const requestEpoch = sourceSearchEpoch.current;
+    if (!animeTitle || sourceRefreshLock.current === requestEpoch) return;
+    sourceRefreshLock.current = requestEpoch;
+    if (background) setSourceRefreshing(true);
+    else setBusy(true);
+    try {
+      const response = await fetch('/api/search', {
+        method: 'POST', signal: AbortSignal.timeout(45_000),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: query || `${animeTitle} anime article`, anime: animeTitle }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Recherche d’articles impossible.');
+      if (requestEpoch !== sourceSearchEpoch.current) return;
+      const fresh = sortArticleResults(selectAnimeSources(Array.isArray(data.sources) ? data.sources : [], animeTitle)).slice(0, ARTICLE_RESULT_LIMIT);
+      const combined = background ? sortArticleResults([...fresh, ...sources]) : fresh;
+      const seenUrls = new Set();
+      const unique = combined.filter((source) => {
+        let key = source.url || source.id;
+        try { const url = new URL(source.url); url.hash = ''; url.search = ''; key = url.href.toLocaleLowerCase(); } catch {}
+        if (seenUrls.has(key)) return false;
+        seenUrls.add(key);
+        return true;
+      }).slice(0, ARTICLE_RESULT_LIMIT);
+      if (unique.length || !background) {
+        setSources(unique);
+        setSelectedIds(new Set(unique.map((source) => source.id)));
+      }
+      if (!background) setSourcePage(1);
+      const updatedAt = data.updatedAt || new Date().toISOString();
+      setSourceUpdatedAt(updatedAt);
+      setSourceStatus(data.warning ? `${unique.length} proposition${unique.length > 1 ? 's' : ''} · ${data.warning}` : `${unique.length} proposition${unique.length > 1 ? 's' : ''} · actualisé le ${new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(updatedAt))}`);
+      if (!silent) notify(unique.length ? `${unique.length} article${unique.length > 1 ? 's' : ''} affiché${unique.length > 1 ? 's' : ''} · les plus récents apparaissent en premier.` : 'Aucun article pertinent trouvé pour cet anime. Vous pouvez relancer la recherche.');
+    } catch (error) {
+      if (requestEpoch === sourceSearchEpoch.current) {
+        setSourceStatus(background && sources.length ? 'Actualisation impossible · les derniers résultats restent affichés.' : 'Recherche indisponible · réessayez dans quelques instants.');
+        if (!silent) notify(error.message || 'Recherche Tavily indisponible · réessayez dans quelques instants.');
+      }
+    } finally {
+      if (sourceRefreshLock.current === requestEpoch) {
+        sourceRefreshLock.current = null;
+        if (background) setSourceRefreshing(false);
+        else setBusy(false);
+      }
+    }
+  }
+
   async function searchArticles() {
     if (!anime.title.trim()) return notify('Tapez d’abord le nom de l’anime, par exemple « One Piece ».');
+    sourceSearchEpoch.current += 1;
+    sourceRefreshLock.current = null;
+    setSourceRefreshing(false);
     setScriptReady(false);
     setScriptValidated(false);
     setVoiceValidated(false);
     setImagesValidated(false);
     setVoiceReady(false);
+    setVoiceArchiveSaved(false);
     setVoiceTimeline([]);
     setVoicedScript('');
     setVoiceAudioUrl('');
@@ -1086,23 +1175,11 @@ function App() {
     setVideoTitle('');
     setThumbnailImages([]);
     setImageSearchDone(false);
-    setBusy(true);
-    try {
-      const response = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, anime: anime.title.trim() }) });
-      if (!response.ok) throw new Error('Source search failed');
-      const data = await response.json();
-      const found = Array.isArray(data.sources) ? selectAnimeSources(data.sources, anime.title) : [];
-      setSources(found);
-      setSelectedIds(new Set(found.map((source) => source.id)));
-      setScriptReady(false);
-      notify(found.length ? `${found.length} article${found.length > 1 ? 's' : ''} retenu${found.length > 1 ? 's' : ''} · choisissez-en un pour générer le script.` : 'Aucun article ne contient cet anime dans son titre.');
-    } catch {
-      setSources([]);
-      setSelectedIds(new Set());
-      notify('Recherche Tavily indisponible · aucun article de démonstration ne sera utilisé.');
-    } finally {
-      setBusy(false);
-    }
+    setSources([]);
+    setSelectedIds(new Set());
+    setSourcePage(1);
+    setSourceStatus('Recherche de nouveaux articles…');
+    await refreshArticleList();
   }
 
   async function makeScript(source) {
@@ -1199,8 +1276,12 @@ function App() {
             }
           }}>{VIDEO_DURATION_OPTIONS.map((seconds) => <option value={seconds} key={seconds}>{formatVideoDuration(seconds)}</option>)}</select><p>{scriptReady ? 'Changer la durée efface le script courant de l’éditeur afin de le régénérer à la nouvelle durée.' : 'Choisissez-la avant de générer le script. La narration visera environ ' + Math.round(targetDurationSeconds * 140 / 60) + ' mots ; la durée réelle sera mesurée après la voix off.'}</p></div>
           {!anime.title.trim() && <p className="step-note">Saisissez ou sélectionnez un anime ci-dessus pour commencer.</p>}
-          {anime.title.trim() && !sources.length && !scriptReady && <div className="step-gate"><p>Aucun article n’est encore chargé pour {anime.title}.</p><button type="button" className="secondary-action" onClick={searchArticles} disabled={busy || renderingVideo}>{busy ? 'Recherche en cours…' : 'Chercher les discussions'}</button></div>}
-          {anime.title.trim() && sources.length > 0 && !scriptReady && <div className="article-results" aria-label="Articles trouvés"><span>ARTICLES RETENUS · TITRE VÉRIFIÉ</span>{sources.map((source) => <article key={source.id}><a href={source.url} target="_blank" rel="noreferrer"><b>{source.title}</b><small>{source.domain} · Anime détecté : {source.anime || 'non identifié'}</small></a><button type="button" onClick={() => makeScript(source)} disabled={busy}>Générer le script vidéo <Icon name="arrow" size={15}/></button></article>)}</div>}
+          {anime.title.trim() && !sources.length && !scriptReady && <div className="step-gate"><p>{busy ? 'Recherche des articles récents en cours…' : sourceStatus || `Aucun article n’est encore chargé pour ${anime.title}.`}</p><button type="button" className="secondary-action" onClick={searchArticles} disabled={busy || renderingVideo}>{busy ? 'Recherche en cours…' : 'Rechercher les articles'}</button></div>}
+          {anime.title.trim() && sources.length > 0 && !scriptReady && <div className="article-results" aria-label="Articles trouvés">
+            <div className="article-results-toolbar"><div><span>PROPOSITIONS D’ARTICLES · PLUS RÉCENT AU PLUS ANCIEN</span><small>{sourceStatus || `${orderedSources.length} article${orderedSources.length > 1 ? 's' : ''}`} · jusqu’à 30 propositions · actualisation auto toutes les 10 min</small></div><button type="button" className="article-refresh" onClick={() => void refreshArticleList({ background: true })} disabled={sourceRefreshing || busy}>{sourceRefreshing ? 'Actualisation…' : 'Actualiser'} <Icon name="refresh" size={14}/></button></div>
+            {articlePage.items.map((source) => <article key={source.id}><a href={source.url} target="_blank" rel="noreferrer"><b>{source.title}</b><small>{source.domain} · {source.date || 'date inconnue'} · Anime : {source.anime || anime.title}</small></a><button type="button" onClick={() => makeScript(source)} disabled={busy}>Générer le script vidéo <Icon name="arrow" size={15}/></button></article>)}
+            {articlePage.pageCount > 1 && <nav className="article-pagination" aria-label="Pages des propositions d’articles"><button type="button" onClick={() => setSourcePage((page) => Math.max(1, page - 1))} disabled={articlePage.page === 1}>Précédent</button>{Array.from({ length: articlePage.pageCount }, (_, index) => index + 1).map((page) => <button type="button" key={page} aria-current={page === articlePage.page ? 'page' : undefined} className={page === articlePage.page ? 'current' : ''} onClick={() => setSourcePage(page)}>{page}</button>)}<span>Page {articlePage.page} / {articlePage.pageCount}</span><button type="button" onClick={() => setSourcePage((page) => Math.min(articlePage.pageCount, page + 1))} disabled={articlePage.page === articlePage.pageCount}>Suivant</button></nav>}
+          </div>}
           {scriptReady && <><div className="script-meta"><span>{anime.title}</span><span>{wordCount} mots · environ {Math.round(wordCount / (140 / 60))} s / {targetDurationSeconds} s visées</span></div><textarea className="wizard-script" aria-label="Script vidéo" value={script} onChange={(event) => editScript(event.target.value)} disabled={busy || renderingVideo}/><button className="main-action" disabled={busy || renderingVideo} onClick={validateScript}>Valider le script et continuer <Icon name="arrow"/></button></>}
         </section>
         {scriptValidated && <section id="production-step-voice" className={`wizard-step ${wizardStep === 'voice' ? 'step-current' : ''}`}>

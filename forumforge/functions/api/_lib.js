@@ -31,14 +31,69 @@ export function cleanSource(item, index) {
   const type = domain.includes('reddit') || domain.includes('forum') || domain.includes('myanimelist') ? 'Forum' : domain.includes('youtube') || domain.includes('tiktok') ? 'Commentaires' : 'Article';
   const dateValue = item.published_date ? new Date(item.published_date) : null;
   const date = dateValue && !Number.isNaN(dateValue.getTime()) ? dateValue.toLocaleDateString('fr-FR') : 'source récente';
-  return { id: item.id || `source-${index + 1}`, title: item.title || 'Article sans titre', domain, url, excerpt: String(item.raw_content || item.content || item.snippet || 'Extrait indisponible.').slice(0, 12000), date, type };
+  return { id: item.id || `source-${index + 1}`, title: item.title || 'Article sans titre', domain, url, excerpt: String(item.raw_content || item.content || item.snippet || 'Extrait indisponible.').slice(0, 4000), date, publishedAt: dateValue && !Number.isNaN(dateValue.getTime()) ? dateValue.toISOString() : '', type };
 }
 
-export async function tavilySearch(query, apiKey) {
-  const response = await fetch('https://api.tavily.com/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: apiKey, query: `${query} anime article analysis`, search_depth: 'advanced', include_answer: false, include_raw_content: true, max_results: 8 }) });
+export async function tavilySearch(query, apiKey, fetchImpl = fetch, options = {}) {
+  const response = await fetchImpl('https://api.tavily.com/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: apiKey, query, search_depth: 'basic', topic: options.topic || 'general', ...(options.timeRange ? { time_range: options.timeRange } : {}), include_answer: false, include_raw_content: false, max_results: 20 }) });
   if (!response.ok) throw new Error(`Tavily ${response.status}`);
   const data = await response.json();
   return (data.results || []).map(cleanSource);
+}
+
+function normalizedArticleText(value) {
+  return String(value || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+function articleTimestamp(source) {
+  const parsed = Date.parse(source?.publishedAt || source?.published_date || '');
+  return Number.isFinite(parsed) ? parsed : -Infinity;
+}
+
+function articleIdFromUrl(value) {
+  let hash = 2166136261;
+  for (const character of String(value || '')) {
+    hash ^= character.codePointAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `article-${(hash >>> 0).toString(36)}`;
+}
+
+export function sortArticlesNewestFirst(sources = []) {
+  return [...sources].sort((left, right) => articleTimestamp(right) - articleTimestamp(left));
+}
+
+export async function searchAnimeArticles(query, requestedAnime, apiKey, fetchImpl = fetch) {
+  const anime = String(requestedAnime || '').trim();
+  if (!anime) throw new Error('Choisissez un anime avant de rechercher des articles.');
+  const variants = [
+    { query: `${anime} anime news latest articles`, topic: 'news', timeRange: 'month' },
+    { query: `${anime} ${String(query || '').trim()} anime article analysis`, topic: 'general' },
+  ];
+  const attempts = await Promise.allSettled(variants.map((variant) => tavilySearch(variant.query, apiKey, fetchImpl, variant)));
+  const successful = attempts.filter((attempt) => attempt.status === 'fulfilled');
+  if (!successful.length) throw attempts[0].reason || new Error('Recherche Tavily indisponible.');
+
+  const unique = new Map();
+  for (const attempt of successful) {
+    for (const source of attempt.value) {
+      let canonicalUrl = source.url;
+      try {
+        const parsed = new URL(source.url);
+        parsed.hash = '';
+        parsed.search = '';
+        parsed.pathname = parsed.pathname.replace(/\/+$/, '') || '/';
+        canonicalUrl = parsed.href.toLocaleLowerCase();
+      } catch {}
+      if (!unique.has(canonicalUrl)) unique.set(canonicalUrl, source);
+    }
+  }
+  const relevant = [...unique.values()].filter((source) => {
+    if (source.type !== 'Article' && source.type !== 'Blog') return false;
+    const text = normalizedArticleText(`${source.title} ${source.excerpt}`);
+    return text.includes(normalizedArticleText(anime));
+  });
+  return sortArticlesNewestFirst(relevant).slice(0, 30).map((source) => ({ ...source, id: articleIdFromUrl(source.url), anime }));
 }
 
 export async function geminiGenerate(prompt, apiKey, model = 'gemini-3.5-flash-lite') {
@@ -97,8 +152,8 @@ export function identifyArticleSources(sources = []) {
 export function classifyArticlesForAnime(sources = [], requestedAnime = '') {
   const requested = String(requestedAnime || '').trim();
   if (!requested) return identifyArticleSources(sources);
-  const phrase = requested.toLocaleLowerCase();
-  return sources.filter((source) => (source?.type === 'Article' || source?.type === 'Blog') && String(source.title || '').toLocaleLowerCase().includes(phrase))
+  const phrase = normalizedArticleText(requested);
+  return sources.filter((source) => (source?.type === 'Article' || source?.type === 'Blog') && normalizedArticleText(`${source.title || ''} ${source.excerpt || ''}`).includes(phrase))
     .map((source) => ({ ...source, anime: requested }));
 }
 

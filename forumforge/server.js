@@ -6,6 +6,7 @@ import { createServer as createViteServer } from 'vite';
 import { findStoryboardImages } from './lib/image-search.js';
 import { onRequestPost as analyzeRequest } from './functions/api/analyze.js';
 import { onRequestPost as voiceRequest } from './functions/api/voice.js';
+import { searchAnimeArticles } from './functions/api/_lib.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -84,42 +85,6 @@ The interesting detail is that both sides use the same word: consistency. They s
 
 CONCLUSION
 The debate cannot settle the ending once and for all. It reveals what each viewer expects from anime: an emotion that stays, or a mechanism that holds. Which side defines consistency for you?`;
-
-function cleanSource(item, index) {
-  const url = item.url || item.link || 'https://example.com';
-  let domain = 'source web';
-  try { domain = new URL(url).hostname.replace(/^www\\./, ''); } catch {}
-  const type = domain.includes('reddit') || domain.includes('forum') || domain.includes('myanimelist') ? 'Forum' : domain.includes('youtube') || domain.includes('tiktok') ? 'Commentaires' : 'Article';
-  const dateValue = item.published_date ? new Date(item.published_date) : null;
-  const date = dateValue && !Number.isNaN(dateValue.getTime()) ? dateValue.toLocaleDateString('fr-FR') : 'source récente';
-  return {
-    id: item.id || `source-${index + 1}`,
-    title: item.title || 'Discussion sans titre',
-    domain,
-    url,
-    excerpt: String(item.raw_content || item.content || item.snippet || 'Extrait indisponible.').slice(0, 12000),
-    date,
-    type,
-  };
-}
-
-async function tavilySearch(query) {
-  const response = await fetch('https://api.tavily.com/search', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      api_key: process.env.TAVILY_API_KEY,
-      query: `${query} anime article analysis`,
-      search_depth: 'advanced',
-      include_answer: false,
-      include_raw_content: true,
-      max_results: 8,
-    }),
-  });
-  if (!response.ok) throw new Error(`Tavily ${response.status}`);
-  const data = await response.json();
-  return (data.results || []).map(cleanSource);
-}
 
 async function geminiGenerate(prompt) {
   const model = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
@@ -225,8 +190,9 @@ app.post('/api/search', async (req, res) => {
   const query = String(req.body?.query || '').trim();
   const requestedAnime = String(req.body?.anime || '').trim().slice(0, 200);
   if (!query) return res.status(400).json({ error: 'A search query is required.' });
+  if (!requestedAnime) return res.status(400).json({ error: 'Choisissez un anime avant de rechercher des articles.' });
   if (!process.env.TAVILY_API_KEY) return res.json({ mode: 'demo', query, sources: classifySourcesForAnime(demoSourcesForQuery(query), requestedAnime) });
-  try { return res.json({ mode: 'tavily', query, sources: classifySourcesForAnime((await tavilySearch(query)).slice(0, 12), requestedAnime) }); }
+  try { return res.json({ mode: 'tavily', query, updatedAt: new Date().toISOString(), sources: await searchAnimeArticles(query, requestedAnime, process.env.TAVILY_API_KEY) }); }
   catch (error) { console.error('[search]', error.message); return res.json({ mode: 'fallback', query, sources: [] }); }
 });
 
