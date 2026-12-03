@@ -93,11 +93,11 @@ export function extractImageCandidates(data = {}) {
   return [...unique.values()].slice(0, 24);
 }
 
-export function safeImageUrl(raw) {
+export function safeImageUrl(raw, extraHosts = new Set()) {
   try {
     const url = new URL(raw);
     if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) return null;
-    if (!IMAGE_HOSTS.has(url.hostname)) return null;
+    if (!IMAGE_HOSTS.has(url.hostname) && !extraHosts.has(url.hostname)) return null;
     if (/\.(?:svg|gif|html?|php|pdf)(?:$|\/)/i.test(url.pathname)) return null;
     url.hash = '';
     return url.href;
@@ -107,8 +107,8 @@ export function safeImageUrl(raw) {
 const BAD_CONTENT = /\b(?:avatar|avatars|pfp|profile|logo|logos|icon|icons|favicon|placeholder|no image|image not found|image unavailable|not found|404|deleted|removed|missing|broken|default|live action|liveaction|cosplay|cosplayer|actor|actress|photograph|photography|photorealistic|realistic portrait|real person|real people|netflix|collage|collages|crossover|crossovers|mashup|mash up|manga|manhwa|comic|comics|panel|panels|merchandise|figurine|figure|toy|poster|cover|book|fanart|fan art|ai generated)\b/;
 const ANIMATED_SCENE = /\b(?:screenshot|screencap|screen capture|episode|scene|frame|animated|animation|illustration|anime still|key visual|capture|episode anime)\b/;
 
-export function assessCandidate(candidate, identity, excluded = new Set()) {
-  const url = safeImageUrl(candidate.url);
+export function assessCandidate(candidate, identity, excluded = new Set(), extraHosts = new Set()) {
+  const url = safeImageUrl(candidate.url, extraHosts);
   if (!url) return { accepted: false, reason: 'unsafe_or_unsupported_url' };
   if (excluded.has(url)) return { accepted: false, reason: 'excluded' };
   const evidence = normalize(`${candidate.title || ''} ${candidate.description || ''}`);
@@ -207,9 +207,9 @@ function imageDimensions(bytes, mime) {
   return [0, 0];
 }
 
-export async function downloadCandidateImage(rawUrl, { fetchImpl = fetch, signal = AbortSignal.timeout(4500) } = {}) {
+export async function downloadCandidateImage(rawUrl, { fetchImpl = fetch, signal = AbortSignal.timeout(4500), extraHosts = new Set() } = {}) {
   const downloadSignal = AbortSignal.any([signal, AbortSignal.timeout(4000)]);
-  let url = safeImageUrl(rawUrl);
+  let url = safeImageUrl(rawUrl, extraHosts);
   for (let redirects = 0; redirects <= 2; redirects++) {
     if (!url) throw new Error('unsafe_image_url');
     const response = await fetchImpl(url, { redirect: 'manual', signal: downloadSignal, headers: { Accept: 'image/jpeg,image/png,image/webp' } });
@@ -217,7 +217,7 @@ export async function downloadCandidateImage(rawUrl, { fetchImpl = fetch, signal
       const location = response.headers.get('location');
       await response.body?.cancel().catch(() => {});
       if (!location || redirects === 2) throw new Error('unsafe_image_redirect');
-      url = safeImageUrl(new URL(location, url).href);
+      url = safeImageUrl(new URL(location, url).href, extraHosts);
       continue;
     }
     if (!response.ok) { await response.body?.cancel().catch(() => {}); throw new Error('image_unavailable'); }
@@ -270,6 +270,46 @@ export async function findStoryboardImages(body, env = {}, { fetchImpl = fetch, 
   const identity = resolveAnimeIdentity(requestedAnime);
   const anime = requestedAnime;
   const globalExcluded = Array.isArray(body?.excludeUrls) ? body.excludeUrls : [];
+  const articleImages = Array.isArray(body?.articleImages) ? body.articleImages.slice(0, 24) : [];
+  const articleImageHosts = new Set();
+  const articleCandidates = articleImages.map((item) => {
+    let rawUrl;
+    try { rawUrl = new URL(String(item?.url || '')); } catch { return null; }
+    const url = safeImageUrl(rawUrl.href, new Set([rawUrl.hostname]));
+    if (!url) return null;
+    try { articleImageHosts.add(new URL(url).hostname); } catch {}
+    return {
+      url,
+      title: `${requestedAnime} anime scene from selected article`,
+      description: `${requestedAnime} anime scene image extracted from the selected article`,
+      sourceUrl: clean(item?.sourceUrl, 2048),
+      sourceTitle: clean(item?.sourceTitle || 'Article sélectionné', 300),
+    };
+  }).filter(Boolean);
+  if (identity && articleCandidates.length) {
+    const results = [];
+    for (let index = 0; index < scenes.length; index++) {
+      const scene = scenes[index];
+      const excluded = new Set([...globalExcluded, ...(Array.isArray(scene?.excludeUrls) ? scene.excludeUrls : [])]);
+      const ordered = [...articleCandidates.slice(index % articleCandidates.length), ...articleCandidates.slice(0, index % articleCandidates.length)]
+        .filter((candidate) => !excluded.has(candidate.url));
+      let selected = null;
+      for (const candidate of ordered) {
+        const assessment = assessCandidate(candidate, identity, excluded, articleImageHosts);
+        if (!assessment.accepted) continue;
+        try {
+          const image = await downloadCandidateImage(assessment.url, { fetchImpl, signal: AbortSignal.timeout(5000), extraHosts: articleImageHosts });
+          if (env.GEMINI_API_KEY && !await validateImageWithGemini(image, identity, { apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL })) continue;
+          selected = { ...candidate, url: image.url };
+          break;
+        } catch {}
+      }
+      results.push(selected
+        ? { id: scene?.id, anime, images: [selected.url], suggestions: ordered.filter((candidate) => candidate.url !== selected.url).map((candidate) => candidate.url), imageDetails: [{ url: selected.url, description: selected.description, sourceUrl: selected.sourceUrl, sourceTitle: selected.sourceTitle }], reason: 'ok', validation: env.GEMINI_API_KEY ? 'gemini-vision' : 'article-image' }
+        : { id: scene?.id, anime, images: [], reason: 'article_images_unavailable', validation: 'article-image' });
+    }
+    if (results.some((result) => result.images.length)) return { status: 200, body: { mode: 'article-images', limitation: 'Images extraites de l’article sélectionné et validées avant utilisation.', imagesByScene: results } };
+  }
   if (useLibrary && identity && libraryImagesForScene(identity.title, {}).length) {
     const seed = body?.seed ?? body?.generationId ?? body?.videoId ?? '';
     const globallyUsed = new Set();

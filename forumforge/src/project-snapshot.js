@@ -15,6 +15,7 @@ export function createProjectSnapshot(state) {
     version: SNAPSHOT_VERSION,
     query: state.query || '',
     sources: Array.isArray(state.sources) ? state.sources : [],
+    articleImages: Array.isArray(state.articleImages) ? state.articleImages.slice(0, 24) : [],
     selectedIds: Array.isArray(state.selectedIds) ? state.selectedIds : [],
     analysis: state.analysis || {},
     script: state.script || '',
@@ -44,6 +45,7 @@ export function readProjectSnapshot(entry) {
     return {
       ...snapshot,
       sources: Array.isArray(snapshot.sources) ? snapshot.sources : [],
+      articleImages: Array.isArray(snapshot.articleImages) ? snapshot.articleImages : [],
       selectedIds: Array.isArray(snapshot.selectedIds) ? snapshot.selectedIds : [],
       scenes: Array.isArray(snapshot.scenes) ? snapshot.scenes : [],
       voiceTimeline: Array.isArray(snapshot.voiceTimeline) ? snapshot.voiceTimeline : [],
@@ -60,6 +62,7 @@ export function readProjectSnapshot(entry) {
     version: 0,
     query: entry?.query || '',
     sources: entry?.sourceTitle || entry?.sourceUrl ? [{ id: entry.id, title: entry.sourceTitle || '', url: entry.sourceUrl || '', anime: entry.anime || '' }] : [],
+    articleImages: [],
     selectedIds: [],
     analysis: { angle: entry?.angle || '', ideas: [], tensions: [], script: entry?.script || '', suggestedTitle: entry?.suggestedTitle || '' },
     script: entry?.script || '',

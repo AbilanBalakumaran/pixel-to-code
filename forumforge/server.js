@@ -6,6 +6,7 @@ import { createServer as createViteServer } from 'vite';
 import { findStoryboardImages } from './lib/image-search.js';
 import { onRequestPost as analyzeRequest } from './functions/api/analyze.js';
 import { onRequestPost as voiceRequest } from './functions/api/voice.js';
+import { onRequestPost as articleImagesRequest } from './functions/api/article-images.js';
 import { searchAnimeArticles } from './functions/api/_lib.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -218,6 +219,7 @@ const forwardGeneration = (handler) => async (req, res) => {
 };
 app.post('/api/analyze', forwardGeneration(analyzeRequest));
 app.post('/api/voice', forwardGeneration(voiceRequest));
+app.post('/api/article-images', forwardGeneration(articleImagesRequest));
 
 app.post('/api/render', (req, res) => {
   const scenes = Array.isArray(req.body?.scenes) ? req.body.scenes : [];
