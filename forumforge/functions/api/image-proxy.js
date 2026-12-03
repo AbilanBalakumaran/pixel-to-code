@@ -1,29 +1,20 @@
-const ALLOWED_HOSTS = new Set([
-  's4.anilist.co',
-  'static.wikia.nocookie.net',
-  'fandom-ae-assets.s3.us-east-1.amazonaws.com',
-  'cdn.myanimelist.net',
-  'img1.ak.crunchyroll.com',
-  'imgsrv.crunchyroll.com',
-  'images.alphacoders.com',
-  'images2.alphacoders.com',
-  'images3.alphacoders.com',
-  'images4.alphacoders.com',
-  'images5.alphacoders.com',
-  'images6.alphacoders.com',
-  'images7.alphacoders.com',
-  'images8.alphacoders.com',
-  'cdn.animecorner.me',
-  'static.crunchyroll.com',
-  'static0.cbrimages.com',
-]);
+function isPublicHostname(hostname) {
+  return Boolean(hostname) && hostname.includes('.')
+    && !/^(?:localhost|.*\.local|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|0\.)/i.test(hostname)
+    && !/^\d+(?:\.\d+){3}$/.test(hostname)
+    && !hostname.includes(':');
+}
 
 export async function onRequestGet({ request }) {
   const requestUrl = new URL(request.url);
   const raw = requestUrl.searchParams.get('url') || '';
   let target;
   try { target = new URL(raw); } catch { return new Response('Invalid image URL', { status: 400 }); }
-  if (target.protocol !== 'https:' || !ALLOWED_HOSTS.has(target.hostname)) return new Response('Image host not allowed', { status: 403 });
+  // Search providers use many rotating image CDNs. Do not maintain a brittle
+  // copyright/domain allowlist: only permit HTTPS public hostnames here. The
+  // image-search route separately restricts which URLs can enter the app and
+  // validates MIME, bytes, redirects and Gemini pixels before selection.
+  if (target.protocol !== 'https:' || target.username || target.password || !isPublicHostname(target.hostname)) return new Response('Image host not allowed', { status: 403 });
   let upstream;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {

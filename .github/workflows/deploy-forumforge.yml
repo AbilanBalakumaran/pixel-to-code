@@ -60,6 +60,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || vars.GEMINI_MODEL }}
         run: |
           set +x
           if [ -n "$TAVILY_API_KEY" ]; then
@@ -67,4 +68,7 @@ jobs:
           fi
           if [ -n "$GEMINI_API_KEY" ]; then
             printf '%s' "$GEMINI_API_KEY" | npx wrangler pages secret put GEMINI_API_KEY --project-name=forumforge
+          fi
+          if [ -n "$GEMINI_MODEL" ]; then
+            printf '%s' "$GEMINI_MODEL" | npx wrangler pages secret put GEMINI_MODEL --project-name=forumforge
           fi
