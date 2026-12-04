@@ -96,14 +96,14 @@ export async function searchAnimeArticles(query, requestedAnime, apiKey, fetchIm
   return sortArticlesNewestFirst(relevant).slice(0, 30).map((source) => ({ ...source, id: articleIdFromUrl(source.url), anime }));
 }
 
-export async function geminiGenerate(prompt, apiKey, model = 'gemini-3.5-flash-lite') {
+export async function geminiGenerate(prompt, apiKey, model = 'gemini-3.5-flash-lite', timeoutMs = 45_000) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
   let response;
   try {
-    response = await fetch(endpoint, { method: 'POST', signal: AbortSignal.timeout(45_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.35, responseMimeType: 'application/json', maxOutputTokens: 8192 } }) });
+    response = await fetch(endpoint, { method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.35, responseMimeType: 'application/json', maxOutputTokens: 8192 } }) });
   } catch (error) {
     if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
-      const timeoutError = new Error('Délai maximal de 45 secondes dépassé.', { cause: error });
+      const timeoutError = new Error(`Délai maximal de ${Math.round(timeoutMs / 1000)} secondes dépassé.`, { cause: error });
       timeoutError.name = 'TimeoutError';
       timeoutError.model = model;
       throw timeoutError;

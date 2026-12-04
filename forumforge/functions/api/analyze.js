@@ -4,6 +4,51 @@ import { demoAnalysis, geminiGenerate, inferAnimeFromSources, json, normalizeAna
 
 const TEMPORARY_GEMINI_STATUSES = new Set([429, 500, 502, 503, 504]);
 const CLOUDFLARE_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const GROQ_TEXT_MODEL = 'llama-3.3-70b-versatile';
+const OPENAI_TEXT_MODEL = 'gpt-6-luna';
+
+async function requestJsonProvider(url, provider, apiKey, payload) {
+  let response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      signal: AbortSignal.timeout(30_000),
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch (cause) {
+    const timedOut = cause?.name === 'TimeoutError' || cause?.name === 'AbortError';
+    const safeCause = String(cause?.message || cause).split(apiKey).join('[clé masquée]');
+    const error = new Error(`${provider} ${timedOut ? 'a dépassé le délai de 30 secondes' : `est injoignable : ${safeCause}`}`, { cause });
+    error.name = timedOut ? 'TimeoutError' : 'Error';
+    error.provider = provider;
+    throw error;
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    let detail = String(data?.error?.message || data?.message || '').replace(/[\r\n]+/g, ' ').slice(0, 240);
+    if (apiKey) detail = detail.split(apiKey).join('[clé masquée]');
+    const error = new Error(`${provider} ${response.status}${detail ? ` : ${detail}` : ''}`);
+    error.status = response.status;
+    error.provider = provider;
+    throw error;
+  }
+  return data;
+}
+
+function responseText(content) {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) return content.map((part) => typeof part === 'string' ? part : part?.text || '').join('');
+  return '';
+}
+
+function openAIResponseText(data) {
+  if (typeof data?.output_text === 'string') return data.output_text;
+  return (data?.output || []).flatMap((item) => item?.content || [])
+    .filter((part) => part?.type === 'output_text' && typeof part.text === 'string')
+    .map((part) => part.text)
+    .join('\n');
+}
 
 export async function onRequestPost({ request, env }) {
   const body = await request.json().catch(() => ({}));
@@ -16,7 +61,7 @@ export async function onRequestPost({ request, env }) {
   const targetWords = targetWordCount(durationSeconds, DEFAULT_NARRATION_WPM);
   const minimumWords = minimumNarrationWords(durationSeconds);
   const maximumWords = targetWordCount(durationSeconds + 10, DEFAULT_NARRATION_WPM);
-  if (!env.GEMINI_API_KEY) {
+  if (!env.GEMINI_API_KEY && !env.GROQ_API_KEY && !env.OPENAI_API_KEY && !env.AI?.run) {
     const demoScript = adaptScriptToDuration(demoAnalysis.script, durationSeconds, DEFAULT_NARRATION_WPM);
     if (countScriptWords(demoScript) < minimumWords || hasRepeatedNarrationSentences(demoScript)) {
       return json({ error: `Le mode démo ne contient pas assez de contenu distinct pour une narration de ${durationSeconds} secondes. Choisissez une durée plus courte ou activez la génération Gemini ; le texte ne sera pas répété pour atteindre la longueur.` }, 422);
@@ -30,54 +75,116 @@ export async function onRequestPost({ request, env }) {
   const model = /^gemini-(?:3\.8-flash|3\.6-flash|3\.5-flash-lite)$/.test(configuredModel) ? configuredModel : 'gemini-3.5-flash-lite';
   const modelCandidates = [...new Set([model, 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'])];
   let activeModel = model;
-  let cloudflareFallbackUsed = false;
+  let activeGeminiModel = model;
+  let activeProvider = 'gemini';
+  const unavailableProviders = new Set();
   const generateWithFallback = async (requestPrompt) => {
-    const candidates = [activeModel, ...modelCandidates.filter((candidate) => candidate !== activeModel)];
-    let lastTemporaryError;
-    for (const candidate of candidates) {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          const response = await geminiGenerate(requestPrompt, env.GEMINI_API_KEY, candidate);
-          activeModel = candidate;
-          return response;
-        } catch (error) {
-          const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError' || /Délai maximal/.test(error?.message || '');
-          if (!TEMPORARY_GEMINI_STATUSES.has(Number(error?.status)) && !timedOut) throw error;
-          lastTemporaryError = error;
-          // A model that already consumed its full timeout is unlikely to recover on an immediate retry.
-          if (timedOut) break;
-          if (attempt === 0) {
-            const retryDelay = Math.min(1500, Math.max(300, Number(error?.retryAfterMs) || 600));
-            await new Promise((resolve) => setTimeout(resolve, retryDelay));
+    let lastGeminiError;
+    if (env.GEMINI_API_KEY && !unavailableProviders.has('gemini')) {
+      const candidates = [activeGeminiModel, ...modelCandidates.filter((candidate) => candidate !== activeGeminiModel)];
+      geminiModels: for (const candidate of candidates) {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const response = await geminiGenerate(requestPrompt, env.GEMINI_API_KEY, candidate, 25_000);
+            activeProvider = 'gemini';
+            activeGeminiModel = candidate;
+            activeModel = candidate;
+            return response;
+          } catch (error) {
+            const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError' || /Délai maximal/.test(error?.message || '');
+            lastGeminiError = error;
+            // Invalid credentials will not be fixed by trying more Gemini model names.
+            if ([401, 403].includes(Number(error?.status))) break geminiModels;
+            if (!TEMPORARY_GEMINI_STATUSES.has(Number(error?.status)) && !timedOut && Number(error?.status) !== 400 && Number(error?.status) !== 404) break;
+            // A model that already consumed its full timeout is unlikely to recover on an immediate retry.
+            if (timedOut) break;
+            if (TEMPORARY_GEMINI_STATUSES.has(Number(error?.status)) && attempt === 0) {
+              const retryDelay = Math.min(1500, Math.max(300, Number(error?.retryAfterMs) || 600));
+              await new Promise((resolve) => setTimeout(resolve, retryDelay));
+            } else {
+              break;
+            }
           }
         }
       }
+      unavailableProviders.add('gemini');
     }
-    const geminiError = lastTemporaryError || new Error('Aucun modèle Gemini disponible.');
-    if (!env.AI?.run) throw geminiError;
-    try {
-      const result = await env.AI.run(CLOUDFLARE_TEXT_MODEL, {
-        messages: [
-          { role: 'system', content: 'You are a careful script-writing assistant. Follow the user request exactly and return only the requested content.' },
-          { role: 'user', content: requestPrompt },
-        ],
-        max_tokens: 8192,
-        temperature: 0.35,
-      });
-      const response = typeof result?.response === 'string'
-        ? result.response
-        : typeof result?.result === 'string'
-          ? result.result
-          : '';
-      if (!response.trim()) throw new Error('Cloudflare Workers AI a renvoyé une réponse vide.');
-      cloudflareFallbackUsed = true;
-      return response;
-    } catch (fallbackError) {
-      const error = new Error(`Tous les modèles Gemini sont indisponibles (${geminiError.message}). Le secours Cloudflare Workers AI a échoué : ${fallbackError?.message || fallbackError}`);
-      error.status = Number(geminiError?.status) || (geminiError?.name === 'TimeoutError' ? 504 : 503);
-      error.code = 'ALL_AI_PROVIDERS_UNAVAILABLE';
-      throw error;
+    const geminiError = lastGeminiError || new Error(env.GEMINI_API_KEY ? 'Aucun modèle Gemini disponible.' : 'GEMINI_API_KEY non configurée.');
+    const providerErrors = [];
+    if (env.GROQ_API_KEY && !unavailableProviders.has('groq')) {
+      try {
+        const result = await requestJsonProvider('https://api.groq.com/openai/v1/chat/completions', 'Groq', env.GROQ_API_KEY, {
+          model: GROQ_TEXT_MODEL,
+          messages: [
+            { role: 'system', content: 'You are a careful script-writing assistant. Follow the user request exactly and return only the requested JSON.' },
+            { role: 'user', content: requestPrompt },
+          ],
+          max_tokens: 8192,
+          temperature: 0.35,
+          response_format: { type: 'json_object' },
+        });
+        const response = responseText(result?.choices?.[0]?.message?.content);
+        if (!response.trim()) throw new Error('Groq a renvoyé une réponse vide.');
+        activeProvider = 'groq';
+        activeModel = GROQ_TEXT_MODEL;
+        return response;
+      } catch (error) {
+        unavailableProviders.add('groq');
+        providerErrors.push(error);
+      }
     }
+    if (env.OPENAI_API_KEY && !unavailableProviders.has('openai')) {
+      try {
+        const result = await requestJsonProvider('https://api.openai.com/v1/responses', 'OpenAI', env.OPENAI_API_KEY, {
+          model: OPENAI_TEXT_MODEL,
+          instructions: 'You are a careful script-writing assistant. Follow the user request exactly and return only the requested JSON.',
+          input: requestPrompt,
+          max_output_tokens: 8192,
+        });
+        const response = openAIResponseText(result);
+        if (!response.trim()) throw new Error('OpenAI a renvoyé une réponse vide.');
+        activeProvider = 'openai';
+        activeModel = OPENAI_TEXT_MODEL;
+        return response;
+      } catch (error) {
+        unavailableProviders.add('openai');
+        providerErrors.push(error);
+      }
+    }
+    if (env.AI?.run && !unavailableProviders.has('cloudflare-workers-ai')) {
+      try {
+        const result = await env.AI.run(CLOUDFLARE_TEXT_MODEL, {
+          messages: [
+            { role: 'system', content: 'You are a careful script-writing assistant. Follow the user request exactly and return only the requested JSON.' },
+            { role: 'user', content: requestPrompt },
+          ],
+          max_tokens: 8192,
+          temperature: 0.35,
+        });
+        const response = typeof result?.response === 'string'
+          ? result.response
+          : typeof result?.result === 'string'
+            ? result.result
+            : '';
+        if (!response.trim()) throw new Error('Cloudflare Workers AI a renvoyé une réponse vide.');
+        activeProvider = 'cloudflare-workers-ai';
+        activeModel = CLOUDFLARE_TEXT_MODEL;
+        return response;
+      } catch (error) {
+        unavailableProviders.add('cloudflare-workers-ai');
+        providerErrors.push(error);
+      }
+    }
+    // Preserve the existing Gemini-only error contract when no other provider is configured.
+    if (!providerErrors.length) throw geminiError;
+    const allErrors = [geminiError, ...providerErrors];
+    const detail = allErrors.map((error) => error?.message || String(error)).join(' | ');
+    const error = new Error(detail);
+    const latestError = providerErrors.at(-1);
+    error.status = Number(latestError?.status) || (latestError?.name === 'TimeoutError' ? 504 : Number(geminiError?.status) || 503);
+    error.name = latestError?.name === 'TimeoutError' ? 'TimeoutError' : 'Error';
+    error.code = 'ALL_AI_PROVIDERS_UNAVAILABLE';
+    throw error;
   };
   const generateParsedJson = async (requestPrompt, requiredKeys) => {
     const raw = await generateWithFallback(requestPrompt);
@@ -89,7 +196,7 @@ export async function onRequestPost({ request, env }) {
       try {
         return parseModelJson(repairedRaw);
       } catch (repairError) {
-        const error = new Error(`Gemini a renvoyé un JSON invalide même après une tentative de réparation : ${repairError.message}`);
+        const error = new Error(`Le modèle de génération a renvoyé un JSON invalide même après une tentative de réparation : ${repairError.message}`);
         error.code = 'INVALID_MODEL_JSON';
         throw error;
       }
@@ -98,7 +205,7 @@ export async function onRequestPost({ request, env }) {
   try {
     const parsed = await generateParsedJson(prompt, 'anime, angle, ideas, tensions, script, suggestedTitle');
     let script = cleanNarration(parsed.script);
-    if (!script) throw new Error('Gemini a renvoyé une réponse sans script.');
+    if (!script) throw new Error('Le modèle de génération a renvoyé une réponse sans script.');
     const revisionLimit = 3;
     const revisionTargetWords = Math.min(maximumWords, Math.max(targetWords, minimumWords + Math.max(20, Math.ceil(minimumWords * 0.08))));
     let revisionCount = 0;
@@ -118,10 +225,11 @@ export async function onRequestPost({ request, env }) {
     }
     parsed.script = script;
     return json({
-      mode: cloudflareFallbackUsed ? 'cloudflare-ai' : 'gemini',
-      model: cloudflareFallbackUsed ? CLOUDFLARE_TEXT_MODEL : activeModel,
-      modelFallback: cloudflareFallbackUsed || activeModel !== model,
-      providerFallback: cloudflareFallbackUsed ? 'cloudflare-workers-ai' : null,
+      mode: activeProvider === 'gemini' ? 'gemini' : activeProvider === 'cloudflare-workers-ai' ? 'cloudflare-ai' : 'fallback-ai',
+      model: activeModel,
+      modelFallback: activeProvider !== 'gemini' || activeModel !== model,
+      provider: activeProvider,
+      providerFallback: activeProvider === 'gemini' ? null : activeProvider,
       analysis: normalizeAnalysis(parsed, anime),
     });
   } catch (error) {
@@ -131,16 +239,18 @@ export async function onRequestPost({ request, env }) {
     const invalidModelJson = error?.code === 'INVALID_MODEL_JSON';
     const status = scriptDurationInvalid ? 422 : timedOut ? 504 : temporarilyUnavailable ? 503 : 502;
     const message = error?.code === 'ALL_AI_PROVIDERS_UNAVAILABLE'
-      ? 'Gemini et le secours Cloudflare AI sont indisponibles pour le moment. Réessayez dans quelques instants.'
+      ? env.GROQ_API_KEY || env.OPENAI_API_KEY
+        ? 'Gemini et les fournisseurs de secours configurés sont indisponibles pour le moment. Réessayez dans quelques instants.'
+        : 'Gemini et le secours Cloudflare AI sont indisponibles pour le moment. Réessayez dans quelques instants.'
       : timedOut
       ? 'Gemini met trop de temps à répondre. Réessayez dans quelques instants.'
       : scriptDurationInvalid
-        ? `Gemini n’a pas produit un script assez long pour ${durationSeconds} secondes après plusieurs révisions. Réessayez ou choisissez une durée plus courte.`
+        ? `Aucun fournisseur IA n’a produit un script assez long pour ${durationSeconds} secondes après plusieurs révisions. Réessayez ou choisissez une durée plus courte.`
       : invalidModelJson
-        ? 'Gemini a renvoyé un format de réponse invalide même après une tentative de correction. Réessayez.'
+        ? 'Le modèle de génération a renvoyé un format de réponse invalide même après une tentative de correction. Réessayez.'
       : temporarilyUnavailable
         ? 'Les modèles Gemini sont temporairement saturés ou indisponibles. Aucun script de secours n’a été utilisé ; réessayez dans quelques instants.'
-        : 'Gemini n’a pas pu analyser les sources. Aucun script par défaut n’a été utilisé.';
+        : 'Le modèle de génération n’a pas pu analyser les sources. Aucun script par défaut n’a été utilisé.';
     return json({ error: message, detail: error.message, analysis: { anime: inferredAnime, script: '' } }, status);
   }
 }

@@ -18,7 +18,8 @@ Ouvrir `http://localhost:3000`.
 
 - `TAVILY_API_KEY` active la collecte réelle des résultats web côté serveur.
 - `GEMINI_API_KEY` active la génération d’analyse côté serveur.
-- Sans ces clés, l’application utilise un jeu de données de démonstration afin de rester testable.
+- La génération essaie Gemini, puis Groq (`GROQ_API_KEY`), OpenAI (`OPENAI_API_KEY`) et enfin Cloudflare Workers AI (`AI` binding). Les fournisseurs indisponibles, en erreur ou trop lents sont ignorés; le script reste soumis aux mêmes validations de JSON, durée minimale et répétitions.
+- Sans aucune clé de génération ni le binding Cloudflare AI, l’application utilise un jeu de données de démonstration afin de rester testable.
 - La voix off essaie Gemini TTS avec `GEMINI_API_KEY`, puis Cloudflare Workers AI Aura‑2, puis une voix Google Translate gratuite sans clé. Le dernier recours est best-effort et sa disponibilité dépend du service public ; le navigateur indique lorsqu’il a été utilisé.
 - L’analyse utilise `gemini-3.5-flash-lite` par défaut. `GEMINI_MODEL` peut être réglé sur `gemini-3.8-flash` ou `gemini-3.5-flash-lite`.
 - La route `/api/health` indique dans l’interface si Tavily, Gemini ou le fournisseur audio sont configurés.
@@ -40,7 +41,7 @@ Les pistes sont assemblées en WAV avec leurs durées mesurées. Le rendu suit l
 
 ## Déploiement Cloudflare Pages
 
-Définir `forumforge` comme répertoire racine du projet, `npm run build` comme commande de build et `dist` comme sortie. Le dossier `functions/api/` contient les Pages Functions qui remplacent les routes Express en production. Ajouter `TAVILY_API_KEY`, `GEMINI_API_KEY`, et facultativement `GEMINI_MODEL` ou `GEMINI_TTS_MODEL` dans les secrets/variables Cloudflare, jamais dans Git.
+Définir `forumforge` comme répertoire racine du projet, `npm run build` comme commande de build et `dist` comme sortie. Le dossier `functions/api/` contient les Pages Functions qui remplacent les routes Express en production. Ajouter `TAVILY_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY` et `OPENAI_API_KEY` dans les secrets Cloudflare Pages, et facultativement `GEMINI_MODEL` ou `GEMINI_TTS_MODEL` dans les variables Cloudflare, jamais dans Git.
 
 ## Structure
 

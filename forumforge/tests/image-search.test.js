@@ -524,7 +524,8 @@ test('Cloudflare analysis preserves requested One Piece in demo, Gemini and prov
   assert.equal((await demo.json()).analysis.anime, 'One Piece');
   const modelMock = mockFetch({ vision: (payload) => {
     assert.match(payload.contents[0].parts[0].text, /user selected the anime "One Piece"/);
-    return verdictResponse({ anime: 'Jujutsu Kaisen', angle: 'Community debate', script: 'HOOK\nA debate about Luffy' });
+    const script = Array.from({ length: 130 }, (_, index) => `distinctidea${index + 1}`).join(' ');
+    return verdictResponse({ anime: 'Jujutsu Kaisen', angle: 'Community debate', script });
   } });
   const generated = await withFetch(modelMock.fetchImpl, () => cloudflareAnalyze({ request: cfRequest(body), env: visionEnv }));
   const generatedBody = await generated.json();

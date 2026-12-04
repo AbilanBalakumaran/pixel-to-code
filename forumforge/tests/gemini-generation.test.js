@@ -238,6 +238,109 @@ test('analysis uses Cloudflare Workers AI when every Gemini model returns 503', 
   assert.ok(countScriptWords(body.analysis.script) >= minimumNarrationWords(45));
 });
 
+test('analysis falls back to Groq after Gemini model failures and returns the actual provider', async () => {
+  const calls = [];
+  const response = await withFetch(async (url, options) => {
+    const target = String(url);
+    calls.push(target);
+    if (target.includes('generativelanguage.googleapis.com')) {
+      return Response.json({ error: { message: 'Gemini temporarily overloaded.' } }, { status: 503 });
+    }
+    assert.match(target, /api\.groq\.com\/openai\/v1\/chat\/completions/);
+    const payload = JSON.parse(options.body);
+    assert.equal(payload.model, 'llama-3.3-70b-versatile');
+    assert.equal(payload.response_format.type, 'json_object');
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ anime: 'One Piece', angle: 'A source-grounded debate', ideas: [], tensions: [], script: uniqueScript(minimumNarrationWords(45)), suggestedTitle: 'A One Piece Debate' }) } }] });
+  }, () => analyze({ request: request('/api/analyze', { anime: 'One Piece', durationSeconds: 45, sources: [{ title: 'One Piece debate', excerpt: 'A source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key', GROQ_API_KEY: 'groq-test-secret', OPENAI_API_KEY: 'openai-test-secret' } }));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.mode, 'fallback-ai');
+  assert.equal(body.provider, 'groq');
+  assert.equal(body.model, 'llama-3.3-70b-versatile');
+  assert.equal(body.providerFallback, 'groq');
+  assert.equal(calls.filter((url) => url.includes('api.groq.com')).length, 1);
+  assert.equal(calls.some((url) => url.includes('api.openai.com')), false);
+  assert.ok(countScriptWords(body.analysis.script) >= minimumNarrationWords(45));
+});
+
+test('analysis does not retry an unavailable Gemini provider during Groq script revisions', async () => {
+  let geminiCalls = 0;
+  let groqCalls = 0;
+  const response = await withFetch(async (url) => {
+    const target = String(url);
+    if (target.includes('generativelanguage.googleapis.com')) {
+      geminiCalls++;
+      return Response.json({ error: { message: 'Gemini temporarily overloaded.' } }, { status: 503 });
+    }
+    groqCalls++;
+    const script = groqCalls === 1 ? 'A short opening.' : uniqueScript(minimumNarrationWords(45));
+    const content = JSON.stringify(groqCalls === 1
+      ? { anime: 'Naruto', angle: 'A debate', ideas: [], tensions: [], script, suggestedTitle: 'A Naruto Debate' }
+      : { script });
+    return Response.json({ choices: [{ message: { content } }] });
+  }, () => analyze({ request: request('/api/analyze', { anime: 'Naruto', durationSeconds: 45, sources: [{ title: 'Naruto debate', excerpt: 'A source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key', GROQ_API_KEY: 'groq-test-secret' } }));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(geminiCalls, 6);
+  assert.equal(groqCalls, 2);
+  assert.equal(body.provider, 'groq');
+  assert.ok(countScriptWords(body.analysis.script) >= minimumNarrationWords(45));
+});
+
+test('analysis proceeds from a failed Groq call to OpenAI Responses API', async () => {
+  const providerCalls = [];
+  const response = await withFetch(async (url, options) => {
+    const target = String(url);
+    if (target.includes('generativelanguage.googleapis.com')) {
+      return Response.json({ error: { message: 'Gemini temporarily overloaded.' } }, { status: 503 });
+    }
+    providerCalls.push(target);
+    if (target.includes('api.groq.com')) {
+      return Response.json({ error: { message: 'Groq temporarily unavailable.' } }, { status: 503 });
+    }
+    assert.equal(target, 'https://api.openai.com/v1/responses');
+    assert.equal(options.headers.Authorization, 'Bearer openai-test-secret');
+    const payload = JSON.parse(options.body);
+    assert.equal(payload.model, 'gpt-6-luna');
+    assert.equal(payload.max_output_tokens, 8192);
+    assert.match(payload.input, /One Piece/);
+    return Response.json({ output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ anime: 'One Piece', angle: 'A source-grounded debate', ideas: [], tensions: [], script: uniqueScript(minimumNarrationWords(45)), suggestedTitle: 'A One Piece Debate' }) }] }] });
+  }, () => analyze({ request: request('/api/analyze', { anime: 'One Piece', durationSeconds: 45, sources: [{ title: 'One Piece debate', excerpt: 'A source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key', GROQ_API_KEY: 'groq-test-secret', OPENAI_API_KEY: 'openai-test-secret' } }));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(providerCalls.map((url) => url.includes('api.groq.com') ? 'groq' : 'openai'), ['groq', 'openai']);
+  assert.equal(body.provider, 'openai');
+  assert.equal(body.model, 'gpt-6-luna');
+  assert.equal(body.providerFallback, 'openai');
+  assert.ok(countScriptWords(body.analysis.script) >= minimumNarrationWords(45));
+});
+
+test('provider failures never expose Groq or OpenAI API keys in the error response', async () => {
+  const response = await withFetch(async (url) => {
+    const target = String(url);
+    if (target.includes('generativelanguage.googleapis.com')) {
+      return Response.json({ error: { message: 'Gemini temporarily overloaded.' } }, { status: 503 });
+    }
+    if (target.includes('api.groq.com')) {
+      return Response.json({ error: { message: 'Rejected groq-test-secret.' } }, { status: 401 });
+    }
+    return Response.json({ error: { message: 'Rejected openai-test-secret.' } }, { status: 401 });
+  }, () => analyze({
+    request: request('/api/analyze', { anime: 'One Piece', durationSeconds: 45, sources: [{ title: 'One Piece debate', excerpt: 'A source excerpt' }] }),
+    env: {
+      GEMINI_API_KEY: 'test-key',
+      GROQ_API_KEY: 'groq-test-secret',
+      OPENAI_API_KEY: 'openai-test-secret',
+      AI: { async run() { throw new Error('Workers AI overloaded.'); } },
+    },
+  }));
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.analysis.script, '');
+  assert.match(body.detail, /\[clé masquée\]/);
+  assert.doesNotMatch(JSON.stringify(body), /groq-test-secret|openai-test-secret/);
+});
+
 test('analysis returns a clear temporary error if Gemini and Cloudflare Workers AI are both unavailable', async () => {
   const response = await withFetch(async () => Response.json({ error: { message: 'Gemini is busy.' } }, { status: 503 }), () => analyze({
     request: request('/api/analyze', { anime: 'One Piece', sources: [{ title: 'One Piece debate', excerpt: 'A source excerpt' }] }),
@@ -306,7 +409,7 @@ test('analysis returns a bounded timeout message and does not invent a fallback 
   assert.equal(body.analysis.script, '');
   assert.deepEqual(modelCalls, ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash']);
   assert.match(body.error, /trop de temps/i);
-  assert.match(body.detail, /45 secondes/);
+  assert.match(body.detail, /25 secondes/);
 });
 
 test('voice uses Gemini Interactions and returns its WAV audio', async () => {
