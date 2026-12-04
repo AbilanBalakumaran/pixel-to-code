@@ -9,6 +9,15 @@ function pemToBytes(pem) {
   return Uint8Array.from(raw, (character) => character.charCodeAt(0));
 }
 
+function normalizePrivateKeyPem(value) {
+  return String(value || '')
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .replace(/\\r\\n/g, '\n')
+    .replace(/\\n/g, '\n')
+    .replace(/\\r/g, '\r');
+}
+
 function derLength(length) {
   if (length < 0x80) return Uint8Array.of(length);
   const bytes = [];
@@ -38,7 +47,7 @@ function pkcs1ToPkcs8(pkcs1) {
 
 async function appJwt(env) {
   if (!env.GITHUB_APP_ID || !env.GITHUB_APP_PRIVATE_KEY) throw new Error('GITHUB_APP_ID et GITHUB_APP_PRIVATE_KEY sont requis.');
-  const pem = String(env.GITHUB_APP_PRIVATE_KEY);
+  const pem = normalizePrivateKeyPem(env.GITHUB_APP_PRIVATE_KEY);
   let keyBytes = pemToBytes(pem);
   if (/-----BEGIN RSA PRIVATE KEY-----/.test(pem)) keyBytes = pkcs1ToPkcs8(keyBytes);
   if (!/-----BEGIN (?:RSA )?PRIVATE KEY-----/.test(pem)) throw new Error('GITHUB_APP_PRIVATE_KEY doit être une clé privée RSA PEM (PKCS#1 ou PKCS#8).');

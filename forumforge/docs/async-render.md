@@ -15,7 +15,7 @@ bucket_name = "forumforge-renders"
 Variables/secrets à configurer :
 
 - `GITHUB_APP_ID` : identifiant numérique de la GitHub App.
-- `GITHUB_APP_PRIVATE_KEY` : clé privée PEM de la GitHub App, en secret Pages.
+- `GITHUB_APP_PRIVATE_KEY` : clé privée PEM de la GitHub App, en secret Pages. Les PEM dont les retours à la ligne sont encodés en `\\n` sont acceptés ; ne pas ajouter d’espaces ou de guillemets superflus.
 - `GITHUB_APP_INSTALLATION_ID` : installation de l’App sur le dépôt privé.
 - `GITHUB_REPOSITORY` : `owner/repository`.
 - `GITHUB_WORKFLOW_FILE` : `forumforge-render.yml` (optionnel, cette valeur est la valeur par défaut).
@@ -44,5 +44,7 @@ Le callback est accepté uniquement par l’en-tête `X-Render-Callback`; le tok
 3. Fusionner la branche vers `main` uniquement après revue. Cette fusion active le workflow sur GitHub et doit donc être explicitement approuvée.
 4. Configurer les secrets Pages et Actions, puis déployer Pages avec `npm run build` et `dist` depuis `forumforge/`.
 5. Tester un rendu de 20 secondes : création du job, fermeture de l’onglet, suivi depuis une nouvelle session, puis téléchargement du MP4.
+
+Le rendu local ne s’arrête plus lorsque l’utilisateur change d’onglet : `MediaRecorder`, l’horloge audio et les clips continuent autant que le navigateur conserve la page. Une navigation complète vers une autre URL ou la fermeture définitive de l’onglet détruit le contexte local ; dans ce cas, utiliser le rendu GitHub Actions, conçu pour continuer sans la page.
 
 Les objets R2 sont préfixés par `render-jobs/{jobId}/`. Prévoir une règle de cycle de vie R2 pour supprimer les jobs et résultats après 24 à 72 heures. Le garde-fou applicatif bloque les créations quotidiennes et le stockage estimé, mais ne remplace pas une règle de cycle de vie ni la surveillance du quota GitHub.

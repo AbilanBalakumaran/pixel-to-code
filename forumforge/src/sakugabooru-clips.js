@@ -89,6 +89,7 @@ export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], 
       .sort((a, b) => b.candidate.relevance - a.candidate.relevance
         || a.similarity - b.similarity
         || (Number(b.candidate.clip.score) || 0) - (Number(a.candidate.clip.score) || 0)
+        || (Number(a.candidate.clip.randomOrder) || 0) - (Number(b.candidate.clip.randomOrder) || 0)
         || String(a.candidate.clip.id).localeCompare(String(b.candidate.clip.id)));
 
     // Prefer distinct categories first. If Sakugabooru only has one calm tag
@@ -100,6 +101,7 @@ export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], 
       .sort((a, b) => b.candidate.relevance - a.candidate.relevance
         || a.similarity - b.similarity
         || (Number(b.candidate.clip.score) || 0) - (Number(a.candidate.clip.score) || 0)
+        || (Number(a.candidate.clip.randomOrder) || 0) - (Number(b.candidate.clip.randomOrder) || 0)
         || String(a.candidate.clip.id).localeCompare(String(b.candidate.clip.id)));
     if (!fallback.length) break;
     const next = fallback[0];

@@ -232,6 +232,7 @@ function App() {
   }
 
   const selectedSources = useMemo(() => sources.filter((source) => selectedIds.has(source.id)), [sources, selectedIds]);
+  const selectedArticle = selectedSources[0] || null;
   const orderedSources = useMemo(() => sortArticleResults(sources), [sources]);
   const articlePage = useMemo(() => paginateArticleResults(orderedSources, sourcePage, ARTICLE_PAGE_SIZE), [orderedSources, sourcePage]);
   const animeChoices = useMemo(() => [...new Set(sources.map((source) => source.anime).filter(Boolean))], [sources]);
@@ -1113,7 +1114,7 @@ function App() {
     let musicUnavailable = false;
     let loadedVisuals = [];
     setRenderingVideo(true);
-    notify('Rendu vidéo · clips enchaînés sans boucle. Gardez cet onglet au premier plan jusqu’à la fin de l’export.');
+    notify('Rendu vidéo lancé · vous pouvez changer d’onglet, le rendu continue en arrière-plan.');
     try {
       audioContext = new AudioContext();
       await audioContext.resume();
@@ -1124,29 +1125,6 @@ function App() {
       if (!context || !scenes.length) throw new Error('Storyboard vide');
       context.imageSmoothingEnabled = true;
       context.imageSmoothingQuality = 'high';
-      /* Les images ne font plus partie du pipeline de rendu final. */
-      const imagePromises = new Map();
-      const loadImage = (url) => {
-        if (!imagePromises.has(url)) imagePromises.set(url, new Promise((resolve) => {
-          const candidate = new Image();
-          const timer = setTimeout(() => { candidate.onload = null; candidate.onerror = null; candidate.removeAttribute('src'); resolve(null); }, 8000);
-          const finish = (result) => { clearTimeout(timer); resolve(result); };
-          candidate.onload = () => {
-            try {
-              const probe = document.createElement('canvas');
-              probe.width = 2; probe.height = 2;
-              const probeContext = probe.getContext('2d');
-              probeContext.drawImage(candidate, 0, 0, 2, 2);
-              probeContext.getImageData(0, 0, 1, 1);
-              finish(candidate);
-            } catch { finish(null); }
-          };
-          candidate.onerror = () => finish(null);
-          candidate.dataset.sourceUrl = url;
-          candidate.src = url.startsWith('data:') || url.startsWith('/') ? url : `/api/image-proxy?url=${encodeURIComponent(url)}`;
-        }));
-        return imagePromises.get(url);
-      };
       const loadVideo = (url) => new Promise((resolve) => {
         const candidate = document.createElement('video');
         configureOneShotSceneVideo(candidate);
@@ -1224,6 +1202,11 @@ function App() {
       };
       const activeVideoIsFrozen = (media, now) => {
         if (media.ended) return false;
+        if (document.hidden) {
+          lastFrameMediaTime = Number.isFinite(media.currentTime) ? media.currentTime : lastFrameMediaTime;
+          unchangedMediaTimeSamples = 0;
+          return false;
+        }
         if (now - lastFrameProbeAt < 250) return false;
         lastFrameProbeAt = now;
         if (media.paused && now - activeClipStartedAt < 1000) {
@@ -1335,23 +1318,21 @@ function App() {
         drawSukiWatermark(context, canvas.width, canvas.height);
       };
       draw(0, false); // Capture a populated first frame, never a black canvas.
-      let renderInterruptedError = null;
       const videoReady = new Promise((resolve, reject) => {
         recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
         recorder.onstop = () => {
           if (renderFailure) return reject(renderFailure);
-          if (renderInterruptedError) return reject(renderInterruptedError);
           const blob = new Blob(chunks, { type: mimeType });
           if (blob.size) resolve(blob);
           else reject(new Error('Le navigateur a produit un fichier vidéo vide. Relancez le rendu.'));
         };
         recorder.onerror = () => reject(new Error('Le navigateur a interrompu le rendu vidéo.'));
       });
-      if (document.hidden) throw new Error('L’onglet est déjà en arrière-plan. Revenez dans ForumForge avant de lancer le rendu vidéo.');
       visibilityHandler = () => {
-        if (!document.hidden || recorder.state === 'inactive') return;
-        renderInterruptedError = new Error('Le rendu a été interrompu parce que l’onglet ForumForge est passé en arrière-plan. Relancez-le en gardant cet onglet visible pour éviter une image figée.');
-        recorder.stop();
+        if (recorder.state === 'inactive') return;
+        void audioContext.resume();
+        const activeMedia = activeClipIndex >= 0 ? loadedVisuals[activeClipIndex]?.media : null;
+        if (activeMedia?.paused) void activeMedia.play().catch(() => {});
       };
       document.addEventListener('visibilitychange', visibilityHandler);
       recorder.start();
@@ -1724,6 +1705,10 @@ function App() {
           <div className="anime-choices" aria-label="Suggestions d’anime"><span>{animeChoices.length ? 'Anime détectés et suggestions à rechercher' : 'Suggestions à rechercher'}</span><div>{[...new Set([...animeChoices, ...ANIME_SUGGESTIONS])].map((title) => <button type="button" key={title} onClick={() => chooseDetectedAnime(title)} disabled={busy || renderingVideo}>{title}</button>)}</div></div>
         </div>
       </section>
+      {selectedArticle && <section className="selected-article-card" aria-label="Article sélectionné">
+        <div><span className="kicker">ARTICLE SOURCE</span><h2>{selectedArticle.title || 'Article sélectionné'}</h2><p>{selectedArticle.excerpt || articleContext || 'Article utilisé pour construire la narration de cette production.'}</p><small>{selectedArticle.domain || (() => { try { return new URL(selectedArticle.url).hostname; } catch { return ''; } })()} {selectedArticle.date ? `· ${selectedArticle.date}` : ''}</small></div>
+        {selectedArticle.url && <a className="secondary-action" href={selectedArticle.url} target="_blank" rel="noreferrer">Consulter l’article original <Icon name="arrow" size={14}/></a>}
+      </section>}
       {anime.title.trim() && sourceSearchStarted && <div className="production-sheet">
         <section id="production-step-script" className={`wizard-step ${wizardStep === 'script' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 01 / SCRIPT</span><h2>Choisir un article et construire la narration</h2>

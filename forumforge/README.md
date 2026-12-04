@@ -29,7 +29,7 @@ Les secrets de production doivent être injectés via les variables secrètes du
 
 ## Rendu asynchrone GitHub Actions
 
-Le bouton **Rendre sur GitHub Actions** dépose la piste audio, les clips et le manifeste dans R2, déclenche le workflow FFmpeg via une GitHub App puis rend immédiatement la main à l’interface. Le job continue après fermeture de l’onglet ; son statut est conservé dans l’historique et la vidéo terminée est récupérée lors de la prochaine ouverture. Le rendu local reste disponible pour les clips importés, mais il doit rester ouvert dans l’onglet courant. La liste complète des bindings, secrets, quotas et étapes de fusion se trouve dans [`docs/async-render.md`](docs/async-render.md).
+Le bouton **Rendre sur GitHub Actions** dépose la piste audio, les clips et le manifeste dans R2, déclenche le workflow FFmpeg via une GitHub App puis rend immédiatement la main à l’interface. Le job continue après fermeture de l’onglet ; son statut est conservé dans l’historique et la vidéo terminée est récupérée lors de la prochaine ouverture. Le rendu local reste disponible pour les clips importés et continue lorsque l’utilisateur change d’onglet, tant que le navigateur conserve la page. Pour une fermeture ou une navigation complète, utiliser le rendu GitHub Actions. La liste complète des bindings, secrets, quotas et étapes de fusion se trouve dans [`docs/async-render.md`](docs/async-render.md).
 
 ## Narration et rythme des clips
 
