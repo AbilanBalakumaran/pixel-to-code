@@ -111,6 +111,8 @@ export async function geminiGenerate(prompt, apiKey, model = 'gemini-3.5-flash-l
     const error = new Error(`Gemini ${response.status}${detail ? ` : ${detail}` : ''}`);
     error.status = response.status;
     error.model = model;
+    const retryAfterSeconds = Number(response.headers.get('Retry-After'));
+    if (Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0) error.retryAfterMs = Math.min(1500, retryAfterSeconds * 1000);
     throw error;
   }
   const data = await response.json();
