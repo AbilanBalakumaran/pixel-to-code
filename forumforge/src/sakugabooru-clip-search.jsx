@@ -3,14 +3,16 @@ import SakugabooruClipPicker from './sakugabooru-clip-picker.jsx';
 import { allocateUniqueSakugabooruSuggestions, rankSakugabooruClips } from './sakugabooru-clips.js';
 import { duplicateSakugabooruSceneIds as getDuplicateSceneIds } from './scene-videos.js';
 
-export default function SakugabooruClipSearch({ anime, scenes, onUseClip, onClearDuplicateClips = () => {}, autoSearch = false, disabled = false, onBusyChange = () => {} }) {
+export default function SakugabooruClipSearch({ anime, scenes, onUseClip, onAutoSelectClips = () => {}, onClearDuplicateClips = () => {}, autoSearch = false, disabled = false, onBusyChange = () => {} }) {
   const [clips, setClips] = useState([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [rotatedClipIdsByScene, setRotatedClipIdsByScene] = useState({});
+  const [successfulSearchEpoch, setSuccessfulSearchEpoch] = useState(0);
   const searchEpoch = useRef(0);
   const autoSearchedAnime = useRef('');
+  const autoAssignedSearchEpoch = useRef(0);
 
   useEffect(() => {
     searchEpoch.current += 1;
@@ -19,6 +21,8 @@ export default function SakugabooruClipSearch({ anime, scenes, onUseClip, onClea
     setError('');
     setBusy(false);
     setRotatedClipIdsByScene({});
+    setSuccessfulSearchEpoch(0);
+    autoAssignedSearchEpoch.current = 0;
     onBusyChange(false);
     return () => {
       searchEpoch.current += 1;
@@ -44,8 +48,9 @@ export default function SakugabooruClipSearch({ anime, scenes, onUseClip, onClea
       const results = Array.isArray(body.clips) ? body.clips : [];
       setClips(results);
       setRotatedClipIdsByScene({});
+      setSuccessfulSearchEpoch(epoch);
       setMessage(results.length
-        ? `${results.length} extraits vidéo calmes de ${body.anime || anime} · candidats différents entre les plans · aperçu et confirmation manuelle requis.`
+        ? `${results.length} extraits vidéo calmes de ${body.anime || anime} · présélection automatique pour les plans vides · droits non vérifiés.`
         : `Aucun extrait vidéo calme exploitable trouvé pour ${body.anime || anime}.`);
     } catch (searchError) {
       if (epoch !== searchEpoch.current) return;
@@ -76,6 +81,16 @@ export default function SakugabooruClipSearch({ anime, scenes, onUseClip, onClea
   }), [scenes, clips, selectedClipIds.join('|'), rotatedClipIdsByScene]);
   const allocatedSuggestionIds = [...new Set(Object.values(suggestionsByScene).flatMap((suggestions) => suggestions.map((clip) => String(clip.id))))];
 
+  useEffect(() => {
+    if (!autoSearch || !successfulSearchEpoch || autoAssignedSearchEpoch.current === successfulSearchEpoch) return;
+    autoAssignedSearchEpoch.current = successfulSearchEpoch;
+    const assignments = scenes
+      .filter((scene) => !scene.videoUrl && !scene.videoSource && !scene.videoClipId && !scene.videoFilename)
+      .map((scene) => ({ sceneId: scene.id, clip: suggestionsByScene[String(scene.id)]?.[0] }))
+      .filter((assignment) => assignment.clip);
+    if (assignments.length) onAutoSelectClips(assignments);
+  }, [autoSearch, successfulSearchEpoch, scenes, suggestionsByScene, onAutoSelectClips]);
+
   function showMoreSuggestions(sceneId, currentCandidates) {
     setRotatedClipIdsByScene((current) => ({
       ...current,
@@ -88,7 +103,7 @@ export default function SakugabooruClipSearch({ anime, scenes, onUseClip, onClea
       <div><strong>Mode vidéo · Sakugabooru</strong><small>{message || 'La recherche de vidéos démarre à l’entrée de l’étape 3. Les images de secours restent désactivées tant que vous ne les demandez pas.'}</small></div>
       <button type="button" onClick={() => void search()} disabled={busy || disabled}>{busy ? 'Recherche vidéo…' : clips.length ? 'Relancer la recherche vidéo' : 'Rechercher des extraits vidéo'}</button>
     </div>
-    <p className="sakuga-rights-notice"><b>Important :</b> Sakugabooru ne vérifie pas les droits de réutilisation. Prévisualisez chaque cut et confirmez séparément que vous pouvez l’utiliser. Les tags n’identifient pas sûrement les personnages ; les scènes sans candidat adéquat restent sans clip. Les suggestions visibles sont réservées à un seul plan et « Autres suggestions » ne remplace pas un clip déjà affecté.</p>
+    <p className="sakuga-rights-notice"><b>Important :</b> un clip distinct est affecté automatiquement aux plans sans vidéo lorsqu’un candidat calme est disponible. Prévisualisez les clips dans le storyboard. Sakugabooru et ForumForge ne vérifient pas les droits de réutilisation ; ils restent explicitement non confirmés. Les tags n’identifient pas sûrement les personnages, et une scène sans candidat distinct reste sans clip.</p>
     {duplicateSceneIds.length > 0 && <div className="sakuga-duplicate-warning" role="status">
       <p>Le même extrait Sakugabooru est encore affecté à plusieurs plans, probablement depuis une ancienne sélection. Le nettoyage conserve la première affectation et ne touche pas aux autres clips.</p>
       <button type="button" className="sakuga-use-clip" onClick={onClearDuplicateClips} disabled={disabled}>Retirer {duplicateSceneIds.length} doublon{duplicateSceneIds.length > 1 ? 's' : ''} (plans {duplicateSceneIds.join(', ')})</button>

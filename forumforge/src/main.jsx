@@ -4,7 +4,7 @@ import './styles.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, preserveSceneImages } from './scene-images.js';
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
-import { attachSceneVideo, attachSakugabooruClip, clearDuplicateSakugabooruClips, clearSceneVideo, duplicateSakugabooruSceneIds, hasSceneVisual, preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile } from './scene-videos.js';
+import { attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, clearDuplicateSakugabooruClips, clearSceneVideo, duplicateSakugabooruSceneIds, hasSceneVisual, preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile } from './scene-videos.js';
 import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
 import { selectAnimeSources } from '../lib/source-selection.js';
@@ -1024,6 +1024,18 @@ function App() {
     notify(`Clip Sakugabooru #${clip.id} ajouté au plan ${id} · la licence n’a pas été vérifiée par ForumForge.`);
   }
 
+  function autoSelectSakugabooruClips(assignments) {
+    const eligible = assignments.filter(({ sceneId }) => scenes.some((scene) => String(scene.id) === String(sceneId) && !scene.videoUrl && !scene.videoSource && !scene.videoClipId && !scene.videoFilename));
+    if (!eligible.length) return;
+    const prepared = autoAttachSakugabooruClips(scenes, eligible, (clip) => sakugabooruMediaProxyUrl(clip.videoUrl));
+    if (!prepared.assignedSceneIds.length) return;
+    setScenes((current) => autoAttachSakugabooruClips(current, eligible, (clip) => sakugabooruMediaProxyUrl(clip.videoUrl)).scenes);
+    setImagesValidated(false);
+    setVideoUrl('');
+    const count = prepared.assignedSceneIds.length;
+    notify(`${count} clip${count > 1 ? 's' : ''} distinct${count > 1 ? 's' : ''} affecté${count > 1 ? 's' : ''} automatiquement aux plans vides. Droits Sakugabooru non vérifiés.`);
+  }
+
   function clearRepeatedSakugabooruClips() {
     const duplicateSceneIds = duplicateSakugabooruSceneIds(scenes);
     if (!duplicateSceneIds.length) return;
@@ -1614,7 +1626,7 @@ function App() {
           <span className="kicker">ÉTAPE 03 / EXTRAITS VIDÉO</span><h2>Un clip muet par phrase</h2>
           <p className="step-intro">Importez vos clips ou cherchez des extraits calmes de la série sur Sakugabooru. Les suggestions évitent les tags de combat et sont diversifiées par ambiance, mais les tags ne garantissent pas le personnage. Prévisualisez les clips et vérifiez vous-même vos droits. Une suggestion ne remplace pas un clip déjà affecté sans votre confirmation.</p>
           <div className="image-search-bar" role="status"><span>{imageSearchBusy ? `${imageSearchProgress || `Recherche d’images de secours pour ${anime.title}…`} · ${anime.title}` : `${anime.title || 'Anime à choisir'} · mode vidéo par défaut ; les images ne sont cherchées que sur demande`}</span><button type="button" onClick={() => searchOnlineImages({ diversify: true })} disabled={imageSearchBusy || replacingSceneIds.size > 0 || !voiceReady}>Rechercher des images de secours</button></div>
-          <SakugabooruClipSearch key={anime.title} anime={anime.title} scenes={scenes} onUseClip={useSakugabooruClip} onClearDuplicateClips={clearRepeatedSakugabooruClips} autoSearch={wizardStep === 'visuals'} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
+          <SakugabooruClipSearch key={anime.title} anime={anime.title} scenes={scenes} onUseClip={useSakugabooruClip} onAutoSelectClips={autoSelectSakugabooruClips} onClearDuplicateClips={clearRepeatedSakugabooruClips} autoSearch={wizardStep === 'visuals'} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
           <div className="visual-grid">{scenes.map((scene) => {
             const loading = imageSearchBusy || replacingSceneIds.has(scene.id);
             return <article className="visual-card" key={scene.id} aria-busy={loading}><div className="visual-preview">{scene.videoUrl
@@ -1624,7 +1636,8 @@ function App() {
                 : <div className="visual-empty">{loading ? 'Recherche…' : `Importez un clip vidéo ou cherchez une image de secours pour le plan ${scene.id}.`}</div>}
               <span className="scene-number">{String(scene.id).padStart(2, '0')}</span><button className="replace-image" type="button" aria-label={`Changer l’image du plan ${scene.id}`} title={`Autre image de ${anime.title}`} disabled={loading} onClick={() => replaceSceneImage(scene.id)}><Icon name="refresh" size={17}/></button>
               {(scene.videoUrl || scene.imageUrl) && <div className="scene-text-overlay"><span>PHRASE NARRÉE</span><p>{scene.narration || scene.description}</p></div>}</div>
-              <b>{scene.title}</b><small>{scene.videoUrl ? `${scene.videoSource === 'sakugabooru' ? 'Clip Sakugabooru · droits non vérifiés' : 'Clip vidéo · importé'} · ${scene.videoFilename || ''}` : scene.imageUrl ? `Image de secours · ${anime.title}` : 'Visuel manquant'} · {Number(scene.seconds || 0).toFixed(2)} s</small>
+              <b>{scene.title}</b><small>{scene.videoUrl ? `${scene.videoSource === 'sakugabooru' ? `Clip Sakugabooru${scene.videoRightsConfirmed ? '' : ' · présélection automatique'} · droits non vérifiés` : 'Clip vidéo · importé'} · ${scene.videoFilename || ''}` : scene.imageUrl ? `Image de secours · ${anime.title}` : 'Visuel manquant'} · {Number(scene.seconds || 0).toFixed(2)} s</small>
+              {scene.videoSource === 'sakugabooru' && scene.videoPageUrl && <a className="secondary-action" href={scene.videoPageUrl} target="_blank" rel="noreferrer">Voir la source Sakugabooru · droits non vérifiés</a>}
               <label className="upload-label">Importer un extrait vidéo (MP4, WebM, MOV, OGV · 100 Mo max)<input type="file" accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/ogg" disabled={busy || renderingVideo} onChange={(event) => uploadSceneVideo(scene.id, event)} /></label>
               {scene.videoUrl && <button type="button" className="remove-clip" onClick={() => removeSceneVideo(scene.id)} disabled={busy || renderingVideo}>Retirer le clip</button>}
               <label className="caption-label">Phrase de voix off<textarea value={scene.narration || ''} readOnly title="Modifiez le script puis régénérez la voix off pour changer cette phrase." /></label>

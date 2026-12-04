@@ -25,7 +25,7 @@ export function attachSceneVideo(scene, videoUrl, file = {}) {
   };
 }
 
-export function attachSakugabooruClip(scene, clip, mediaUrl) {
+export function attachSakugabooruClip(scene, clip, mediaUrl, { rightsConfirmed = true } = {}) {
   return {
     ...scene,
     videoUrl: mediaUrl,
@@ -35,9 +35,28 @@ export function attachSakugabooruClip(scene, clip, mediaUrl) {
     videoSourceUrl: String(clip.videoUrl || ''),
     videoPageUrl: String(clip.pageUrl || ''),
     videoTags: Array.isArray(clip.tags) ? clip.tags.slice(0, 40) : [],
-    videoRightsConfirmed: true,
-    videoRightsStatus: 'non-vérifiés — confirmation utilisateur requise',
+    videoRightsConfirmed: Boolean(rightsConfirmed),
+    videoRightsStatus: rightsConfirmed ? 'non-vérifiés par ForumForge — confirmation utilisateur' : 'non-vérifiés par ForumForge — présélection automatique',
   };
+}
+
+export function autoAttachSakugabooruClips(scenes = [], assignments = [], mediaUrlForClip = () => '') {
+  const bySceneId = new Map(assignments.map((assignment) => [String(assignment.sceneId), assignment.clip]));
+  const usedClipIds = new Set(scenes.filter((scene) => scene?.videoSource === 'sakugabooru' && scene.videoClipId).map((scene) => String(scene.videoClipId)));
+  const assignedSceneIds = [];
+  const nextScenes = scenes.map((scene) => {
+    const clip = bySceneId.get(String(scene.id));
+    if (!clip || scene.videoUrl || scene.videoSource || scene.videoClipId || scene.videoFilename) return scene;
+    const clipId = String(clip.id || '');
+    if (!clipId || usedClipIds.has(clipId)) return scene;
+    let mediaUrl = '';
+    try { mediaUrl = mediaUrlForClip(clip); } catch { return scene; }
+    if (!mediaUrl) return scene;
+    usedClipIds.add(clipId);
+    assignedSceneIds.push(scene.id);
+    return attachSakugabooruClip(scene, clip, mediaUrl, { rightsConfirmed: false });
+  });
+  return { scenes: nextScenes, assignedSceneIds };
 }
 
 export function clearSceneVideo(scene) {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  attachSceneVideo, attachSakugabooruClip, clearDuplicateSakugabooruClips, clearSceneVideo, duplicateSakugabooruSceneIds, hasSceneVisual, MAX_SCENE_VIDEO_BYTES,
+  attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, clearDuplicateSakugabooruClips, clearSceneVideo, duplicateSakugabooruSceneIds, hasSceneVisual, MAX_SCENE_VIDEO_BYTES,
   preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile,
 } from '../src/scene-videos.js';
 
@@ -51,6 +51,35 @@ test('a selected Sakugabooru clip retains its proxied source and explicit rights
   assert.equal(safe.videoPageUrl, 'https://www.sakugabooru.com/post/show/123');
   assert.equal(safe.videoRightsConfirmed, true);
   assert.deepEqual(safe.videoTags, ['one_piece', 'fighting']);
+});
+
+test('automatic Sakugabooru assignment fills only empty scenes with unique clips and never confirms rights', () => {
+  const existingUpload = attachSceneVideo({ ...baseScene, id: 1 }, 'blob:existing', { name: 'existing.mp4' });
+  const existingSakuga = attachSakugabooruClip({ ...baseScene, id: 4 }, { id: 789, fileExt: 'mp4' }, '/api/existing');
+  const scenes = [existingUpload, { ...baseScene, id: 2 }, { ...baseScene, id: 3 }, existingSakuga, { ...baseScene, id: 5 }];
+  const makeClip = (id) => ({
+    id,
+    fileExt: 'mp4',
+    videoUrl: `https://www.sakugabooru.com/data/${String(id).padStart(32, '0')}.mp4`,
+    pageUrl: `https://www.sakugabooru.com/post/show/${id}`,
+    tags: ['character_acting'],
+  });
+  const result = autoAttachSakugabooruClips(scenes, [
+    { sceneId: 2, clip: makeClip(123) },
+    { sceneId: 3, clip: makeClip(123) },
+    { sceneId: 4, clip: makeClip(999) },
+    { sceneId: 5, clip: makeClip(456) },
+  ], (clip) => `/api/anime-clip-media?clip=${clip.id}`);
+  assert.deepEqual(result.assignedSceneIds, [2, 5]);
+  assert.equal(result.scenes[0].videoUrl, 'blob:existing');
+  assert.equal(result.scenes[1].videoClipId, '123');
+  assert.equal(result.scenes[2].videoClipId || '', '');
+  assert.equal(result.scenes[1].imageUrl, baseScene.imageUrl);
+  assert.equal(result.scenes[1].videoRightsConfirmed, false);
+  assert.match(result.scenes[1].videoRightsStatus, /présélection automatique/);
+  assert.equal(safeSceneVideo(result.scenes[1]).videoRightsConfirmed, false);
+  assert.equal(result.scenes[3].videoClipId, '789');
+  assert.equal(result.scenes[4].videoClipId, '456');
 });
 
 test('removing a clip clears Sakugabooru provenance and rights-confirmation state', () => {
