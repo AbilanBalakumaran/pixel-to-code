@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { onRequestGet, searchAnimeClips } from '../functions/api/anime-clips.js';
-import { rankSakugabooruClips, sakugabooruMediaProxyUrl, sceneActionTags } from '../src/sakugabooru-clips.js';
+import { isChillSakugabooruClip, rankSakugabooruClips, sakugabooruMediaProxyUrl, sceneActionTags } from '../src/sakugabooru-clips.js';
 
 const post = (overrides = {}) => ({
   id: 11,
-  tags: 'one_piece animated fighting impact_frames luffy',
+  tags: 'one_piece animated character_acting background_animation luffy',
   score: 400,
   file_url: 'https://www.sakugabooru.com/data/0123456789abcdef0123456789abcdef.mp4',
   preview_url: 'https://www.sakugabooru.com/data/preview/0123456789abcdef0123456789abcdef.jpg',
@@ -28,17 +28,47 @@ function mockFetch(posts) {
   return { fetchImpl, calls };
 }
 
-test('searchAnimeClips resolves One Piece to its exact series tag and returns source/rights metadata', async () => {
+const clip = (id, tags, score = 10) => ({ id: String(id), tags: tags.split(' '), score, height: 480 });
+
+test('searchAnimeClips resolves One Piece, searches three pages and deduplicates calm results', async () => {
   const { fetchImpl, calls } = mockFetch([post()]);
   const result = await searchAnimeClips('One Piece', fetchImpl);
   assert.equal(result.status, 200);
   assert.equal(result.body.seriesTag, 'one_piece');
+  assert.equal(result.body.clips.length, 1);
   assert.equal(result.body.clips[0].id, '11');
   assert.equal(result.body.clips[0].rightsStatus, 'non-vérifiés');
   assert.match(result.body.rightsNotice, /licence de réutilisation n’est pas vérifiée/i);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].url.searchParams.get('tags'), 'one_piece order:score');
-  assert.match(calls[0].options.headers['User-Agent'], /ForumForge/);
+  assert.equal(calls.length, 3);
+  assert.deepEqual(calls.map((call) => call.url.searchParams.get('page')), ['1', '2', '3']);
+  for (const call of calls) {
+    assert.equal(call.url.searchParams.get('tags'), 'one_piece -fighting -impact_frames -explosions order:score');
+    assert.equal(call.url.searchParams.get('limit'), '100');
+    assert.match(call.options.headers['User-Agent'], /ForumForge/);
+  }
+});
+
+test('search filters non-video, explicit, low-resolution, non-landscape, oversized, action and non-chill candidates', async () => {
+  const { fetchImpl } = mockFetch([
+    post(),
+    post({ id: 12, file_ext: 'jpg' }),
+    post({ id: 13, rating: 'e' }),
+    post({ id: 14, rating: 'q' }),
+    post({ id: 15, height: 320 }),
+    post({ id: 16, width: 640, height: 480 }),
+    post({ id: 17, file_size: 101 * 1024 * 1024 }),
+    post({ id: 18, tags: 'one_piece genga character_acting' }),
+    post({ id: 19, tags: 'one_piece fighting character_acting' }),
+    post({ id: 20, file_url: 'https://evil.example/data/0123456789abcdef0123456789abcdef.mp4' }),
+  ]);
+  const result = await searchAnimeClips('One Piece', fetchImpl);
+  assert.deepEqual(result.body.clips.map((candidate) => candidate.id), ['11']);
+});
+
+test('unsupported series are not guessed from a loose partial title', async () => {
+  const fetchImpl = async () => Response.json([{ id: 1, name: 'attack_titan_side_project', count: 200, type: 3 }]);
+  const result = await searchAnimeClips('Attack Titan', fetchImpl);
+  assert.equal(result.status, 404);
 });
 
 test('search route validates empty anime and handles upstream failure as structured JSON', async (t) => {
@@ -50,39 +80,59 @@ test('search route validates empty anime and handles upstream failure as structu
   assert.match((await failed.json()).error, /recherche Sakugabooru a échoué/i);
 });
 
-test('search filters non-video, explicit, low-resolution, non-landscape and oversized candidates', async () => {
-  const { fetchImpl } = mockFetch([
-    post(),
-    post({ id: 12, file_ext: 'jpg' }),
-    post({ id: 13, rating: 'e' }),
-    post({ id: 14, rating: 'q' }),
-    post({ id: 15, height: 320 }),
-    post({ id: 16, width: 640, height: 480 }),
-    post({ id: 17, file_size: 101 * 1024 * 1024 }),
-    post({ id: 18, tags: 'one_piece genga fighting' }),
-    post({ id: 19, file_url: 'https://evil.example/data/0123456789abcdef0123456789abcdef.mp4' }),
-  ]);
-  const result = await searchAnimeClips('One Piece', fetchImpl);
-  assert.deepEqual(result.body.clips.map((clip) => clip.id), ['11']);
+test('chill classification rejects combat/action tags and requires a calm theme', () => {
+  assert.equal(isChillSakugabooruClip({ tags: ['character_acting', 'wind'] }), true);
+  assert.equal(isChillSakugabooruClip({ tags: ['character_acting', 'fighting'] }), false);
+  assert.equal(isChillSakugabooruClip({ tags: ['animated', 'one_piece'] }), false);
 });
 
-test('unsupported series are not guessed from a loose partial title', async () => {
-  const fetchImpl = async () => Response.json([{ id: 1, name: 'attack_titan_side_project', count: 200, type: 3 }]);
-  const result = await searchAnimeClips('Attack Titan', fetchImpl);
-  assert.equal(result.status, 404);
-});
-
-test('scene action ranking prefers matching Sakugabooru tags and avoids already-used clips', () => {
-  const scene = { title: 'Le combat', narration: 'Luffy frappe et déclenche une explosion.' };
-  const tags = sceneActionTags(scene);
-  assert.ok(tags.includes('fighting'));
+test('scene ranking returns calm candidates from distinct categories, never combat clips', () => {
+  const scene = { title: 'Discussion au bord de la mer', narration: 'Luffy parle face à l’océan.' };
   const ranked = rankSakugabooruClips([
-    { id: 1, tags: ['dialogue'], score: 500 },
-    { id: 2, tags: ['fighting', 'explosions'], score: 20 },
-    { id: 3, tags: ['fighting'], score: 100 },
-  ], scene, { excludeIds: ['3'], limit: 3 });
-  assert.deepEqual(ranked.map((clip) => clip.id), [2, 1]);
-  assert.deepEqual(ranked[0].matchedTags, ['fighting', 'explosions']);
+    clip(1, 'character_acting dialogue', 50),
+    clip(2, 'background_animation wind', 40),
+    clip(3, 'walk_cycle food', 30),
+    clip(4, 'hair fabric', 20),
+    clip(5, 'fighting character_acting dialogue', 9000),
+    clip(6, 'character_acting dialogue', 500),
+  ], scene, { limit: 3 });
+  assert.deepEqual(ranked.map((candidate) => candidate.id), ['6', '2', '3']);
+  assert.equal(new Set(ranked.map((candidate) => candidate.category)).size, 3);
+  assert.ok(ranked.every((candidate) => isChillSakugabooruClip(candidate)));
+  assert.ok(ranked.every((candidate) => candidate.matchedTags.length > 0 || candidate.category !== 'Personnages'));
+});
+
+test('ranking omits a near-duplicate rather than forcing three similar suggestions', () => {
+  const scene = { narration: 'Luffy parle face à l’océan.' };
+  const ranked = rankSakugabooruClips([
+    clip(10, 'character_acting fabric walk_cycle wind', 90),
+    clip(11, 'character_acting fabric hair wind', 80),
+    clip(12, 'character_acting background_animation', 70),
+    clip(13, 'food eating', 60),
+  ], scene, { limit: 3 });
+  assert.deepEqual(ranked.map((candidate) => candidate.id), ['10', '12', '13']);
+  assert.ok(!ranked.some((candidate) => candidate.id === '11'));
+});
+
+test('rotation returns other calm clips and respects clips already used by another scene', () => {
+  const clips = [
+    clip(1, 'character_acting dialogue', 50),
+    clip(2, 'background_animation wind', 40),
+    clip(3, 'walk_cycle food', 30),
+    clip(4, 'hair fabric', 20),
+  ];
+  const scene = { narration: 'Luffy parle face à l’océan.' };
+  const first = rankSakugabooruClips(clips, scene, { limit: 3 });
+  assert.deepEqual(first.map((candidate) => candidate.id), ['1', '2', '3']);
+  const next = rankSakugabooruClips(clips, scene, { excludeIds: first.map((candidate) => candidate.id), limit: 3 });
+  assert.deepEqual(next.map((candidate) => candidate.id), ['4']);
+  const withoutUsed = rankSakugabooruClips(clips, scene, { excludeIds: ['1', '2'], limit: 3 });
+  assert.ok(withoutUsed.every((candidate) => !['1', '2'].includes(candidate.id)));
+});
+
+test('scene action tags recognize French narrative cues without enabling action clips in chill ranking', () => {
+  const tags = sceneActionTags({ title: 'Le combat', narration: 'Luffy frappe et déclenche une explosion.' });
+  assert.ok(tags.includes('fighting'));
 });
 
 test('media URLs must be Sakugabooru data files with valid hashed names', () => {

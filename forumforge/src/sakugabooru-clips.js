@@ -1,14 +1,32 @@
 const ACTION_GROUPS = [
-  { tags: ['fighting', 'martial_arts', 'weapons', 'swords', 'beams', 'shooting'], words: /\b(fight|fighting|battle|combat|duel|attack|attacks|punch|punches|strike|strikes|brawl|war|fight|combat|bataille|duel|attaque|attaquer|frappe|coup|épée|épées|arme|armes)\b/u },
+  { tags: ['fighting', 'martial_arts', 'weapons', 'swords', 'beams', 'shooting'], words: /\b(fight|fighting|battle|combat|duel|attack|attacks|punch|punches|strike|strikes|brawl|war|bataille|attaque|attaquer|frappe|coup|épée|épées|arme|armes)\b/u },
   { tags: ['running', 'chase', 'flying', 'falling', 'sliding'], words: /\b(run|running|chase|chasing|escape|flee|fly|flying|fall|falling|pursuit|course|courir|fuir|fuite|chute|tomber|voler)\b/u },
-  { tags: ['fire', 'explosions', 'lightning', 'impact_frames', 'effects'], words: /\b(fire|flame|flames|explosion|explosions|blast|lightning|thunder|impact|smoke|flammes?|feu|explosion|éclair|foudre|impact|fumée)\b/u },
+  { tags: ['fire', 'explosions', 'lightning', 'impact_frames', 'effects'], words: /\b(fire|flame|flames|explosion|explosions|blast|lightning|thunder|impact|smoke|flammes?|feu|éclair|foudre|fumée)\b/u },
   { tags: ['crying', 'character_acting', 'dialogue'], words: /\b(cry|crying|tears|fear|afraid|terrified|sad|grief|shock|reaction|dialogue|talk|speak|plead|pleading|pleure|pleurer|larmes?|peur|effrayé|triste|chagrin|choc|réaction|parle|dialogue)\b/u },
   { tags: ['background_animation', 'wind', 'liquid', 'rotation'], words: /\b(ocean|sea|waves|rain|wind|storm|landscape|scenery|water|mer|océan|vagues?|pluie|vent|tempête|paysage|décor|eau)\b/u },
 ];
 
+const CHILL_CATEGORIES = [
+  { id: 'personnages', label: 'Personnages', tags: ['character_acting', 'dialogue', 'smiling', 'laughing', 'crying', 'portrait', 'close_up', 'sitting', 'standing'] },
+  { id: 'quotidien', label: 'Vie quotidienne', tags: ['walking', 'walk_cycle', 'eating', 'food', 'drinking', 'cooking', 'sleeping', 'resting', 'relaxing', 'dancing'] },
+  { id: 'decors', label: 'Décors et ambiance', tags: ['background_animation', 'landscape', 'ocean', 'sea', 'water', 'wind', 'rain', 'sky', 'clouds', 'sunset', 'nature'] },
+  { id: 'details', label: 'Détails animés', tags: ['hair', 'fabric', 'animals', 'leaves', 'liquid'] },
+];
+const CHILL_TAGS = new Set(CHILL_CATEGORIES.flatMap((category) => category.tags));
+const INTENSE_TAGS = new Set([
+  'action', 'battle', 'beams', 'blood', 'chase', 'debris', 'explosions', 'falling', 'fighting', 'fire',
+  'flying', 'impact_frames', 'kicking', 'lightning', 'martial_arts', 'punches', 'running', 'shooting',
+  'swords', 'violence', 'war', 'weapons', 'smears', 'smoke', 'sparks',
+]);
+const GENERIC_CHILL_TAGS = new Set(['character_acting', 'background_animation', 'wind']);
+const MAX_TAG_SIMILARITY = 0.3;
+
+const normalizeText = (value) => String(value || '').normalize('NFKD')
+  .replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const clipTags = (clip) => Array.isArray(clip?.tags) ? clip.tags : String(clip?.tags || '').split(/\s+/).filter(Boolean);
+
 export function sceneActionTags(scene = {}) {
-  const text = `${scene.title || ''} ${scene.description || ''} ${scene.narration || ''}`
-    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const text = normalizeText(`${scene.title || ''} ${scene.description || ''} ${scene.narration || ''}`);
   const found = new Set();
   for (const group of ACTION_GROUPS) {
     if (group.words.test(text)) for (const tag of group.tags) found.add(tag);
@@ -16,17 +34,76 @@ export function sceneActionTags(scene = {}) {
   return [...found];
 }
 
+export function isChillSakugabooruClip(clip = {}) {
+  const tags = new Set(clipTags(clip));
+  return [...tags].some((tag) => INTENSE_TAGS.has(tag)) === false
+    && [...tags].some((tag) => CHILL_TAGS.has(tag));
+}
+
+function categoryOptions(tags) {
+  return CHILL_CATEGORIES.map((category, index) => ({
+    ...category,
+    index,
+    matches: tags.filter((tag) => category.tags.includes(tag)).length,
+  })).filter((category) => category.matches > 0)
+    .sort((a, b) => b.matches - a.matches || a.index - b.index);
+}
+
+function chillTagSimilarity(first, second) {
+  const firstTags = new Set(clipTags(first).filter((tag) => CHILL_TAGS.has(tag) && !GENERIC_CHILL_TAGS.has(tag)));
+  const secondTags = new Set(clipTags(second).filter((tag) => CHILL_TAGS.has(tag) && !GENERIC_CHILL_TAGS.has(tag)));
+  if (!firstTags.size || !secondTags.size) return 0;
+  const shared = [...firstTags].filter((tag) => secondTags.has(tag)).length;
+  return shared / new Set([...firstTags, ...secondTags]).size;
+}
+
 export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], limit = 3 } = {}) {
   const excluded = new Set(excludeIds.map(String));
-  const wanted = new Set(sceneActionTags(scene));
-  return clips
-    .filter((clip) => !excluded.has(String(clip.id)))
-    .map((clip) => {
-      const matchedTags = (Array.isArray(clip.tags) ? clip.tags : []).filter((tag) => wanted.has(tag));
-      return { ...clip, matchedTags, relevance: matchedTags.length };
-    })
-    .sort((a, b) => b.relevance - a.relevance || (Number(b.score) || 0) - (Number(a.score) || 0) || (Number(b.height) || 0) - (Number(a.height) || 0))
-    .slice(0, Math.max(0, limit));
+  const seenIds = new Set();
+  const wanted = new Set(sceneActionTags(scene).filter((tag) => CHILL_TAGS.has(tag)));
+  const candidates = clips.filter((clip) => {
+    const id = String(clip?.id ?? '');
+    if (!id || excluded.has(id) || seenIds.has(id) || !isChillSakugabooruClip(clip)) return false;
+    seenIds.add(id);
+    return true;
+  }).map((clip) => {
+    const tags = clipTags(clip);
+    return {
+      clip,
+      options: categoryOptions(tags),
+      matchedTags: tags.filter((tag) => wanted.has(tag)),
+      relevance: tags.filter((tag) => wanted.has(tag)).length,
+    };
+  });
+
+  const requested = Number.isFinite(Number(limit)) ? Math.max(0, Math.floor(Number(limit))) : candidates.length;
+  const selected = [];
+  const usedCategories = new Set();
+  while (selected.length < requested && candidates.length) {
+    const ranked = candidates.map((candidate) => {
+      const unusedCategories = candidate.options.filter((category) => !usedCategories.has(category.id));
+      const category = unusedCategories[0];
+      const similarity = selected.reduce((maximum, previous) => Math.max(maximum, chillTagSimilarity(candidate.clip, previous)), 0);
+      return { candidate, category, similarity };
+    }).filter((entry) => entry.category && entry.similarity <= MAX_TAG_SIMILARITY)
+      .sort((a, b) => b.candidate.relevance - a.candidate.relevance
+        || a.similarity - b.similarity
+        || (Number(b.candidate.clip.score) || 0) - (Number(a.candidate.clip.score) || 0)
+        || String(a.candidate.clip.id).localeCompare(String(b.candidate.clip.id)));
+
+    // Prefer a shorter list to three near-duplicates when Sakugabooru has too few calm categories.
+    if (!ranked.length) break;
+    const next = ranked[0];
+    usedCategories.add(next.category.id);
+    selected.push({
+      ...next.candidate.clip,
+      matchedTags: next.candidate.matchedTags,
+      relevance: next.candidate.relevance,
+      category: next.category.label,
+    });
+    candidates.splice(candidates.indexOf(next.candidate), 1);
+  }
+  return selected;
 }
 
 export function sakugabooruMediaProxyUrl(sourceUrl) {

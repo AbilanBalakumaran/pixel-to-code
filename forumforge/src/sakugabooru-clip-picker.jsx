@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { rankSakugabooruClips, sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 
 const formatBytes = (value) => {
@@ -8,14 +8,27 @@ const formatBytes = (value) => {
 
 export default function SakugabooruClipPicker({ scene, clips, selectedClipIds = [], onUseClip, disabled = false }) {
   const [confirmed, setConfirmed] = useState(new Set());
-  const candidates = useMemo(() => rankSakugabooruClips(clips, scene, { excludeIds: selectedClipIds.filter((id) => String(id) !== String(scene.videoClipId)), limit: 3 }), [clips, scene, selectedClipIds]);
+  const [rotatedIds, setRotatedIds] = useState([]);
+  useEffect(() => setRotatedIds([]), [scene.id, clips]);
 
-  if (!clips.length || !candidates.length) return null;
-  return <div className="sakuga-candidates" aria-label={`Candidats Sakugabooru pour le plan ${scene.id}`}>
+  const otherSceneIds = selectedClipIds.filter((id) => String(id) !== String(scene.videoClipId));
+  const excludedIds = [...new Set([
+    ...otherSceneIds.map(String),
+    ...rotatedIds.filter((id) => String(id) !== String(scene.videoClipId)).map(String),
+  ])];
+  const candidates = useMemo(() => rankSakugabooruClips(clips, scene, { excludeIds: excludedIds, limit: 3 }), [clips, scene, excludedIds.join('|')]);
+  const moreAvailable = rankSakugabooruClips(clips, scene, {
+    excludeIds: [...excludedIds, ...candidates.map((clip) => String(clip.id))],
+    limit: 1,
+  }).length > 0;
+
+  if (!clips.length) return null;
+  return <div className="sakuga-candidates" aria-label={`Candidats Sakugabooru calmes pour le plan ${scene.id}`}>
     <div className="sakuga-candidates-heading">
-      <strong>Extraits de {scene.title || `la scène ${scene.id}`}</strong>
-      <small>Classement indicatif par action/tags et score du site ; le personnage n’est pas identifié automatiquement.</small>
+      <strong>Suggestions calmes pour {scene.title || `le plan ${scene.id}`}</strong>
+      <small>Les tags de combat et d’action intense sont écartés. Les propositions affichées couvrent des ambiances différentes ; les tags ne garantissent pas le contenu visuel.</small>
     </div>
+    {candidates.length === 0 && <p className="sakuga-no-calm-candidates">Aucun extrait calme suffisamment distinctif n’a été trouvé pour ce plan. Il reste volontairement sans clip plutôt que de proposer un combat.</p>}
     {candidates.map((clip) => {
       const key = `${scene.id}:${clip.id}`;
       const isConfirmed = confirmed.has(key);
@@ -28,7 +41,8 @@ export default function SakugabooruClipPicker({ scene, clips, selectedClipIds = 
         <div className="sakuga-candidate-info">
           <b>{clip.name || `Cut Sakugabooru #${clip.id}`}</b>
           <small>{clip.source || 'Épisode non indiqué'} · {clip.width}×{clip.height} · {formatBytes(clip.fileSize)} · score {clip.score}</small>
-          <small>Tags correspondants : {clip.matchedTags?.length ? clip.matchedTags.join(', ') : 'aucun tag d’action détecté'}</small>
+          <small>Ambiance : {clip.category}</small>
+          <small>Tags de scène correspondants : {clip.matchedTags?.length ? clip.matchedTags.join(', ') : 'aucun'}</small>
           <a href={clip.pageUrl} target="_blank" rel="noreferrer">Voir la source Sakugabooru · droits non vérifiés</a>
           <label className="sakuga-rights-confirm">
             <input type="checkbox" checked={isConfirmed} onChange={(event) => setConfirmed((current) => {
@@ -44,5 +58,9 @@ export default function SakugabooruClipPicker({ scene, clips, selectedClipIds = 
         </div>
       </article>;
     })}
+    {moreAvailable && <button type="button" className="sakuga-use-clip sakuga-more-clips" disabled={disabled} onClick={() => setRotatedIds((current) => [...new Set([
+      ...current.map(String),
+      ...candidates.map((clip) => String(clip.id)).filter((id) => id !== String(scene.videoClipId || '')),
+    ])])}>Autres suggestions calmes</button>}
   </div>;
 }

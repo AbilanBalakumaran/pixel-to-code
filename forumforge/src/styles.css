@@ -147,6 +147,8 @@
 .sakuga-candidates{display:grid;gap:9px;padding:0 10px 11px}
 .sakuga-candidates-heading{display:grid;gap:4px;padding:8px 2px;color:var(--yellow);font-size:11px}
 .sakuga-candidates-heading small{color:var(--dim);font:10px/1.45 var(--body)}
+.sakuga-no-calm-candidates{margin:0;padding:10px;border-left:2px solid var(--yellow);background:#1a1914;color:var(--muted);font-size:10px;line-height:1.5}
+.sakuga-more-clips{justify-self:start}
 .sakuga-candidate{display:grid;grid-template-columns:minmax(160px,260px) minmax(0,1fr);gap:12px;padding:9px;border:1px solid var(--line);background:#141417}
 .sakuga-candidate.selected{border-color:#8d7510}
 .sakuga-candidate video{width:100%;aspect-ratio:16/9;object-fit:contain;background:#000}

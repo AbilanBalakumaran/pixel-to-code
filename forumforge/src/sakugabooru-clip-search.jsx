@@ -39,8 +39,8 @@ export default function SakugabooruClipSearch({ anime, scenes, onUseClip, disabl
       const results = Array.isArray(body.clips) ? body.clips : [];
       setClips(results);
       setMessage(results.length
-        ? `${results.length} clips de la série ${body.anime || anime} · ${body.seriesTag || 'tag de série'} · aperçu et vérification manuelle requis.`
-        : `Aucun clip vidéo exploitable trouvé pour ${body.anime || anime}.`);
+        ? `${results.length} clips calmes de ${body.anime || anime} · combats écartés · aperçu et vérification manuelle requis.`
+        : `Aucun extrait calme exploitable trouvé pour ${body.anime || anime}.`);
     } catch (searchError) {
       if (epoch !== searchEpoch.current) return;
       setClips([]);
@@ -57,7 +57,7 @@ export default function SakugabooruClipSearch({ anime, scenes, onUseClip, disabl
   const selectedClipIds = scenes.map((scene) => scene.videoClipId).filter(Boolean);
   return <section className="sakuga-search" aria-label="Recherche d’extraits Sakugabooru">
     <div className="sakuga-search-toolbar">
-      <div><strong>Recherche par série · Sakugabooru</strong><small>{message || 'Cherche des cuts du même anime, puis les classe par tags d’action pour chaque phrase.'}</small></div>
+      <div><strong>Recherche par série · Sakugabooru</strong><small>{message || 'Cherche des extraits du même anime. Le mode calme est privilégié et les tags de combat ou d’action intense sont écartés.'}</small></div>
       <button type="button" onClick={() => void search()} disabled={busy || disabled}>{busy ? 'Recherche…' : 'Rechercher des extraits de cet anime'}</button>
     </div>
     <p className="sakuga-rights-notice"><b>Important :</b> Sakugabooru ne vérifie pas les droits de réutilisation. Prévisualisez chaque cut et confirmez séparément que vous pouvez l’utiliser. Les tags n’identifient pas sûrement les personnages ; les scènes sans candidat adéquat restent sans clip.</p>

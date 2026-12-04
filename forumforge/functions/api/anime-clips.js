@@ -1,6 +1,10 @@
+import { isChillSakugabooruClip } from '../../src/sakugabooru-clips.js';
+
 const API_BASE = 'https://www.sakugabooru.com';
 const USER_AGENT = 'ForumForge/0.2 (+https://forumforge.pages.dev)';
-const MAX_CLIPS = 100;
+const MAX_CLIPS = 300;
+const RESULT_PAGES = [1, 2, 3];
+const UPSTREAM_EXCLUSIONS = ['fighting', 'impact_frames', 'explosions'];
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
 
 // A few well-known series use Japanese/legacy copyright tags on Sakugabooru.
@@ -97,7 +101,7 @@ function toClip(post) {
   const media = new URL(post.file_url);
   return {
     id: String(post.id),
-    name: tags.filter((tag) => ['fighting', 'martial_arts', 'weapons', 'swords', 'running', 'chase', 'crying', 'character_acting', 'fire', 'lightning', 'explosions', 'impact_frames', 'dialogue'].includes(tag)).slice(0, 5).join(', ') || 'Cut de la série',
+    name: tags.filter((tag) => ['character_acting', 'dialogue', 'smiling', 'laughing', 'crying', 'background_animation', 'wind', 'walk_cycle', 'food', 'hair', 'fabric', 'animals', 'landscape', 'ocean'].includes(tag)).slice(0, 5).join(', ') || 'Cut de la série',
     videoUrl: media.href,
     previewUrl: String(post.preview_url || ''),
     pageUrl: `https://www.sakugabooru.com/post/show/${encodeURIComponent(String(post.id))}`,
@@ -118,8 +122,19 @@ export async function searchAnimeClips(anime, fetchImpl = fetch) {
   if (!title) return { status: 400, body: { error: 'Indiquez un anime avant de chercher des extraits.' } };
   const seriesTag = await resolveSeriesTag(title, fetchImpl);
   if (!seriesTag) return { status: 404, body: { error: `Aucun tag de série Sakugabooru suffisamment précis n’a été trouvé pour « ${title} ».` } };
-  const posts = await api('/post.json', { tags: `${seriesTag} order:score`, limit: MAX_CLIPS, page: 1 }, fetchImpl);
-  const clips = (Array.isArray(posts) ? posts : []).filter(usablePost).map(toClip);
+  const searchTags = `${seriesTag} ${UPSTREAM_EXCLUSIONS.map((tag) => `-${tag}`).join(' ')} order:score`;
+  const pages = await Promise.all(RESULT_PAGES.map((page) => api('/post.json', { tags: searchTags, limit: 100, page }, fetchImpl)));
+  const seenIds = new Set();
+  const clips = [];
+  for (const posts of pages) {
+    for (const post of Array.isArray(posts) ? posts : []) {
+      const id = String(post?.id ?? '');
+      if (!id || seenIds.has(id) || !usablePost(post) || !isChillSakugabooruClip({ tags: post.tags })) continue;
+      seenIds.add(id);
+      clips.push(toClip(post));
+    }
+  }
+  clips.splice(MAX_CLIPS);
   return {
     status: 200,
     body: {
