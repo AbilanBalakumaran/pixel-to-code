@@ -209,6 +209,47 @@ test('analysis returns a temporary-unavailable response without a fallback scrip
   assert.match(body.detail, /high demand/i);
 });
 
+test('analysis uses Cloudflare Workers AI when every Gemini model returns 503', async () => {
+  const geminiCalls = [];
+  const cloudflareCalls = [];
+  const response = await withFetch(async (url) => {
+    geminiCalls.push(String(url).match(/models\/([^:]+):generateContent/)?.[1] || '');
+    return Response.json({ error: { message: 'This model is currently experiencing high demand.' } }, { status: 503 });
+  }, () => analyze({
+    request: request('/api/analyze', { anime: 'One Piece', durationSeconds: 45, sources: [{ title: 'One Piece debate', excerpt: 'A source excerpt' }] }),
+    env: {
+      GEMINI_API_KEY: 'test-key',
+      AI: { async run(model, input) {
+        cloudflareCalls.push({ model, input });
+        return { response: JSON.stringify({ anime: 'One Piece', angle: 'A source-grounded debate', ideas: [], tensions: [], script: uniqueScript(minimumNarrationWords(45)), suggestedTitle: 'A One Piece Debate' }) };
+      } },
+    },
+  }));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(geminiCalls, ['gemini-3.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.6-flash']);
+  assert.equal(cloudflareCalls.length, 1);
+  assert.equal(cloudflareCalls[0].model, '@cf/meta/llama-3.3-70b-instruct-fp8-fast');
+  assert.match(cloudflareCalls[0].input.messages[1].content, /One Piece/);
+  assert.equal(body.mode, 'cloudflare-ai');
+  assert.equal(body.model, '@cf/meta/llama-3.3-70b-instruct-fp8-fast');
+  assert.equal(body.providerFallback, 'cloudflare-workers-ai');
+  assert.equal(body.modelFallback, true);
+  assert.ok(countScriptWords(body.analysis.script) >= minimumNarrationWords(45));
+});
+
+test('analysis returns a clear temporary error if Gemini and Cloudflare Workers AI are both unavailable', async () => {
+  const response = await withFetch(async () => Response.json({ error: { message: 'Gemini is busy.' } }, { status: 503 }), () => analyze({
+    request: request('/api/analyze', { anime: 'One Piece', sources: [{ title: 'One Piece debate', excerpt: 'A source excerpt' }] }),
+    env: { GEMINI_API_KEY: 'test-key', AI: { async run() { throw new Error('Workers AI overloaded.'); } } },
+  }));
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.analysis.script, '');
+  assert.match(body.error, /Gemini et le secours Cloudflare AI sont indisponibles/i);
+  assert.match(body.detail, /Workers AI overloaded/);
+});
+
 test('analysis asks Gemini to develop a short draft with genuinely distinct content', async () => {
   let callCount = 0;
   let revisionPrompt = '';

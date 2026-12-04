@@ -3,6 +3,7 @@ import { adaptScriptToDuration, countScriptWords, DEFAULT_NARRATION_WPM, hasRepe
 import { demoAnalysis, geminiGenerate, inferAnimeFromSources, json, normalizeAnalysis, parseModelJson } from './_lib.js';
 
 const TEMPORARY_GEMINI_STATUSES = new Set([429, 500, 502, 503, 504]);
+const CLOUDFLARE_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 
 export async function onRequestPost({ request, env }) {
   const body = await request.json().catch(() => ({}));
@@ -29,6 +30,7 @@ export async function onRequestPost({ request, env }) {
   const model = /^gemini-(?:3\.8-flash|3\.6-flash|3\.5-flash-lite)$/.test(configuredModel) ? configuredModel : 'gemini-3.5-flash-lite';
   const modelCandidates = [...new Set([model, 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'])];
   let activeModel = model;
+  let cloudflareFallbackUsed = false;
   const generateWithFallback = async (requestPrompt) => {
     const candidates = [activeModel, ...modelCandidates.filter((candidate) => candidate !== activeModel)];
     let lastTemporaryError;
@@ -51,7 +53,31 @@ export async function onRequestPost({ request, env }) {
         }
       }
     }
-    throw lastTemporaryError || new Error('Aucun modèle Gemini disponible.');
+    const geminiError = lastTemporaryError || new Error('Aucun modèle Gemini disponible.');
+    if (!env.AI?.run) throw geminiError;
+    try {
+      const result = await env.AI.run(CLOUDFLARE_TEXT_MODEL, {
+        messages: [
+          { role: 'system', content: 'You are a careful script-writing assistant. Follow the user request exactly and return only the requested content.' },
+          { role: 'user', content: requestPrompt },
+        ],
+        max_tokens: 8192,
+        temperature: 0.35,
+      });
+      const response = typeof result?.response === 'string'
+        ? result.response
+        : typeof result?.result === 'string'
+          ? result.result
+          : '';
+      if (!response.trim()) throw new Error('Cloudflare Workers AI a renvoyé une réponse vide.');
+      cloudflareFallbackUsed = true;
+      return response;
+    } catch (fallbackError) {
+      const error = new Error(`Tous les modèles Gemini sont indisponibles (${geminiError.message}). Le secours Cloudflare Workers AI a échoué : ${fallbackError?.message || fallbackError}`);
+      error.status = Number(geminiError?.status) || (geminiError?.name === 'TimeoutError' ? 504 : 503);
+      error.code = 'ALL_AI_PROVIDERS_UNAVAILABLE';
+      throw error;
+    }
   };
   const generateParsedJson = async (requestPrompt, requiredKeys) => {
     const raw = await generateWithFallback(requestPrompt);
@@ -91,14 +117,22 @@ export async function onRequestPost({ request, env }) {
       throw error;
     }
     parsed.script = script;
-    return json({ mode: 'gemini', model: activeModel, modelFallback: activeModel !== model, analysis: normalizeAnalysis(parsed, anime) });
+    return json({
+      mode: cloudflareFallbackUsed ? 'cloudflare-ai' : 'gemini',
+      model: cloudflareFallbackUsed ? CLOUDFLARE_TEXT_MODEL : activeModel,
+      modelFallback: cloudflareFallbackUsed || activeModel !== model,
+      providerFallback: cloudflareFallbackUsed ? 'cloudflare-workers-ai' : null,
+      analysis: normalizeAnalysis(parsed, anime),
+    });
   } catch (error) {
     const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError' || /Délai maximal/.test(error?.message || '');
     const temporarilyUnavailable = TEMPORARY_GEMINI_STATUSES.has(Number(error?.status));
     const scriptDurationInvalid = error?.code === 'SCRIPT_DURATION_INVALID';
     const invalidModelJson = error?.code === 'INVALID_MODEL_JSON';
     const status = scriptDurationInvalid ? 422 : timedOut ? 504 : temporarilyUnavailable ? 503 : 502;
-    const message = timedOut
+    const message = error?.code === 'ALL_AI_PROVIDERS_UNAVAILABLE'
+      ? 'Gemini et le secours Cloudflare AI sont indisponibles pour le moment. Réessayez dans quelques instants.'
+      : timedOut
       ? 'Gemini met trop de temps à répondre. Réessayez dans quelques instants.'
       : scriptDurationInvalid
         ? `Gemini n’a pas produit un script assez long pour ${durationSeconds} secondes après plusieurs révisions. Réessayez ou choisissez une durée plus courte.`
