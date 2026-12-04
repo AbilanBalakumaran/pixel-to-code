@@ -8,6 +8,11 @@ import {
 
 const baseScene = { id: 1, title: 'Phrase 1', imageUrl: 'https://cdn.example.test/frame.jpg', suggestions: [] };
 
+test('the absolute minimum video playback rate is 1.25x', () => {
+  assert.equal(MIN_SCENE_VIDEO_PLAYBACK_RATE, 1.25);
+  assert.ok(calculateSequentialVideoPlaybackRate(1, 20) >= 1.25);
+});
+
 test('automatically selected Sakugabooru clips become absolute HTTPS URLs for GitHub rendering', () => {
   const sourceUrl = 'https://www.sakugabooru.com/data/0123456789abcdef0123456789abcdef.webm';
   const proxyUrl = `/api/anime-clip-media?url=${encodeURIComponent(sourceUrl)}`;

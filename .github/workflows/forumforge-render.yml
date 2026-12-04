@@ -31,6 +31,8 @@ jobs:
       - name: Render scenes with FFmpeg
         run: |
           set -euo pipefail
+          # Never render a video scene below the requested accelerated rate.
+          VIDEO_PLAYBACK_RATE=1.25
           mkdir -p media
           : > concat.txt
           index=0
@@ -52,7 +54,7 @@ jobs:
             if [ "$ext" = jpg ]; then
               ffmpeg -y -loglevel error -loop 1 -t "$seconds" -i "$file" -vf "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=yuv420p" -r 30 "media/$index.mp4"
             else
-              ffmpeg -y -loglevel error -stream_loop -1 -t "$seconds" -i "$file" -vf "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=yuv420p" -an -r 30 "media/$index.mp4"
+              ffmpeg -y -loglevel error -stream_loop -1 -t "$seconds" -i "$file" -vf "setpts=PTS/$VIDEO_PLAYBACK_RATE,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=yuv420p" -an -r 30 "media/$index.mp4"
             fi
             printf "file '%s/%s.mp4'\n" "$PWD/media" "$index" >> concat.txt
           done < scenes.tsv

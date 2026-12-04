@@ -1,10 +1,9 @@
 export const MAX_SCENE_VIDEO_BYTES = 100 * 1024 * 1024;
 // Leave half a second below the hard 19-second limit for frame-capture jitter.
 export const MAX_SCENE_VIDEO_SHOT_SECONDS = 18.5;
-// Natural-speed playback made the montage feel sluggish, especially when a
-// short source clip had to fill a longer narration shot. Keep the scene order
-// and timing intact, but never render an uploaded clip below this speed.
-export const MIN_SCENE_VIDEO_PLAYBACK_RATE = 1.5;
+// Keep the scene order and timing intact, but never render an uploaded clip
+// below the requested accelerated speed.
+export const MIN_SCENE_VIDEO_PLAYBACK_RATE = 1.25;
 const VIDEO_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'm4v', 'ogv']);
 
 export function configureOneShotSceneVideo(media) {
