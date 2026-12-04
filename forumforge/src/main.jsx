@@ -404,7 +404,10 @@ function App() {
     if (renderingVideo) return;
     if (!voiceReady || !voiceAudioUrl || !voiceTimeline.length) return notify('Régénérez la voix off avant le rendu serveur.');
     const sceneUploads = [];
-    const renderScenes = scenes.map((scene, index) => {
+    // Server rendering follows the narrated timeline. Extra scenes are local
+    // safety clips and must not add duration to a server render by default.
+    const serverScenes = scenes.filter((scene) => !scene.isFallbackScene);
+    const renderScenes = serverScenes.map((scene, index) => {
       const localVideo = scene.videoSource === 'upload' && scene.videoUrl?.startsWith('blob:');
       const localImage = !localVideo && scene.imageUrl?.startsWith('data:image/');
       const uploadKind = localVideo ? 'video' : localImage ? 'image' : '';
@@ -1258,14 +1261,17 @@ function App() {
       const startNextVideo = (seconds = 0) => {
         if (activeClipIndex >= 0) loadedVisuals[activeClipIndex].media.pause();
         activeClipIndex = -1;
-        while (clipQueuePosition + 1 < videoPlaylist.clips.length) {
-          const clip = videoPlaylist.clips[++clipQueuePosition];
+        let attempts = 0;
+        while (videoPlaylist.clips.length && attempts < videoPlaylist.clips.length) {
+          clipQueuePosition = (clipQueuePosition + 1) % videoPlaylist.clips.length;
+          const clip = videoPlaylist.clips[clipQueuePosition];
+          attempts += 1;
           if (failedClipIndexes.has(clip.index)) continue;
           const nextMedia = clip.media;
           const remainingClips = videoPlaylist.clips.slice(clipQueuePosition)
             .filter((remaining) => !failedClipIndexes.has(remaining.index));
           const remainingTargetDuration = Math.max(0, renderDuration - seconds);
-          const shotDuration = Math.min(MAX_SCENE_VIDEO_SHOT_SECONDS, remainingTargetDuration / remainingClips.length);
+          const shotDuration = Math.min(MAX_SCENE_VIDEO_SHOT_SECONDS, remainingTargetDuration / Math.max(1, remainingClips.length));
           if (shotDuration <= 0) return false;
           const adjustedPlaybackRate = calculateSequentialVideoPlaybackRate(clip.duration, shotDuration);
           clip.shotDuration = shotDuration;
@@ -1487,9 +1493,7 @@ function App() {
   }
 
   const imagesReady = voiceReady && scenes.filter((scene) => !scene.isFallbackScene).length > 0
-    && scenes.filter((scene) => !scene.isFallbackScene).every(hasSceneVisual)
-    && scenes.filter((scene) => scene.isFallbackScene).length === 3
-    && scenes.filter((scene) => scene.isFallbackScene).every((scene) => Boolean(scene.videoUrl));
+    && scenes.filter((scene) => !scene.isFallbackScene).every(hasSceneVisual);
   const wizardSteps = [
     { id: 'script', label: 'Script', done: scriptValidated },
     ...(scriptValidated ? [{ id: 'voice', label: 'Voix off', done: voiceValidated }] : []),
@@ -1522,7 +1526,7 @@ function App() {
   }
 
   function validateImages() {
-    if (!imagesReady || imageSearchBusy || replacingSceneIds.size) return notify('Ajoutez un extrait vidéo ou une image confirmée à chaque plan avant de continuer.');
+    if (!imagesReady || imageSearchBusy || replacingSceneIds.size) return notify('Ajoutez un extrait vidéo ou une image confirmée à chaque phrase narrée avant de continuer.');
     setImagesValidated(true);
     goToStep('done');
   }
@@ -1801,7 +1805,7 @@ function App() {
         </section>}
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 03 / EXTRAITS VIDÉO</span><h2>Un clip muet par phrase</h2>
-          <p className="step-intro">Importez vos clips ou cherchez des extraits calmes de la série sur Sakugabooru. Les suggestions évitent les tags de combat et sont diversifiées par ambiance, mais les tags ne garantissent pas le personnage. Prévisualisez les clips et vérifiez vous-même vos droits. Une suggestion ne remplace pas un clip déjà affecté sans votre confirmation.</p>
+          <p className="step-intro">Importez vos clips ou cherchez des extraits calmes de la série sur Sakugabooru. Les suggestions évitent les tags de combat et sont diversifiées par ambiance, mais les tags ne garantissent pas le personnage. Prévisualisez les clips et vérifiez vous-même vos droits. Les trois phases extra placées à la fin sont des plans de secours optionnels : elles ne sont utilisées que si les phases narrées ne couvrent pas toute la durée.</p>
           <div className="image-search-bar" role="status"><span>{imageSearchBusy ? `${imageSearchProgress || `Recherche d’images de secours pour ${anime.title}…`} · ${anime.title}` : `${anime.title || 'Anime à choisir'} · mode vidéo par défaut ; les images ne sont cherchées que sur demande`}</span><button type="button" onClick={() => searchOnlineImages({ diversify: true })} disabled={imageSearchBusy || replacingSceneIds.size > 0 || !voiceReady}>Rechercher des images de secours</button></div>
           <SakugabooruClipSearch key={anime.title} anime={anime.title} scenes={scenes} onUseClip={useSakugabooruClip} onAutoSelectClips={autoSelectSakugabooruClips} onClearDuplicateClips={clearRepeatedSakugabooruClips} autoSearch={wizardStep === 'visuals'} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
           <div className="visual-grid">{scenes.map((scene) => {
@@ -1814,7 +1818,7 @@ function App() {
                 ? <img className={`visual-image motion-${scene.motion}`} style={{ animationDuration: `${scene.seconds || 4}s` }} src={scene.imageUrl} alt={`${anime.title} — plan ${scene.id} : ${scene.title}`} onError={() => discardBrokenImage(scene.id, scene.imageUrl)} />
                 : <div className="visual-empty">{loading ? 'Recherche…' : `Importez un clip vidéo ou cherchez une image de secours pour le plan ${scene.id}.`}</div>}
               <span className="scene-number">{String(scene.id).padStart(2, '0')}</span><button className="replace-image" type="button" aria-label={`Changer l’image du plan ${scene.id}`} title={`Autre image de ${anime.title}`} disabled={loading} onClick={() => replaceSceneImage(scene.id)}><Icon name="refresh" size={17}/></button>
-              {(scene.videoUrl || scene.imageUrl) && <div className="scene-text-overlay"><span>PHRASE NARRÉE</span><p>{scene.narration || scene.description}</p></div>}</div>
+              {(scene.videoUrl || scene.imageUrl) && <div className="scene-text-overlay"><span>{scene.isFallbackScene ? 'PLAN DE SECOURS' : 'PHRASE NARRÉE'}</span><p>{scene.narration || scene.description}</p></div>}</div>
               <b>{scene.title}</b><small>{scene.videoUrl ? `${scene.videoSource === 'sakugabooru' ? `Clip Sakugabooru${scene.videoRightsConfirmed ? '' : ' · présélection automatique'} · droits non vérifiés` : 'Clip vidéo · importé'} · ${scene.videoFilename || ''}` : scene.imageUrl ? `Image de secours · ${anime.title}` : 'Visuel manquant'} · {Number(scene.seconds || 0).toFixed(2)} s</small>
               {scene.videoSource === 'sakugabooru' && scene.videoPageUrl && <a className="secondary-action" href={scene.videoPageUrl} target="_blank" rel="noreferrer">Voir la source Sakugabooru · droits non vérifiés</a>}
               <label className="upload-label">Importer un extrait vidéo (MP4, WebM, MOV, OGV · 100 Mo max)<input type="file" accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/ogg" disabled={busy || renderingVideo} onChange={(event) => uploadSceneVideo(scene.id, event)} /></label>
