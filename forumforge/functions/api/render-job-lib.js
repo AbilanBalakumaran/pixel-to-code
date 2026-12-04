@@ -1,0 +1,94 @@
+const JOB_PREFIX = 'render-jobs/';
+const MAX_MANIFEST_BYTES = 700_000;
+const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
+const DEFAULT_MAX_JOBS_PER_DAY = 20;
+const DEFAULT_MAX_STORAGE_BYTES = 8 * 1024 * 1024 * 1024;
+
+export function jobKey(id) { return `${JOB_PREFIX}${id}/job.json`; }
+export function audioKey(id) { return `${JOB_PREFIX}${id}/input.wav`; }
+export function resultKey(id) { return `${JOB_PREFIX}${id}/result.mp4`; }
+export function inputUrl(request, id, token) {
+  const url = new URL(`/api/render/jobs/${encodeURIComponent(id)}/input`, request.url);
+  url.searchParams.set('token', token);
+  return url.href;
+}
+
+export function randomToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return [...bytes].map((value) => value.toString(16).padStart(2, '0')).join('');
+}
+
+export function safeId(value) { return /^[a-z0-9-]{16,80}$/i.test(String(value || '')); }
+export function constantTimeEqual(left, right) {
+  const a = String(left || ''); const b = String(right || '');
+  if (a.length !== b.length) return false;
+  let result = 0;
+  for (let index = 0; index < a.length; index += 1) result |= a.charCodeAt(index) ^ b.charCodeAt(index);
+  return result === 0;
+}
+
+function dataUrlBytes(value) {
+  const match = String(value || '').match(/^data:audio\/[^;]+;base64,([A-Za-z0-9+/=]+)$/);
+  if (!match) return null;
+  const raw = atob(match[1]);
+  if (raw.length > MAX_AUDIO_BYTES) throw new Error('La piste audio dépasse 25 Mo.');
+  return Uint8Array.from(raw, (character) => character.charCodeAt(0));
+}
+
+function publicUrl(value) {
+  try {
+    const url = new URL(String(value || ''));
+    if (url.protocol !== 'https:' || url.username || url.password || url.hash) return '';
+    return url.href;
+  } catch { return ''; }
+}
+
+export function normalizeManifest(body, request, id, token) {
+  const scenes = Array.isArray(body?.scenes) ? body.scenes.slice(0, 300) : [];
+  if (!scenes.length) throw new Error('Au moins une scène est requise.');
+  const normalizedScenes = scenes.map((scene, index) => {
+    const imageUrl = publicUrl(scene?.imageUrl);
+    const videoUrl = publicUrl(scene?.videoUrl);
+    if (!imageUrl && !videoUrl) throw new Error(`La scène ${index + 1} ne contient aucun média HTTPS.`);
+    const seconds = Math.min(60, Math.max(0.2, Number(scene?.seconds || scene?.duration || 4)));
+    return { id: String(scene?.id ?? index + 1).slice(0, 80), seconds, motion: String(scene?.motion || 'zoom-in').slice(0, 30), imageUrl, videoUrl, narration: String(scene?.narration || '').slice(0, 2000) };
+  });
+  const manifest = {
+    version: 1,
+    project: 'ForumForge',
+    id,
+    inputUrl: inputUrl(request, id, token),
+    audioKey: audioKey(id),
+    scenes: normalizedScenes,
+    durationSeconds: normalizedScenes.reduce((sum, scene) => sum + scene.seconds, 0),
+    title: String(body?.title || 'ForumForge render').slice(0, 160),
+    createdAt: new Date().toISOString(),
+  };
+  const bytes = new TextEncoder().encode(JSON.stringify(manifest));
+  if (bytes.byteLength > MAX_MANIFEST_BYTES) throw new Error('Le manifeste de rendu est trop volumineux.');
+  return { manifest, audio: dataUrlBytes(body?.audioDataUrl) };
+}
+
+export async function readJob(env, id) {
+  const object = await env.RENDER_BUCKET?.get(jobKey(id));
+  if (!object) return null;
+  return object.json();
+}
+
+export async function writeJob(env, job) {
+  await env.RENDER_BUCKET.put(jobKey(job.id), JSON.stringify(job), { httpMetadata: { contentType: 'application/json' } });
+}
+
+export async function enforceQuota(env) {
+  if (!env.RENDER_BUCKET) throw new Error('Le binding RENDER_BUCKET n’est pas configuré.');
+  const maxJobs = Number(env.RENDER_MAX_JOBS_PER_DAY || DEFAULT_MAX_JOBS_PER_DAY);
+  const listed = await env.RENDER_BUCKET.list({ prefix: JOB_PREFIX, limit: 1000 });
+  const today = new Date().toISOString().slice(0, 10);
+  const jobs = listed.objects.filter((object) => object.key.endsWith('/job.json') && object.uploaded.toISOString().slice(0, 10) === today);
+  if (jobs.length >= maxJobs) throw new Error(`Quota de rendu atteint : ${maxJobs} jobs maximum par jour.`);
+  const maxStorage = Number(env.RENDER_MAX_STORAGE_BYTES || DEFAULT_MAX_STORAGE_BYTES);
+  const storage = listed.objects.reduce((sum, object) => sum + Number(object.size || 0), 0);
+  if (storage >= maxStorage) throw new Error('Le quota de stockage temporaire R2 est atteint.');
+}
+
+export { MAX_AUDIO_BYTES };

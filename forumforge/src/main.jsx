@@ -196,6 +196,7 @@ function App() {
   const [thumbnailFiles, setThumbnailFiles] = useState({ svgUrl: '', pngUrl: '' });
   const [thumbnailBusy, setThumbnailBusy] = useState(false);
   const [renderingVideo, setRenderingVideo] = useState(false);
+  const [asyncRenderJob, setAsyncRenderJob] = useState(null);
   const [providers, setProviders] = useState({ tavily: false, gemini: false, voice: false });
   const [hydrated, setHydrated] = useState(false);
   const [generationHistory, setGenerationHistory] = useState([]);
@@ -346,6 +347,29 @@ function App() {
   }, []);
 
   useEffect(() => {
+    let saved;
+    try { saved = JSON.parse(window.localStorage.getItem('forumforge-async-render-job') || 'null'); } catch { saved = null; }
+    if (!saved?.id || !saved?.token) return undefined;
+    setAsyncRenderJob(saved);
+    let stopped = false;
+    const poll = async () => {
+      try {
+        const response = await fetch(`/api/render/jobs/${encodeURIComponent(saved.id)}?token=${encodeURIComponent(saved.token)}`);
+        const status = await response.json().catch(() => ({}));
+        if (!response.ok || stopped) return;
+        setAsyncRenderJob((current) => ({ ...(current || saved), ...status }));
+        if (status.status === 'completed') {
+          const result = await fetch(`/api/render/jobs/${encodeURIComponent(saved.id)}/result?token=${encodeURIComponent(saved.token)}`);
+          if (result.ok && !stopped) { setVideoUrl(URL.createObjectURL(await result.blob())); setWizardStep('done'); setStage('montage'); try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} }
+        } else if (status.status === 'failed') { try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} }
+      } catch { /* la prochaine session réessaiera le suivi */ }
+    };
+    void poll();
+    const timer = window.setInterval(poll, 5000);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, []);
+
+  useEffect(() => {
     if (!hydrated) return;
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, scenes: scenes.map(safeSceneVideo), stage, anime, animeManuallySelected: animeManuallySelected.current, scriptReady, targetDurationSeconds, voiceProvider, generationHistory: generationHistory.slice(0, 15), imageUseHistory, musicVolume }));
@@ -374,6 +398,49 @@ function App() {
 
   function notify(message) {
     setToast(message);
+  }
+
+  async function startAsyncRender() {
+    if (renderingVideo) return;
+    if (!voiceReady || !voiceAudioUrl || !voiceTimeline.length) return notify('Régénérez la voix off avant le rendu serveur.');
+    if (scenes.some((scene) => !scene.imageUrl && !scene.videoUrl?.startsWith('https://'))) return notify('Le rendu serveur nécessite une image ou une URL vidéo HTTPS par scène. Les clips importés restent disponibles avec le rendu local.');
+    setRenderingVideo(true);
+    try {
+      const audioResponse = await fetch(voiceAudioUrl);
+      const audioBytes = new Uint8Array(await audioResponse.arrayBuffer());
+      let binary = '';
+      for (let index = 0; index < audioBytes.length; index += 0x8000) binary += String.fromCharCode(...audioBytes.subarray(index, index + 0x8000));
+      const title = videoTitle || analysis.suggestedTitle || fallbackVideoTitle(anime.title);
+      const response = await fetch('/api/render/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, audioDataUrl: `data:audio/wav;base64,${btoa(binary)}`, scenes: scenes.map((scene, index) => ({ id: scene.id || index + 1, seconds: scene.seconds || voiceTimeline[index]?.duration || 4, motion: scene.motion, narration: scene.narration, imageUrl: scene.imageUrl || '', videoUrl: scene.videoUrl?.startsWith('https://') ? scene.videoUrl : '' })) }) });
+      const created = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(created.error || 'Création du job de rendu impossible.');
+      const job = { id: created.jobId, token: created.token, status: created.status, progress: 0 };
+      setAsyncRenderJob(job);
+      try { window.localStorage.setItem('forumforge-async-render-job', JSON.stringify(job)); } catch {}
+      notify('Rendu serveur lancé · vous pouvez fermer cet onglet puis reprendre depuis l’historique.');
+      for (;;) {
+        await new Promise((resolve) => window.setTimeout(resolve, created.pollAfterMs || 3000));
+        const statusResponse = await fetch(`/api/render/jobs/${encodeURIComponent(job.id)}?token=${encodeURIComponent(job.token)}`);
+        const status = await statusResponse.json().catch(() => ({}));
+        if (!statusResponse.ok) throw new Error(status.error || 'Suivi du job impossible.');
+        setAsyncRenderJob((current) => ({ ...(current || job), ...status }));
+        if (status.status === 'failed') throw new Error(status.error || 'Le rendu GitHub Actions a échoué.');
+        if (status.status === 'completed') {
+          const resultResponse = await fetch(`/api/render/jobs/${encodeURIComponent(job.id)}/result?token=${encodeURIComponent(job.token)}`);
+          if (!resultResponse.ok) throw new Error('Le fichier final est indisponible.');
+          if (videoUrl) URL.revokeObjectURL(videoUrl);
+          setVideoUrl(URL.createObjectURL(await resultResponse.blob()));
+          setVideoTitle(title);
+          setWizardStep('done');
+          setStage('montage');
+          try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {}
+          notify('Vidéo serveur prête · FFmpeg a terminé le rendu.');
+          break;
+        }
+      }
+    } catch (error) {
+      notify(`Rendu serveur impossible : ${error.message || 'réessayez.'}`);
+    } finally { setRenderingVideo(false); }
   }
 
   function updateScene(id, field, value) {
@@ -1721,7 +1788,7 @@ function App() {
           <span className="kicker">ÉTAPE 04 / RENDU FINAL</span><h2>{videoUrl ? 'Votre vidéo est prête' : 'Rendu et ambiance sonore'}</h2>
           <p className="step-intro">Les clips valides sont enchaînés dans l’ordre des plans, une seule fois. La vitesse ne descend pas sous 0,25× ; si un rush cesse de changer, il est ignoré au profit du suivant. Ajoutez assez d’extraits pour couvrir toute la narration. La musique entre doucement puis fond avant la fin de la narration. Son niveau démarre à 8 % ; ajustez-le ici avant le rendu vidéo.</p>
           <label className="music-control">Niveau de la musique de fond <span>{Math.round(musicVolume * 100)} %</span><input type="range" min="0" max="20" step="1" value={Math.round(musicVolume * 100)} onChange={(event) => setMusicVolume(Number(event.target.value) / 100)} aria-label="Volume de la musique de fond" /></label>
-          {!videoUrl && <button className="main-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || imageSearchBusy || clipSearchBusy || replacingSceneIds.size > 0 || !imagesReady}>{renderingVideo ? 'Rendu vidéo…' : 'Générer la vidéo finale'} <Icon name="play"/></button>}
+          {!videoUrl && <><button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || imageSearchBusy || clipSearchBusy || replacingSceneIds.size > 0 || !imagesReady}>{renderingVideo ? `Rendu serveur${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : '…'}` : 'Rendre sur GitHub Actions'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || imageSearchBusy || clipSearchBusy || replacingSceneIds.size > 0 || !imagesReady}>Rendu local dans cet onglet</button></>}
           {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(musicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a>
             <div className="thumbnail-section"><span className="kicker">MINIATURE · SVG EN CALQUES</span><h3>Une image à partager avec la vidéo</h3><label className="title-editor">Titre proposé en anglais<input value={videoTitle} onChange={(event) => setVideoTitle(event.target.value)} aria-label="Titre anglais de la miniature" /></label><div className="thumbnail-actions"><button type="button" className="secondary-action" onClick={copyVideoTitle}>Copier le titre</button>{thumbnailFiles.pngUrl && <a className="secondary-action" href={thumbnailFiles.pngUrl} download="forumforge-thumbnail.png">Télécharger PNG</a>}{thumbnailFiles.svgUrl && <a className="secondary-action" href={thumbnailFiles.svgUrl} download="forumforge-thumbnail.svg">Télécharger SVG</a>}</div>{thumbnailBusy && <p className="step-note">Assemblage des calques de la miniature…</p>}{thumbnailFiles.svgUrl && <img className="thumbnail-preview" src={thumbnailFiles.svgUrl} alt={`Miniature : ${videoTitle}`} />}{!thumbnailBusy && !thumbnailImages.length && <p className="step-note">La miniature n’a pas pu être assemblée. Le rendu vidéo reste disponible.</p>}</div>
           </> : <p className="step-note">La vidéo finale s’affichera ici après le rendu.</p>}

@@ -26,6 +26,10 @@ Ouvrir `http://localhost:3000`.
 
 Les secrets de production doivent être injectés via les variables secrètes du fournisseur d’hébergement, notamment Cloudflare. Ne jamais créer de variable `VITE_*` pour une clé privée.
 
+## Rendu asynchrone GitHub Actions
+
+Le bouton **Rendre sur GitHub Actions** dépose la piste audio et le manifeste dans R2, déclenche le workflow FFmpeg via une GitHub App et récupère le MP4 terminé même après fermeture de l’onglet. Le rendu local reste disponible pour les clips importés qui ne possèdent pas d’URL HTTPS publique. La liste complète des bindings, secrets, quotas et étapes de fusion se trouve dans [`docs/async-render.md`](docs/async-render.md).
+
 ## Narration et rythme des images
 
 La narration est écrite pour le public, sans titres d’étapes. Le nettoyage partagé retire aussi les titres des anciens scripts (`HOOK`, `CONCLUSION`, titres Markdown, etc.), mais conserve les transitions complètes comme « In conclusion, what would you choose? ».
