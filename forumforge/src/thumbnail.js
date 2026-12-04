@@ -1,3 +1,5 @@
+import { buildSukiWatermarkSvg } from './suki-watermark.js';
+
 const SVG_PALETTE = Object.freeze({ black: '#090909', dark: '#121214', white: '#f7f3ed', yellow: '#f4cf40', red: '#ef4658' });
 
 export function fallbackVideoTitle(anime = '') {
@@ -32,7 +34,7 @@ function safeImageDataUrl(value) {
   return url;
 }
 
-export function buildThumbnailSvg(images, { title, anime = '', brand = 'SukiAMV' } = {}) {
+export function buildThumbnailSvg(images, { title, anime = '' } = {}) {
   const layers = Array.isArray(images) ? images.slice(0, 3).map(safeImageDataUrl) : [];
   if (!layers.length) throw new TypeError('Aucune image disponible pour la miniature.');
   const titleLines = wrapTitle(title || fallbackVideoTitle(anime));
@@ -62,10 +64,6 @@ ${imageMarkup}
 <rect x="72" y="436" width="95" height="8" rx="4" fill="url(#brand)"/>
 <text x="72" y="407" fill="${SVG_PALETTE.yellow}" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" letter-spacing="3">${escapeXml(anime || 'ANIME STORY').toUpperCase()}</text>
 <g filter="url(#shadow)">${titleMarkup}</g>
-<g transform="translate(1000 38)">
-  <rect width="232" height="58" rx="9" fill="#090909" fill-opacity=".86" stroke="url(#brand)" stroke-width="3"/>
-  <circle cx="27" cy="29" r="10" fill="${SVG_PALETTE.yellow}"/><circle cx="27" cy="29" r="4" fill="${SVG_PALETTE.red}"/>
-  <text x="48" y="38" fill="${SVG_PALETTE.white}" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="800" letter-spacing="1">${escapeXml(brand)}</text>
-</g>
+${buildSukiWatermarkSvg(1280, 720)}
 </svg>`;
 }

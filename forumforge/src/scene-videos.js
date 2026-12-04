@@ -10,8 +10,17 @@ export function shouldDrawSceneVideoFrame(media, playbackStarted) {
   return !playbackStarted || !media?.ended;
 }
 
-export function isSceneVideoFrameStalled(previousSignature, nextSignature, lastChangedAt, now, thresholdMs = 1800) {
+export function isSceneVideoFrameStalled(previousSignature, nextSignature, lastChangedAt, now, thresholdMs = 1000) {
   return previousSignature === nextSignature && now - lastChangedAt >= thresholdMs;
+}
+
+export function getSequentialPlaylistVisualIndex(videoPlaylist, activeClipIndex, playClips) {
+  const clips = Array.isArray(videoPlaylist?.clips) ? videoPlaylist.clips : [];
+  if (!clips.length) return null;
+  if (!playClips && activeClipIndex < 0) return clips[0].index;
+  return activeClipIndex >= 0 && clips.some((clip) => clip.index === activeClipIndex)
+    ? activeClipIndex
+    : null;
 }
 
 export function buildSequentialSceneVideoPlaylist(visuals = [], targetDurationSeconds = 0) {

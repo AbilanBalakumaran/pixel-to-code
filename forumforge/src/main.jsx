@@ -4,7 +4,7 @@ import './styles.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, preserveSceneImages } from './scene-images.js';
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
-import { attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, hasSceneVisual, isSceneVideoFrameStalled, preloadSceneVisuals, safeSceneVideo, shouldDrawSceneVideoFrame, validateSceneVideoFile } from './scene-videos.js';
+import { attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoFrameStalled, preloadSceneVisuals, safeSceneVideo, shouldDrawSceneVideoFrame, validateSceneVideoFile } from './scene-videos.js';
 import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
 import { selectAnimeSources } from '../lib/source-selection.js';
@@ -16,6 +16,7 @@ import { assembleSentenceAudio, encodeMonoWav, shotAtTime } from './audio-timeli
 import { buildNarrationScenes, avoidAdjacentDuplicates } from './narration-scenes.js';
 import { imageMotionRect } from './image-motion.js';
 import { buildThumbnailSvg, fallbackVideoTitle } from './thumbnail.js';
+import { drawSukiWatermark } from './suki-watermark.js';
 import { paginateArticleResults, sortArticleResults } from './article-results.js';
 
 const VIDEO_DURATION_OPTIONS = [20, 30, 45, 60, 90, 120, 180, 240, 300];
@@ -119,33 +120,6 @@ function Icon({ name, size = 18 }) {
     refresh: <><path d="M20 7v5h-5" /><path d="M4 17v-5h5" /><path d="M6.1 7a7 7 0 0 1 11.6-1L20 9M4 15l2.3 3A7 7 0 0 0 17.9 17" /></>,
   };
   return <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name] || paths.plus}</svg>;
-}
-
-function drawSukiWatermark(context, width) {
-  const label = 'SukiAMV';
-  context.save();
-  context.font = '700 22px Arial, Helvetica, sans-serif';
-  const textWidth = context.measureText(label).width;
-  const boxWidth = textWidth + 70;
-  const x = width - boxWidth - 34;
-  const y = 28;
-  context.fillStyle = 'rgba(9, 9, 9, 0.82)';
-  context.fillRect(x, y, boxWidth, 52);
-  context.strokeStyle = '#f4cf40';
-  context.lineWidth = 2;
-  context.strokeRect(x, y, boxWidth, 52);
-  context.fillStyle = '#ef4658';
-  context.beginPath();
-  context.arc(x + 25, y + 26, 9, 0, Math.PI * 2);
-  context.fill();
-  context.fillStyle = '#f4cf40';
-  context.beginPath();
-  context.arc(x + 25, y + 26, 4, 0, Math.PI * 2);
-  context.fill();
-  context.fillStyle = '#f7f3ed';
-  context.textBaseline = 'middle';
-  context.fillText(label, x + 46, y + 27);
-  context.restore();
 }
 
 function ThemeLibrary({ onSelect }) {
@@ -293,7 +267,7 @@ function App() {
     setThumbnailFiles({ svgUrl: '', pngUrl: '' });
     const createFiles = async () => {
       try {
-        const svg = buildThumbnailSvg(thumbnailImages, { title: videoTitle, anime: anime.title, brand: 'SukiAMV' });
+        const svg = buildThumbnailSvg(thumbnailImages, { title: videoTitle, anime: anime.title });
         const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
         objectUrls.push(svgUrl);
         if (cancelled) return;
@@ -1076,7 +1050,7 @@ function App() {
     let musicUnavailable = false;
     let loadedVisuals = [];
     setRenderingVideo(true);
-    notify('Rendu vidéo · une image par phrase avec zooms et déplacements doux.');
+    notify('Rendu vidéo · clips enchaînés sans boucle, avec détection des images figées.');
     try {
       audioContext = new AudioContext();
       await audioContext.resume();
@@ -1175,10 +1149,21 @@ function App() {
       let activeFrameSignature = '';
       let activeFrameChangedAt = performance.now();
       let lastFrameProbeAt = 0;
+      let lastFrameMediaTime = Number.NaN;
+      let unchangedMediaTimeSamples = 0;
       const activeVideoIsFrozen = (media, now) => {
         if (!freezeProbeContext) return false;
-        if (now - lastFrameProbeAt < 500) return isSceneVideoFrameStalled(activeFrameSignature, activeFrameSignature, activeFrameChangedAt, now);
+        if (now - lastFrameProbeAt < 250) return isSceneVideoFrameStalled(activeFrameSignature, activeFrameSignature, activeFrameChangedAt, now);
         lastFrameProbeAt = now;
+        if (!media.paused && !media.ended && Number.isFinite(media.currentTime)) {
+          if (Number.isFinite(lastFrameMediaTime) && media.currentTime <= lastFrameMediaTime + 0.01) unchangedMediaTimeSamples += 1;
+          else unchangedMediaTimeSamples = 0;
+          lastFrameMediaTime = media.currentTime;
+          if (unchangedMediaTimeSamples >= 2) return true;
+        } else {
+          lastFrameMediaTime = Number.NaN;
+          unchangedMediaTimeSamples = 0;
+        }
         try {
           freezeProbeContext.drawImage(media, 0, 0, freezeProbe.width, freezeProbe.height);
           const pixels = freezeProbeContext.getImageData(0, 0, freezeProbe.width, freezeProbe.height).data;
@@ -1210,6 +1195,8 @@ function App() {
           activeFrameSignature = '';
           activeFrameChangedAt = performance.now();
           lastFrameProbeAt = 0;
+          lastFrameMediaTime = Number.NaN;
+          unchangedMediaTimeSamples = 0;
           activeClipIndex = clip.index;
           nextMedia.play().catch(() => failedClipIndexes.add(clip.index));
           return true;
@@ -1230,13 +1217,15 @@ function App() {
               startNextVideo();
             }
           }
-          if (!playClips && activeClipIndex < 0) {
-            visualIndex = videoPlaylist.clips[0].index;
-            visual = loadedVisuals[visualIndex];
-          } else if (playClips && activeClipIndex >= 0 && !failedClipIndexes.has(activeClipIndex)) {
-            visualIndex = activeClipIndex;
-            visual = loadedVisuals[activeClipIndex];
+          const playlistVisualIndex = getSequentialPlaylistVisualIndex(videoPlaylist, activeClipIndex, playClips);
+          if (playlistVisualIndex === null) {
+            context.fillStyle = '#000';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            drawSukiWatermark(context, canvas.width, canvas.height);
+            return;
           }
+          visualIndex = playlistVisualIndex;
+          visual = loadedVisuals[visualIndex];
         }
         const media = visual.media;
         const sourceWidth = visual.kind === 'video' ? media.videoWidth : media.naturalWidth;
@@ -1244,7 +1233,7 @@ function App() {
         const { x, y, width, height } = imageMotionRect(sourceWidth, sourceHeight, canvas.width, canvas.height, progress, visualIndex);
         if (visual.kind === 'video') {
           if (videoPlaylist.clips.length) {
-            const isActiveClip = activeClipIndex === visualIndex && !failedClipIndexes.has(visualIndex) && !media.ended;
+            const isActiveClip = !playClips || (activeClipIndex === visualIndex && !failedClipIndexes.has(visualIndex) && !media.ended);
             if (!playClips || isActiveClip) context.drawImage(media, x, y, width, height);
             else {
               context.fillStyle = '#000';
@@ -1271,7 +1260,7 @@ function App() {
           }
           context.drawImage(media, x, y, width, height);
         }
-        drawSukiWatermark(context, canvas.width);
+        drawSukiWatermark(context, canvas.width, canvas.height);
       };
       draw(0, false); // Capture a populated first frame, never a black canvas.
       const videoReady = new Promise((resolve, reject) => {
@@ -1321,7 +1310,6 @@ function App() {
       if (watchdogTimer) { window.clearTimeout(watchdogTimer); watchdogTimer = null; }
       if (videoUrl) URL.revokeObjectURL(videoUrl);
       setVideoUrl(URL.createObjectURL(blob));
-      if (failedClipIndexes.size) notify(`${failedClipIndexes.size} rush(s) bloqué(s) ou figé(s) ont été ignorés pour éviter les images figées.`);
       const renderedTitle = String(analysis.suggestedTitle || '').trim() || fallbackVideoTitle(anime.title);
       setVideoTitle(renderedTitle);
       const archiveId = activeGenerationId.current;
@@ -1365,9 +1353,18 @@ function App() {
       }));
       setWizardStep('done');
       setStage('montage');
-      notify(musicUnavailable
-        ? 'Vidéo prête · la piste musicale n’a pas pu être chargée ; la voix est conservée.'
-        : 'Vidéo prête · images animées, voix et ambiance sonore mixées.');
+      const skippedClipDuration = videoPlaylist.clips
+        .filter((clip) => failedClipIndexes.has(clip.index))
+        .reduce((total, clip) => total + clip.duration, 0);
+      const estimatedVideoCoverage = Math.max(0, videoPlaylist.sourceDuration - skippedClipDuration) / videoPlaylist.playbackRate;
+      const uncoveredVideoSeconds = videoPlaylist.clips.length ? Math.max(0, renderDuration - estimatedVideoCoverage) : 0;
+      const renderWarnings = [];
+      if (failedClipIndexes.size) renderWarnings.push(`${failedClipIndexes.size} rush(s) figé(s) ou illisible(s) ont été ignorés.`);
+      if (uncoveredVideoSeconds > 0.5) renderWarnings.push(`Les rushs utilisables ne couvrent pas les ${uncoveredVideoSeconds.toFixed(1)} dernières secondes : aucun clip ni image ne sera bouclé ou figé. Ajoutez des extraits pour couvrir toute la narration.`);
+      const readyMessage = musicUnavailable
+        ? 'Vidéo prête ; la piste musicale n’a pas pu être chargée, la voix est conservée.'
+        : 'Vidéo prête · voix, visuels et ambiance sonore mixés.';
+      notify([readyMessage, ...renderWarnings].join(' '));
     } catch (error) {
       console.error('[video]', error);
       notify(`Rendu impossible : ${error.message || 'vérifiez les images et réessayez.'}`);

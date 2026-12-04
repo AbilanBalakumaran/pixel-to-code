@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, hasSceneVisual, isSceneVideoFrameStalled, MAX_SCENE_VIDEO_BYTES,
+  attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoFrameStalled, MAX_SCENE_VIDEO_BYTES,
   shouldDrawSceneVideoFrame,
   preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile,
 } from '../src/scene-videos.js';
@@ -39,9 +39,17 @@ test('sequential playlist uses natural speed when no video clips are available',
 });
 
 test('a clip is skipped only after its sampled frame remains unchanged beyond the threshold', () => {
-  assert.equal(isSceneVideoFrameStalled('frame-a', 'frame-a', 1000, 2799), false);
-  assert.equal(isSceneVideoFrameStalled('frame-a', 'frame-a', 1000, 2800), true);
+  assert.equal(isSceneVideoFrameStalled('frame-a', 'frame-a', 1000, 1999), false);
+  assert.equal(isSceneVideoFrameStalled('frame-a', 'frame-a', 1000, 2000), true);
   assert.equal(isSceneVideoFrameStalled('frame-a', 'frame-b', 1000, 5000), false);
+});
+
+test('an exhausted sequential video playlist never falls back to a static scene image', () => {
+  const playlist = { clips: [{ index: 0 }, { index: 2 }] };
+  assert.equal(getSequentialPlaylistVisualIndex(playlist, -1, false), 0);
+  assert.equal(getSequentialPlaylistVisualIndex(playlist, 2, true), 2);
+  assert.equal(getSequentialPlaylistVisualIndex(playlist, -1, true), null);
+  assert.equal(getSequentialPlaylistVisualIndex({ clips: [] }, -1, true), null);
 });
 
 test('video uploads accept common video MIME types and extension fallback', () => {
