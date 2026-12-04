@@ -51,6 +51,21 @@ test('sequential playlist keeps playable videos in order and assigns each a boun
   assert.equal(buildSequentialSceneVideoPlaylist(visuals, 64).playbackRate, MIN_SCENE_VIDEO_PLAYBACK_RATE);
 });
 
+test('fallback clips are excluded until primary clips cannot cover the target', () => {
+  const primary = [
+    { kind: 'video', media: { duration: 20 }, clipKey: 'primary-1', isFallbackScene: false },
+    { kind: 'video', media: { duration: 20 }, clipKey: 'primary-2', isFallbackScene: false },
+  ];
+  const extras = Array.from({ length: 5 }, (_, index) => ({
+    kind: 'video', media: { duration: 20 }, clipKey: `extra-${index + 1}`, isFallbackScene: true,
+  }));
+  const covered = buildSequentialSceneVideoPlaylist([...primary, ...extras], 30);
+  assert.deepEqual(covered.clips.map(({ clipKey }) => clipKey), ['primary-1', 'primary-2']);
+  const extended = buildSequentialSceneVideoPlaylist([...primary, ...extras], 60);
+  assert.deepEqual(extended.clips.map(({ clipKey }) => clipKey), ['primary-1', 'primary-2', 'extra-1', 'extra-2']);
+  assert.equal(extended.clips[2].shotDuration, 11.5);
+});
+
 test('a four-minute render is rejected in preflight when too few distinct clips exist', () => {
   const playlist = buildSequentialSceneVideoPlaylist([
     { kind: 'video', media: { duration: 20 } },

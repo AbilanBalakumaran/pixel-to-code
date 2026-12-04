@@ -1271,7 +1271,9 @@ function App() {
           const remainingClips = videoPlaylist.clips.slice(clipQueuePosition)
             .filter((remaining) => !failedClipIndexes.has(remaining.index));
           const remainingTargetDuration = Math.max(0, renderDuration - seconds);
-          const shotDuration = Math.min(MAX_SCENE_VIDEO_SHOT_SECONDS, remainingTargetDuration / Math.max(1, remainingClips.length));
+          const shotDuration = Math.min(MAX_SCENE_VIDEO_SHOT_SECONDS, clip.shotDuration > 0
+            ? clip.shotDuration
+            : remainingTargetDuration / Math.max(1, remainingClips.length));
           if (shotDuration <= 0) return false;
           const adjustedPlaybackRate = calculateSequentialVideoPlaybackRate(clip.duration, shotDuration);
           clip.shotDuration = shotDuration;
