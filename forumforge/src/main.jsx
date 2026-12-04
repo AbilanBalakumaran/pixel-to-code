@@ -645,9 +645,13 @@ function App() {
       updateProviderState(data);
       setTab('analysis');
       setStage('analyze');
-      notify(data.mode === 'gemini'
-        ? data.modelFallback ? `Gemini a répondu via le modèle alternatif ${data.model} · angle éditorial trouvé` : 'Analyse Gemini terminée · angle éditorial trouvé'
-        : 'Analyse démo terminée · angle éditorial trouvé');
+      const providerNames = { gemini: 'Gemini', groq: 'Groq', openai: 'OpenAI', 'cloudflare-workers-ai': 'Cloudflare Workers AI' };
+      const providerName = providerNames[data.provider] || (data.mode === 'gemini' ? 'Gemini' : 'démo');
+      notify(data.mode === 'demo'
+        ? 'Analyse démo terminée · angle éditorial trouvé'
+        : data.mode === 'gemini' && data.modelFallback
+          ? `Gemini a répondu via le modèle alternatif ${data.model} · angle éditorial trouvé`
+          : `Analyse ${providerName} terminée · angle éditorial trouvé`);
     } catch (error) {
       notify(`Analyse impossible : ${error.message || 'connexion au serveur échouée.'}`);
     } finally {
