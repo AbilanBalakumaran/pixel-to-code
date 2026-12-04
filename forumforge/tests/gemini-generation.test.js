@@ -104,6 +104,27 @@ test('analysis honors the new 20-second and five-minute target durations', async
   }
 });
 
+test('analysis keeps revising a four-minute script until it reaches the required word count', async () => {
+  let callCount = 0;
+  const revisionPrompts = [];
+  const response = await withFetch(async (_url, options) => {
+    callCount++;
+    if (callCount > 1) revisionPrompts.push(JSON.parse(options.body).contents[0].parts[0].text);
+    const wordCount = [60, 250, 480, 560][callCount - 1];
+    const payload = callCount === 1
+      ? { anime: 'Naruto', angle: 'A debate', ideas: [], tensions: [], script: uniqueScript(wordCount), suggestedTitle: 'A Naruto Debate' }
+      : { script: uniqueScript(wordCount) };
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(payload) }] } }] });
+  }, () => analyze({ request: request('/api/analyze', { anime: 'Naruto', durationSeconds: 240, sources: [{ title: 'Naruto debate', excerpt: 'A source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key' } }));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(callCount, 4);
+  assert.ok(revisionPrompts[0].includes('at least 537 distinct spoken words'));
+  assert.match(revisionPrompts[1], /revision 2 of 3/);
+  assert.match(revisionPrompts[1], /Aim for 580 words/);
+  assert.ok(countScriptWords(body.analysis.script) >= 537);
+});
+
 test('analysis switches to the alternate Gemini text model after a temporary 503', async () => {
   const modelCalls = [];
   const response = await withFetch(async (url) => {
@@ -181,8 +202,8 @@ test('analysis asks Gemini to develop a short draft with genuinely distinct cont
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(callCount, 2);
-  assert.match(revisionPrompt, /genuinely new context/i);
-  assert.match(revisionPrompt, /add at least 79 genuinely new spoken words/i);
+  assert.match(revisionPrompt, /genuinely new material/i);
+  assert.match(revisionPrompt, /at least 82 distinct spoken words/i);
   assert.match(revisionPrompt, /A short opening/);
   assert.ok(countScriptWords(body.analysis.script) >= minimumNarrationWords(45));
   assert.equal(hasRepeatedNarrationSentences(body.analysis.script), false);
@@ -197,9 +218,9 @@ test('analysis rejects an inadequate revision rather than padding it by repeatin
   }, () => analyze({ request: request('/api/analyze', { anime: 'Naruto', durationSeconds: 45, sources: [{ title: 'Naruto debate', excerpt: 'A source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key' } }));
   const body = await response.json();
   assert.equal(response.status, 422);
-  assert.equal(callCount, 2);
-  assert.match(body.detail, /sans répétition/);
-  assert.match(body.error, /pas produit un script assez long/i);
+  assert.equal(callCount, 4);
+  assert.match(body.detail, /répétitions/);
+  assert.match(body.error, /après plusieurs révisions/i);
   assert.equal(body.analysis.script, '');
 });
 
