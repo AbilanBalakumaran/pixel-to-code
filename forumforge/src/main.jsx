@@ -4,7 +4,7 @@ import './styles.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, preserveSceneImages } from './scene-images.js';
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
-import { attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, preloadSceneVisuals, safeSceneVideo, shouldDrawSceneVideoFrame, validateSceneVideoFile } from './scene-videos.js';
+import { attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_SHOT_SECONDS, preloadSceneVisuals, safeSceneVideo, shouldDrawSceneVideoFrame, validateSceneVideoFile } from './scene-videos.js';
 import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
 import { selectAnimeSources } from '../lib/source-selection.js';
@@ -1077,6 +1077,11 @@ function App() {
       // Pad with silence when the narration is shorter; never cut a sentence
       // when the narration is longer than the requested target.
       const renderDuration = Math.max(audioBuffer.duration, targetDurationSeconds);
+      const videoPlaylist = buildSequentialSceneVideoPlaylist(loadedVisuals, renderDuration);
+      if (videoPlaylist.clips.length && !videoPlaylist.coveragePossible) {
+        const missingClips = videoPlaylist.requiredClipCount - videoPlaylist.clips.length;
+        throw new Error(`Pour couvrir ${Math.ceil(renderDuration)} s avec des plans vidéo de moins de 19 s, sans boucle, il faut au moins ${videoPlaylist.requiredClipCount} clips distincts. ${videoPlaylist.clips.length} clip${videoPlaylist.clips.length > 1 ? 's' : ''} utilisable${videoPlaylist.clips.length > 1 ? 's' : ''} détecté${videoPlaylist.clips.length > 1 ? 's' : ''} : ajoutez ${missingClips} clip${missingClips > 1 ? 's' : ''} vidéo distinct${missingClips > 1 ? 's' : ''} avant de lancer le rendu.`);
+      }
       const renderAudioBuffer = renderDuration > audioBuffer.duration + 0.001
         ? audioContext.createBuffer(audioBuffer.numberOfChannels, Math.ceil(renderDuration * audioBuffer.sampleRate), audioBuffer.sampleRate)
         : audioBuffer;
@@ -1110,15 +1115,15 @@ function App() {
       if (!mimeType) throw new Error('Ce navigateur ne prend pas en charge l’export WebM.');
       recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 5000000 });
       const chunks = [];
-      const videoPlaylist = buildSequentialSceneVideoPlaylist(loadedVisuals, renderDuration);
       let clipQueuePosition = -1;
       let activeClipIndex = -1;
       const failedClipIndexes = new Set();
       let renderFailure = null;
-      let slowestPlaybackRate = videoPlaylist.playbackRate;
+      let slowestPlaybackRate = 1;
       let lastFrameMediaTime = Number.NaN;
       let lastFrameProbeAt = 0;
       let activeClipStartedAt = 0;
+      let activeClipEndAt = 0;
       let unchangedMediaTimeSamples = 0;
       const failRender = (error) => {
         if (renderFailure) return;
@@ -1147,11 +1152,20 @@ function App() {
           const clip = videoPlaylist.clips[++clipQueuePosition];
           if (failedClipIndexes.has(clip.index)) continue;
           const nextMedia = clip.media;
-          const remainingSourceDuration = videoPlaylist.clips.slice(clipQueuePosition)
-            .filter((remaining) => !failedClipIndexes.has(remaining.index))
-            .reduce((total, remaining) => total + remaining.duration, 0);
-          const remainingTargetDuration = Math.max(0.05, renderDuration - seconds + 0.25);
-          const adjustedPlaybackRate = calculateSequentialVideoPlaybackRate(remainingSourceDuration, remainingTargetDuration);
+          const remainingClips = videoPlaylist.clips.slice(clipQueuePosition)
+            .filter((remaining) => !failedClipIndexes.has(remaining.index));
+          const remainingTargetDuration = Math.max(0, renderDuration - seconds);
+          const shotDuration = remainingTargetDuration / remainingClips.length;
+          if (shotDuration > MAX_SCENE_VIDEO_SHOT_SECONDS + 0.000001) {
+            const requiredClips = Math.ceil(remainingTargetDuration / MAX_SCENE_VIDEO_SHOT_SECONDS);
+            const missingClips = requiredClips - remainingClips.length;
+            failRender(new Error(`Le rendu est arrêté : il ne reste que ${remainingClips.length} clip${remainingClips.length > 1 ? 's' : ''} distinct${remainingClips.length > 1 ? 's' : ''} pour ${Math.ceil(remainingTargetDuration)} s, alors qu’il en faut ${requiredClips} pour garder chaque plan sous 19 s. Ajoutez ${missingClips} clip${missingClips > 1 ? 's' : ''} vidéo distinct${missingClips > 1 ? 's' : ''} ; aucun export noir ne sera produit.`));
+            return false;
+          }
+          if (shotDuration <= 0) return false;
+          const adjustedPlaybackRate = calculateSequentialVideoPlaybackRate(clip.duration, shotDuration);
+          clip.shotDuration = shotDuration;
+          clip.playbackRate = adjustedPlaybackRate;
           slowestPlaybackRate = Math.min(slowestPlaybackRate, adjustedPlaybackRate);
           try { nextMedia.currentTime = 0; } catch {}
           nextMedia.muted = true;
@@ -1161,6 +1175,7 @@ function App() {
           activeClipStartedAt = performance.now();
           unchangedMediaTimeSamples = 0;
           activeClipIndex = clip.index;
+          activeClipEndAt = seconds + shotDuration;
           nextMedia.play().catch(() => failedClipIndexes.add(clip.index));
           return true;
         }
@@ -1173,7 +1188,7 @@ function App() {
         if (videoPlaylist.clips.length) {
           if (playClips) {
             let activeMedia = activeClipIndex >= 0 ? loadedVisuals[activeClipIndex].media : null;
-            if (!activeMedia || activeMedia.ended || failedClipIndexes.has(activeClipIndex)) startNextVideo(seconds);
+            if (!activeMedia || activeMedia.ended || failedClipIndexes.has(activeClipIndex) || seconds >= activeClipEndAt - 0.000001) startNextVideo(seconds);
             activeMedia = activeClipIndex >= 0 ? loadedVisuals[activeClipIndex].media : null;
             if (activeMedia && activeVideoIsFrozen(activeMedia, performance.now())) {
               failedClipIndexes.add(activeClipIndex);

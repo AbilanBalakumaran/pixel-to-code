@@ -1,4 +1,6 @@
 export const MAX_SCENE_VIDEO_BYTES = 100 * 1024 * 1024;
+// Leave half a second below the hard 19-second limit for frame-capture jitter.
+export const MAX_SCENE_VIDEO_SHOT_SECONDS = 18.5;
 const VIDEO_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'm4v', 'ogv']);
 
 export function configureOneShotSceneVideo(media) {
@@ -19,7 +21,7 @@ export function calculateSequentialVideoPlaybackRate(sourceDuration, targetDurat
   const source = Number(sourceDuration);
   const target = Number(targetDuration);
   return Number.isFinite(source) && source > 0 && Number.isFinite(target) && target > 0
-    ? source / target
+    ? Math.min(1, source / target)
     : 1;
 }
 
@@ -33,15 +35,39 @@ export function getSequentialPlaylistVisualIndex(videoPlaylist, activeClipIndex,
 }
 
 export function buildSequentialSceneVideoPlaylist(visuals = [], targetDurationSeconds = 0) {
-  const clips = visuals.flatMap((visual, index) => {
+  const seenClipKeys = new Set();
+  const sourceClips = visuals.flatMap((visual, index) => {
     if (visual?.kind !== 'video' || !visual.media) return [];
     const duration = Number(visual.media.duration);
-    return Number.isFinite(duration) && duration > 0 ? [{ index, media: visual.media, duration }] : [];
+    if (!Number.isFinite(duration) || duration <= 0) return [];
+    const clipKey = String(visual.clipKey || '');
+    if (clipKey && seenClipKeys.has(clipKey)) return [];
+    if (clipKey) seenClipKeys.add(clipKey);
+    return [{ index, media: visual.media, duration, clipKey }];
   });
-  const sourceDuration = clips.reduce((total, clip) => total + clip.duration, 0);
+  const sourceDuration = sourceClips.reduce((total, clip) => total + clip.duration, 0);
   const targetDuration = Number(targetDurationSeconds);
-  const playbackRate = clips.length ? calculateSequentialVideoPlaybackRate(sourceDuration, targetDuration) : 1;
-  return { clips, sourceDuration, playbackRate };
+  const requiredClipCount = Number.isFinite(targetDuration) && targetDuration > 0
+    ? Math.ceil(targetDuration / MAX_SCENE_VIDEO_SHOT_SECONDS)
+    : 0;
+  const shotDuration = sourceClips.length && Number.isFinite(targetDuration) && targetDuration > 0
+    ? targetDuration / sourceClips.length
+    : 0;
+  const clips = sourceClips.map((clip) => ({
+    ...clip,
+    shotDuration,
+    playbackRate: calculateSequentialVideoPlaybackRate(clip.duration, shotDuration),
+  }));
+  const playbackRate = clips.length ? sourceDuration / targetDuration : 1;
+  return {
+    clips,
+    sourceDuration,
+    targetDuration,
+    playbackRate: Number.isFinite(playbackRate) && playbackRate > 0 ? playbackRate : 1,
+    requiredClipCount,
+    coveragePossible: clips.length ? clips.length >= requiredClipCount : true,
+    maxShotDuration: MAX_SCENE_VIDEO_SHOT_SECONDS,
+  };
 }
 
 export function validateSceneVideoFile(file) {
@@ -158,7 +184,10 @@ export async function preloadSceneVisuals(scenes, loadImage, loadVideo, concurre
         try {
           const video = await loadVideo(scene.videoUrl);
           if (video && video.videoWidth > 0 && video.videoHeight > 0) {
-            visuals[index] = { kind: 'video', media: video };
+            const clipKey = scene.videoSource === 'sakugabooru' && scene.videoClipId
+              ? `sakugabooru:${scene.videoClipId}`
+              : `url:${scene.videoUrl}`;
+            visuals[index] = { kind: 'video', media: video, clipKey };
             continue;
           }
         } catch {

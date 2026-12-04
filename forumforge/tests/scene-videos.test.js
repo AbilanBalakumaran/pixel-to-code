@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_BYTES,
+  attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_BYTES, MAX_SCENE_VIDEO_SHOT_SECONDS,
   shouldDrawSceneVideoFrame,
   preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile,
 } from '../src/scene-videos.js';
@@ -17,7 +17,7 @@ test('scene clips play once and the final frame is not drawn after playback ends
   assert.equal(shouldDrawSceneVideoFrame(media, true), false);
 });
 
-test('sequential playlist keeps playable videos in order and uses the full available source duration', () => {
+test('sequential playlist keeps playable videos in order and assigns each a bounded shot duration', () => {
   const visuals = [
     { kind: 'video', media: { duration: 3 } },
     { kind: 'image', media: { naturalWidth: 640, naturalHeight: 360 } },
@@ -28,17 +28,54 @@ test('sequential playlist keeps playable videos in order and uses the full avail
   assert.deepEqual(playlist.clips.map(({ index }) => index), [0, 2]);
   assert.equal(playlist.sourceDuration, 8);
   assert.equal(playlist.playbackRate, 0.5);
+  assert.equal(playlist.clips[0].shotDuration, 8);
+  assert.equal(playlist.clips[0].playbackRate, 3 / 8);
+  assert.equal(playlist.clips[1].playbackRate, 5 / 8);
+  assert.equal(playlist.coveragePossible, true);
   assert.equal(buildSequentialSceneVideoPlaylist(visuals, 64).playbackRate, 0.125);
 });
 
-test('49.75 seconds of unique clips cover a four-minute render without looping', () => {
+test('a four-minute render is rejected in preflight when too few distinct clips exist', () => {
   const playlist = buildSequentialSceneVideoPlaylist([
     { kind: 'video', media: { duration: 20 } },
     { kind: 'video', media: { duration: 29.75 } },
   ], 240);
   assert.equal(playlist.sourceDuration, 49.75);
-  assert.equal(playlist.playbackRate, 49.75 / 240);
-  assert.ok(Math.abs(playlist.sourceDuration / playlist.playbackRate - 240) < 1e-9);
+  assert.equal(playlist.requiredClipCount, 13);
+  assert.equal(playlist.coveragePossible, false);
+  assert.equal(playlist.clips.length, 2);
+});
+
+test('the same source clip is counted only once toward the required distinct shots', () => {
+  const playlist = buildSequentialSceneVideoPlaylist([
+    { kind: 'video', media: { duration: 20 }, clipKey: 'sakugabooru:123' },
+    { kind: 'video', media: { duration: 20 }, clipKey: 'sakugabooru:123' },
+    { kind: 'video', media: { duration: 20 }, clipKey: 'sakugabooru:456' },
+  ], 30);
+  assert.deepEqual(playlist.clips.map(({ index }) => index), [0, 2]);
+  assert.equal(playlist.coveragePossible, true);
+});
+
+test('each visible video shot stays below 19 seconds when there are enough distinct clips', () => {
+  const playlist = buildSequentialSceneVideoPlaylist(
+    Array.from({ length: 13 }, () => ({ kind: 'video', media: { duration: 10 } })),
+    240,
+  );
+  assert.equal(playlist.coveragePossible, true);
+  assert.equal(playlist.clips.length, 13);
+  assert.ok(playlist.clips.every((clip) => clip.shotDuration <= MAX_SCENE_VIDEO_SHOT_SECONDS));
+  assert.ok(playlist.clips.every((clip) => clip.shotDuration < 19));
+  assert.ok(playlist.clips.every((clip) => clip.playbackRate === 10 / clip.shotDuration));
+});
+
+test('long source clips are trimmed at natural speed rather than sped up past the shot limit', () => {
+  const playlist = buildSequentialSceneVideoPlaylist(
+    Array.from({ length: 13 }, () => ({ kind: 'video', media: { duration: 45 } })),
+    240,
+  );
+  assert.equal(playlist.coveragePossible, true);
+  assert.ok(playlist.clips.every((clip) => clip.playbackRate === 1));
+  assert.ok(playlist.clips.every((clip) => clip.shotDuration < 19));
 });
 
 test('sequential playlist uses natural speed when no video clips are available', () => {
@@ -52,6 +89,10 @@ test('playback-rate calculations can retime remaining distinct clips after a ski
   assert.equal(calculateSequentialVideoPlaybackRate(2.9, 14), 2.9 / 14);
   assert.equal(calculateSequentialVideoPlaybackRate(0, 14), 1);
   assert.ok(calculateSequentialVideoPlaybackRate(2.9, 14) < 0.25);
+  assert.equal(calculateSequentialVideoPlaybackRate(30, 14), 1);
+  const remainingTarget = 230;
+  const remainingClipCount = 13;
+  assert.ok(remainingTarget / remainingClipCount < MAX_SCENE_VIDEO_SHOT_SECONDS);
 });
 
 test('a video is marked stalled by its media clock, not by an intentionally static frame', () => {
