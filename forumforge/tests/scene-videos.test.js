@@ -17,7 +17,7 @@ test('scene clips play once and the final frame is not drawn after playback ends
   assert.equal(shouldDrawSceneVideoFrame(media, true), false);
 });
 
-test('sequential playlist keeps playable videos in order and avoids extreme slow motion', () => {
+test('sequential playlist keeps playable videos in order and uses the full available source duration', () => {
   const visuals = [
     { kind: 'video', media: { duration: 3 } },
     { kind: 'image', media: { naturalWidth: 640, naturalHeight: 360 } },
@@ -28,7 +28,17 @@ test('sequential playlist keeps playable videos in order and avoids extreme slow
   assert.deepEqual(playlist.clips.map(({ index }) => index), [0, 2]);
   assert.equal(playlist.sourceDuration, 8);
   assert.equal(playlist.playbackRate, 0.5);
-  assert.equal(buildSequentialSceneVideoPlaylist(visuals, 64).playbackRate, 0.25);
+  assert.equal(buildSequentialSceneVideoPlaylist(visuals, 64).playbackRate, 0.125);
+});
+
+test('49.75 seconds of unique clips cover a four-minute render without looping', () => {
+  const playlist = buildSequentialSceneVideoPlaylist([
+    { kind: 'video', media: { duration: 20 } },
+    { kind: 'video', media: { duration: 29.75 } },
+  ], 240);
+  assert.equal(playlist.sourceDuration, 49.75);
+  assert.equal(playlist.playbackRate, 49.75 / 240);
+  assert.ok(Math.abs(playlist.sourceDuration / playlist.playbackRate - 240) < 1e-9);
 });
 
 test('sequential playlist uses natural speed when no video clips are available', () => {

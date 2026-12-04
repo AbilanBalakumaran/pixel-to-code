@@ -1,14 +1,8 @@
+import { cleanNarration } from './narration.js';
 import { spokenNarration } from './narration-text.js';
 
 export const DEFAULT_NARRATION_WPM = 140;
 const DEFAULT_WPM = DEFAULT_NARRATION_WPM;
-const BRIDGES = [
-  'That distinction is worth staying with for a moment.',
-  'Look at the debate from another angle, and the same tension appears again.',
-  'This is where the subject becomes more precise for the audience.',
-  'The important point is not to force one answer, but to understand what the argument reveals.',
-  'Returning to that detail helps us see why people continue to discuss it.',
-];
 
 export function targetWordCount(durationSeconds, wordsPerMinute = DEFAULT_WPM) {
   const seconds = Number(durationSeconds);
@@ -40,72 +34,38 @@ export function countScriptWords(script) {
   return (String(script || '').match(/[\p{L}\p{N}]+(?:[’'.-][\p{L}\p{N}]+)*/gu) || []).length;
 }
 
-function takeWords(text, limit) {
-  const words = String(text || '').trim().split(/\s+/u).filter(Boolean);
-  return words.slice(0, Math.max(0, limit)).join(' ');
-}
-
-export function extendScriptToMinimumWords(script, minimumWords) {
-  const cleaned = spokenNarration(script);
-  const sentences = cleaned.split(/\n+/u).map((sentence) => sentence.trim()).filter(Boolean);
-  if (!sentences.length) return '';
-  const target = Math.max(1, Math.ceil(Number(minimumWords) || 1));
-  const existingWords = countScriptWords(cleaned);
-  if (existingWords >= target) return cleaned;
-  const output = [...sentences];
-  let words = existingWords;
-  let cursor = 0;
-  let bridgeIndex = 0;
-  while (words < target) {
-    const addition = `${BRIDGES[bridgeIndex % BRIDGES.length]} ${sentences[cursor % sentences.length]}`;
-    output.push(addition);
-    words += countScriptWords(addition);
-    cursor += 1;
-    bridgeIndex += 1;
+export function hasRepeatedNarrationSentences(script) {
+  const seen = new Set();
+  for (const sentence of cleanNarration(script)) {
+    const normalized = sentence.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    if (countScriptWords(normalized) < 4) continue;
+    if (seen.has(normalized)) return true;
+    seen.add(normalized);
   }
-  return output.join('\n\n');
+  return false;
 }
 
 /**
- * The no-key demo path still needs to honour the requested speaking time.
- * It keeps the original narration intact, trims it for short targets, and
- * expands it with clearly signposted, topic-neutral analysis instead of adding
- * silence or silently returning the same short demo script for every duration.
+ * Adapt the demonstration text only by trimming it for short targets. It never
+ * pads a narration by cycling through the same sentences; long targets must be
+ * met by genuinely generated content.
  */
 export function adaptScriptToDuration(script, durationSeconds, wordsPerMinute = DEFAULT_WPM) {
   const cleaned = spokenNarration(script);
-  const sentences = cleaned.split(/\n+/u).map((sentence) => sentence.trim()).filter(Boolean);
-  if (!sentences.length) return '';
+  if (!cleaned) return '';
+  const sentences = cleanNarration(cleaned);
   const target = targetWordCount(durationSeconds, wordsPerMinute);
   const baseWords = countScriptWords(cleaned);
-  if (baseWords >= target * 0.9) {
-    const kept = [];
-    let words = 0;
-    for (const sentence of sentences) {
-      const next = countScriptWords(sentence);
-      if (kept.length && words + next > target * 1.08) break;
-      kept.push(sentence);
-      words += next;
-      if (words >= target * 0.9) break;
-    }
-    return kept.join(' ');
-  }
+  if (baseWords <= target * 1.08) return cleaned;
 
-  const output = [...sentences];
-  let words = countScriptWords(output.join(' '));
-  let cursor = 0;
-  let bridgeIndex = 0;
-  while (words < target * 0.96) {
-    const sentence = sentences[cursor % sentences.length];
-    const bridge = BRIDGES[bridgeIndex % BRIDGES.length];
-    const addition = `${bridge} ${sentence}`;
-    const remaining = Math.ceil(target * 1.08) - words;
-    const boundedAddition = takeWords(addition, remaining);
-    output.push(boundedAddition);
-    words += countScriptWords(boundedAddition);
-    if (!boundedAddition) break;
-    cursor += 1;
-    bridgeIndex += 1;
+  const kept = [];
+  let words = 0;
+  for (const sentence of sentences) {
+    const next = countScriptWords(sentence);
+    if (kept.length && words + next > target * 1.08) break;
+    kept.push(sentence);
+    words += next;
+    if (words >= target * 0.9) break;
   }
-  return output.join(' ');
+  return kept.join(' ');
 }

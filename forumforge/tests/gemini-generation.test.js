@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { onRequestPost as analyze } from '../functions/api/analyze.js';
 import { onRequestPost as voice } from '../functions/api/voice.js';
-import { countScriptWords, minimumNarrationWords } from '../lib/script-duration.js';
+import { countScriptWords, hasRepeatedNarrationSentences, minimumNarrationWords } from '../lib/script-duration.js';
 
 const request = (path, body) => new Request(`https://forumforge.test${path}`, {
   method: 'POST',
@@ -16,6 +16,8 @@ async function withFetch(fetchImpl, operation) {
   try { return await operation(); } finally { globalThis.fetch = original; }
 }
 
+const uniqueScript = (wordCount) => Array.from({ length: wordCount }, (_, index) => `idea${index + 1}`).join(' ') + '.';
+
 test('analysis uses one current default text model without first fetching the full model catalog', async () => {
   let callCount = 0;
   let lastPrompt = '';
@@ -26,14 +28,14 @@ test('analysis uses one current default text model without first fetching the fu
     const payload = JSON.parse(options.body);
     assert.equal(payload.generationConfig.responseMimeType, 'application/json');
     lastPrompt = payload.contents[0].parts[0].text;
-    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ anime: 'Naruto', angle: 'A debate', ideas: [], tensions: [], script: 'HOOK\nA test script', suggestedTitle: 'Why Naruto Fans Still Debate This Ending' }) }] } }] });
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ anime: 'Naruto', angle: 'A debate', ideas: [], tensions: [], script: uniqueScript(minimumNarrationWords(45)), suggestedTitle: 'Why Naruto Fans Still Debate This Ending' }) }] } }] });
   }, () => analyze({ request: request('/api/analyze', { anime: 'Naruto', durationSeconds: 45, sources: [{ title: 'Naruto debate', excerpt: 'A source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key', GEMINI_MODEL: 'gemini-2.5-flash' } }));
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.model, 'gemini-3.5-flash-lite');
   assert.equal(body.analysis.anime, 'Naruto');
   assert.ok(countScriptWords(body.analysis.script) >= minimumNarrationWords(45));
-  assert.match(body.analysis.script, /A test script/);
+  assert.equal(hasRepeatedNarrationSentences(body.analysis.script), false);
   assert.equal(body.analysis.suggestedTitle, 'Why Naruto Fans Still Debate This Ending');
   assert.match(lastPrompt, /45 seconds/);
   assert.match(lastPrompt, /about 105 spoken words/);
@@ -47,7 +49,7 @@ test('analysis honors the new 20-second and five-minute target durations', async
     let lastPrompt = '';
     const response = await withFetch(async (_url, options) => {
       lastPrompt = JSON.parse(options.body).contents[0].parts[0].text;
-      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ anime: 'Naruto', angle: 'A debate', ideas: [], tensions: [], script: 'A test script', suggestedTitle: 'A Naruto Debate' }) }] } }] });
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ anime: 'Naruto', angle: 'A debate', ideas: [], tensions: [], script: uniqueScript(minimumNarrationWords(durationSeconds)), suggestedTitle: 'A Naruto Debate' }) }] } }] });
     }, () => analyze({ request: request('/api/analyze', { anime: 'Naruto', durationSeconds, sources: [{ title: 'Naruto debate', excerpt: 'A source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key' } }));
     assert.equal(response.status, 200);
     assert.match(lastPrompt, new RegExp(`${durationSeconds} seconds`));
@@ -55,6 +57,46 @@ test('analysis honors the new 20-second and five-minute target durations', async
     const body = await response.json();
     assert.ok(countScriptWords(body.analysis.script) >= minimumNarrationWords(durationSeconds));
   }
+});
+
+test('analysis asks Gemini to develop a short draft with genuinely distinct content', async () => {
+  let callCount = 0;
+  let revisionPrompt = '';
+  const response = await withFetch(async (_url, options) => {
+    callCount++;
+    const prompt = JSON.parse(options.body).contents[0].parts[0].text;
+    if (callCount === 1) return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ anime: 'Naruto', angle: 'A debate', ideas: [], tensions: [], script: 'A short opening.', suggestedTitle: 'A Naruto Debate' }) }] } }] });
+    revisionPrompt = prompt;
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ script: uniqueScript(minimumNarrationWords(45)) }) }] } }] });
+  }, () => analyze({ request: request('/api/analyze', { anime: 'Naruto', durationSeconds: 45, sources: [{ title: 'Naruto debate', excerpt: 'A source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key' } }));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(callCount, 2);
+  assert.match(revisionPrompt, /genuinely new context/i);
+  assert.match(revisionPrompt, /A short opening/);
+  assert.ok(countScriptWords(body.analysis.script) >= minimumNarrationWords(45));
+  assert.equal(hasRepeatedNarrationSentences(body.analysis.script), false);
+});
+
+test('analysis rejects an inadequate revision rather than padding it by repeating sentences', async () => {
+  let callCount = 0;
+  const response = await withFetch(async () => {
+    callCount++;
+    const script = callCount === 1 ? 'A short opening.' : 'The same point matters for every fan. The same point matters for every fan.';
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ anime: 'Naruto', angle: 'A debate', ideas: [], tensions: [], script, suggestedTitle: 'A Naruto Debate' }) }] } }] });
+  }, () => analyze({ request: request('/api/analyze', { anime: 'Naruto', durationSeconds: 45, sources: [{ title: 'Naruto debate', excerpt: 'A source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key' } }));
+  const body = await response.json();
+  assert.equal(response.status, 502);
+  assert.equal(callCount, 2);
+  assert.match(body.detail, /sans répétition/);
+  assert.equal(body.analysis.script, '');
+});
+
+test('demo mode reports when it lacks enough distinct narration for a long duration', async () => {
+  const response = await analyze({ request: request('/api/analyze', { anime: 'Naruto', durationSeconds: 300, sources: [{ title: 'Naruto debate', excerpt: 'A source excerpt' }] }), env: {} });
+  const body = await response.json();
+  assert.equal(response.status, 422);
+  assert.match(body.error, /ne sera pas répété/i);
 });
 
 test('analysis returns a bounded timeout message and does not invent a fallback script', async () => {

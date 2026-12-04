@@ -32,7 +32,7 @@ export function buildSequentialSceneVideoPlaylist(visuals = [], targetDurationSe
   const sourceDuration = clips.reduce((total, clip) => total + clip.duration, 0);
   const targetDuration = Number(targetDurationSeconds);
   const playbackRate = clips.length && Number.isFinite(targetDuration) && targetDuration > 0
-    ? Math.max(0.25, sourceDuration / targetDuration)
+    ? sourceDuration / targetDuration
     : 1;
   return { clips, sourceDuration, playbackRate };
 }

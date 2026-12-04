@@ -11,7 +11,7 @@ import { selectAnimeSources } from '../lib/source-selection.js';
 import { containsGeminiRateLimit } from '../lib/gemini-rate-limit.js';
 import { narrationGroups } from '../lib/narration.js';
 import { spokenNarration as cleanNarration } from '../lib/narration-text.js';
-import { countScriptWords, DEFAULT_NARRATION_WPM, extendScriptToMinimumWords, meetsMinimumVoiceDuration, minimumNarrationWords, minimumVoiceDurationSeconds } from '../lib/script-duration.js';
+import { countScriptWords, DEFAULT_NARRATION_WPM, meetsMinimumVoiceDuration, minimumNarrationWords, minimumVoiceDurationSeconds } from '../lib/script-duration.js';
 import { assembleSentenceAudio, encodeMonoWav, shotAtTime } from './audio-timeline.js';
 import { buildNarrationScenes, avoidAdjacentDuplicates } from './narration-scenes.js';
 import { imageMotionRect } from './image-motion.js';
@@ -531,7 +531,7 @@ function App() {
     setBusy(true);
     notify('Analyse éditoriale · extraction des tensions et raisonnements');
     try {
-      const response = await fetch('/api/analyze', { method: 'POST', signal: AbortSignal.timeout(35_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: selectedSources, anime: anime.title.trim(), durationSeconds: targetDurationSeconds }) });
+      const response = await fetch('/api/analyze', { method: 'POST', signal: AbortSignal.timeout(70_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: selectedSources, anime: anime.title.trim(), durationSeconds: targetDurationSeconds }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error([data.error, data.detail].filter(Boolean).join(' — ') || `Erreur d’analyse (${response.status}).`);
       setAnalysis(data.analysis || DEMO_ANALYSIS);
@@ -575,7 +575,9 @@ function App() {
     let spokenText = cleanNarration(script);
     const requiredVoiceSeconds = minimumVoiceDurationSeconds(targetDurationSeconds);
     const minimumWords = minimumNarrationWords(targetDurationSeconds);
-    spokenText = extendScriptToMinimumWords(spokenText, minimumWords);
+    if (countScriptWords(spokenText) < minimumWords) {
+      return notify(`Le script contient ${countScriptWords(spokenText)} mots ; il en faut au moins ${minimumWords} pour cette durée. Il ne sera pas répété automatiquement : ajoutez des idées distinctes ou choisissez une durée plus courte.`);
+    }
     let groups = narrationGroups(spokenText);
     if (!groups.length) return notify('Écrivez la narration avant de générer la voix off.');
     const epoch = imageEpoch.current;
@@ -587,10 +589,6 @@ function App() {
     setVoiceReady(false);
     setVoiceArchiveSaved(false);
     setVoiceProgress(`0 / ${groups.length} phrases`);
-    if (spokenText !== cleanNarration(script)) {
-      setScript(spokenText);
-      notify(`Narration complétée à ${minimumWords} mots minimum pour viser au moins ${requiredVoiceSeconds} s de voix.`);
-    }
     try {
       audioContext = new AudioContext({ sampleRate: 24000 });
       let tracks = new Array(groups.length);
@@ -654,35 +652,8 @@ function App() {
       if (failed) throw failed.reason;
       if (epoch !== imageEpoch.current) return;
       let assembled = assembleSentenceAudio(tracks);
-      let correctionPasses = 0;
-      while (assembled.duration < requiredVoiceSeconds && correctionPasses < 2) {
-        const currentWords = countScriptWords(spokenText);
-        const measuredWordsPerMinute = currentWords / Math.max(0.01, assembled.duration) * 60;
-        const desiredWords = Math.max(currentWords + 10, Math.ceil(measuredWordsPerMinute * (requiredVoiceSeconds + 4) / 60));
-        const expandedText = extendScriptToMinimumWords(spokenText, desiredWords);
-        if (expandedText === spokenText) break;
-        spokenText = expandedText;
-        setScript(spokenText);
-        groups = narrationGroups(spokenText);
-        tracks = new Array(groups.length);
-        let correctionCursor = 0;
-        let correctionCompleted = 0;
-        const correctionWorker = async () => {
-          while (correctionCursor < groups.length && !controller.signal.aborted) {
-            const index = correctionCursor++;
-            tracks[index] = await requestTrack(groups[index], generationProvider);
-            correctionCompleted++;
-            if (epoch === imageEpoch.current) setVoiceProgress(`Ajustement audio · ${correctionCompleted} / ${groups.length}`);
-          }
-        };
-        const correctionResults = await Promise.allSettled(Array.from({ length: Math.min(2, groups.length) }, () => correctionWorker()));
-        const correctionFailure = correctionResults.find((result) => result.status === 'rejected');
-        if (correctionFailure) throw correctionFailure.reason;
-        assembled = assembleSentenceAudio(tracks);
-        correctionPasses++;
-      }
       if (!meetsMinimumVoiceDuration(assembled.duration, targetDurationSeconds)) {
-        throw new Error(`La voix générée couvre ${Math.floor(assembled.duration)} s au lieu des ${requiredVoiceSeconds} s minimum. Le rendu est bloqué pour éviter de remplacer la narration manquante par du silence.`);
+        throw new Error(`La voix couvre ${Math.floor(assembled.duration)} s au lieu des ${requiredVoiceSeconds} s minimum. Le texte n’a pas été répété ; développez-le avec des idées distinctes ou choisissez une durée plus courte.`);
       }
       const blob = new Blob([encodeMonoWav(assembled.samples, assembled.sampleRate)], { type: 'audio/wav' });
       let archivedAudio = false;
@@ -1047,10 +1018,11 @@ function App() {
     let animationFrame;
     let stopTimer;
     let watchdogTimer;
+    let visibilityHandler;
     let musicUnavailable = false;
     let loadedVisuals = [];
     setRenderingVideo(true);
-    notify('Rendu vidéo · clips enchaînés sans boucle, avec détection des images figées.');
+    notify('Rendu vidéo · clips enchaînés sans boucle. Gardez cet onglet au premier plan jusqu’à la fin de l’export.');
     try {
       audioContext = new AudioContext();
       await audioContext.resume();
@@ -1151,9 +1123,10 @@ function App() {
       let lastFrameProbeAt = 0;
       let lastFrameMediaTime = Number.NaN;
       let unchangedMediaTimeSamples = 0;
+      const visualFreezeThresholdMs = Math.max(1000, 250 / Math.max(0.01, videoPlaylist.playbackRate));
       const activeVideoIsFrozen = (media, now) => {
         if (!freezeProbeContext) return false;
-        if (now - lastFrameProbeAt < 250) return isSceneVideoFrameStalled(activeFrameSignature, activeFrameSignature, activeFrameChangedAt, now);
+        if (now - lastFrameProbeAt < 250) return isSceneVideoFrameStalled(activeFrameSignature, activeFrameSignature, activeFrameChangedAt, now, visualFreezeThresholdMs);
         lastFrameProbeAt = now;
         if (!media.paused && !media.ended && Number.isFinite(media.currentTime)) {
           if (Number.isFinite(lastFrameMediaTime) && media.currentTime <= lastFrameMediaTime + 0.01) unchangedMediaTimeSamples += 1;
@@ -1179,7 +1152,7 @@ function App() {
             activeFrameChangedAt = now;
             return false;
           }
-          return isSceneVideoFrameStalled(activeFrameSignature, nextSignature, activeFrameChangedAt, now);
+          return isSceneVideoFrameStalled(activeFrameSignature, nextSignature, activeFrameChangedAt, now, visualFreezeThresholdMs);
         } catch { return false; }
       };
       const startNextVideo = () => {
@@ -1263,15 +1236,24 @@ function App() {
         drawSukiWatermark(context, canvas.width, canvas.height);
       };
       draw(0, false); // Capture a populated first frame, never a black canvas.
+      let renderInterruptedError = null;
       const videoReady = new Promise((resolve, reject) => {
         recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
         recorder.onstop = () => {
+          if (renderInterruptedError) return reject(renderInterruptedError);
           const blob = new Blob(chunks, { type: mimeType });
           if (blob.size) resolve(blob);
           else reject(new Error('Le navigateur a produit un fichier vidéo vide. Relancez le rendu.'));
         };
         recorder.onerror = () => reject(new Error('Le navigateur a interrompu le rendu vidéo.'));
       });
+      if (document.hidden) throw new Error('L’onglet est déjà en arrière-plan. Revenez dans ForumForge avant de lancer le rendu vidéo.');
+      visibilityHandler = () => {
+        if (!document.hidden || recorder.state === 'inactive') return;
+        renderInterruptedError = new Error('Le rendu a été interrompu parce que l’onglet ForumForge est passé en arrière-plan. Relancez-le en gardant cet onglet visible pour éviter une image figée.');
+        recorder.stop();
+      };
+      document.addEventListener('visibilitychange', visibilityHandler);
       recorder.start();
       const started = audioContext.currentTime;
       if (musicSource && musicGain) {
@@ -1360,6 +1342,7 @@ function App() {
       const uncoveredVideoSeconds = videoPlaylist.clips.length ? Math.max(0, renderDuration - estimatedVideoCoverage) : 0;
       const renderWarnings = [];
       if (failedClipIndexes.size) renderWarnings.push(`${failedClipIndexes.size} rush(s) figé(s) ou illisible(s) ont été ignorés.`);
+      if (videoPlaylist.clips.length && videoPlaylist.playbackRate < 0.25) renderWarnings.push(`Les rushs couvrent la vidéo à ${videoPlaylist.playbackRate.toFixed(2)}× pour atteindre toute la durée demandée, sans boucle.`);
       if (uncoveredVideoSeconds > 0.5) renderWarnings.push(`Les rushs utilisables ne couvrent pas les ${uncoveredVideoSeconds.toFixed(1)} dernières secondes : aucun clip ni image ne sera bouclé ou figé. Ajoutez des extraits pour couvrir toute la narration.`);
       const readyMessage = musicUnavailable
         ? 'Vidéo prête ; la piste musicale n’a pas pu être chargée, la voix est conservée.'
@@ -1372,6 +1355,7 @@ function App() {
       if (animationFrame) cancelAnimationFrame(animationFrame);
       if (stopTimer) window.clearTimeout(stopTimer);
       if (watchdogTimer) window.clearTimeout(watchdogTimer);
+      if (visibilityHandler) document.removeEventListener('visibilitychange', visibilityHandler);
       if (recorder && recorder.state !== 'inactive') recorder.stop();
       for (const visual of loadedVisuals) if (visual?.kind === 'video') visual.media.pause();
       stream?.getTracks().forEach((track) => track.stop());
@@ -1588,7 +1572,7 @@ function App() {
     setBusy(true);
     try {
       const [analysisResponse, articleImagesResponse] = await Promise.all([
-        fetch('/api/analyze', { method: 'POST', signal: AbortSignal.timeout(35_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: [source], anime: anime.title, durationSeconds: targetDurationSeconds }) }),
+        fetch('/api/analyze', { method: 'POST', signal: AbortSignal.timeout(70_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: [source], anime: anime.title, durationSeconds: targetDurationSeconds }) }),
         fetch('/api/article-images', { method: 'POST', signal: AbortSignal.timeout(15_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: source.url }) }).catch(() => null),
       ]);
       if (!analysisResponse.ok) {
