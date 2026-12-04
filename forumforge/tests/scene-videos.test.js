@@ -78,13 +78,13 @@ test('each visible video shot stays below 19 seconds when there are enough disti
   assert.ok(playlist.clips.every((clip) => clip.playbackRate === 10 / clip.shotDuration));
 });
 
-test('long source clips are trimmed at natural speed rather than sped up past the shot limit', () => {
+test('long source clips are accelerated to fit the shot duration', () => {
   const playlist = buildSequentialSceneVideoPlaylist(
     Array.from({ length: 13 }, () => ({ kind: 'video', media: { duration: 45 } })),
     240,
   );
   assert.equal(playlist.coveragePossible, true);
-  assert.ok(playlist.clips.every((clip) => clip.playbackRate === 1));
+  assert.ok(playlist.clips.every((clip) => clip.playbackRate === 45 / clip.shotDuration));
   assert.ok(playlist.clips.every((clip) => clip.shotDuration < 19));
 });
 
@@ -99,7 +99,7 @@ test('playback-rate calculations can retime remaining distinct clips after a ski
   assert.equal(calculateSequentialVideoPlaybackRate(2.9, 14), 2.9 / 14);
   assert.equal(calculateSequentialVideoPlaybackRate(0, 14), 1);
   assert.ok(calculateSequentialVideoPlaybackRate(2.9, 14) < 0.25);
-  assert.equal(calculateSequentialVideoPlaybackRate(30, 14), 1);
+  assert.equal(calculateSequentialVideoPlaybackRate(30, 14), 30 / 14);
   const remainingTarget = 230;
   const remainingClipCount = 13;
   assert.ok(remainingTarget / remainingClipCount < MAX_SCENE_VIDEO_SHOT_SECONDS);

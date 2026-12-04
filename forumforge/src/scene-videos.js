@@ -21,7 +21,7 @@ export function calculateSequentialVideoPlaybackRate(sourceDuration, targetDurat
   const source = Number(sourceDuration);
   const target = Number(targetDuration);
   return Number.isFinite(source) && source > 0 && Number.isFinite(target) && target > 0
-    ? Math.min(1, source / target)
+    ? source / target
     : 1;
 }
 
