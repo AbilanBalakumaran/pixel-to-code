@@ -4,7 +4,7 @@ import './styles.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, preserveSceneImages } from './scene-images.js';
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
-import { preloadSceneImages } from './video-images.js';
+import { attachSceneVideo, clearSceneVideo, hasSceneVisual, preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile } from './scene-videos.js';
 import { selectAnimeSources } from '../lib/source-selection.js';
 import { containsGeminiRateLimit } from '../lib/gemini-rate-limit.js';
 import { narrationGroups } from '../lib/narration.js';
@@ -201,6 +201,7 @@ function App() {
   const [toast, setToast] = useState('');
   const [activeScene, setActiveScene] = useState(2);
   const [scenes, setScenes] = useState(SCENES);
+  const sceneVideoObjectUrls = useRef(new Set());
   const [view, setView] = useState('studio');
   const [section, setSection] = useState('subjects');
   const [anime, setAnime] = useState(EMPTY_ANIME);
@@ -270,6 +271,11 @@ function App() {
   }, [toast]);
 
   useEffect(() => () => { window.speechSynthesis?.cancel(); if (voiceAudioUrl) URL.revokeObjectURL(voiceAudioUrl); }, [voiceAudioUrl]);
+
+  useEffect(() => () => {
+    for (const url of sceneVideoObjectUrls.current) URL.revokeObjectURL(url);
+    sceneVideoObjectUrls.current.clear();
+  }, []);
 
   useEffect(() => {
     if (!videoUrl || !thumbnailImages.length || !videoTitle.trim()) {
@@ -364,7 +370,7 @@ function App() {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, scenes, stage, anime, animeManuallySelected: animeManuallySelected.current, scriptReady, targetDurationSeconds, voiceProvider, generationHistory: generationHistory.slice(0, 15), imageUseHistory, musicVolume }));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, scenes: scenes.map(safeSceneVideo), stage, anime, animeManuallySelected: animeManuallySelected.current, scriptReady, targetDurationSeconds, voiceProvider, generationHistory: generationHistory.slice(0, 15), imageUseHistory, musicVolume }));
     } catch {
       // Le studio reste utilisable même si le navigateur bloque le stockage local.
     }
@@ -396,6 +402,15 @@ function App() {
     setScenes((current) => current.map((scene) => scene.id === id ? { ...scene, [field]: value } : scene));
   }
 
+  function releaseSceneVideoUrls(sceneList = scenes) {
+    for (const scene of sceneList) {
+      if (scene.videoUrl?.startsWith('blob:')) {
+        URL.revokeObjectURL(scene.videoUrl);
+        sceneVideoObjectUrls.current.delete(scene.videoUrl);
+      }
+    }
+  }
+
   function scenesForApi() {
     return scenes.map((scene) => ({ ...scene, imageUrl: String(scene.imageUrl || '').startsWith('data:') ? '' : scene.imageUrl }));
   }
@@ -419,6 +434,7 @@ function App() {
     setSourceUpdatedAt('');
     setSourceStatus('');
     setSourceSearchStarted(false);
+    releaseSceneVideoUrls();
     setScenes(preserveSceneImages(SCENES.map(resetSceneImage), currentAnime.title, { requireTagMatch: true }));
     setView('studio');
     setSection('production');
@@ -452,7 +468,8 @@ function App() {
     setReplacingSceneIds(new Set());
     setImageSearchBusy(false);
     setImageSearchDone(false);
-    setScenes((current) => preserveSceneImages(current.map(resetSceneImage), title, { requireTagMatch: true }));
+    releaseSceneVideoUrls();
+    setScenes((current) => preserveSceneImages(current.map((scene) => resetSceneImage(clearSceneVideo(scene))), title, { requireTagMatch: true }));
     setAnime((current) => ({ ...current, title, coverUrl: animeIdentity(title) === animeIdentity(DEMO_ANIME.title) ? DEMO_ANIME.coverUrl : '' }));
     setQuery((current) => `${title} — ${current.split(' — ').slice(1).join(' — ') || 'anime forum discussion'}`);
     setSources([]);
@@ -705,7 +722,15 @@ function App() {
       const animeKey = animeIdentity(anime.title);
       const previouslyUsedImages = imageUseHistory[animeKey] || [];
       const generationSeed = previouslyUsedImages.length + generationHistory.filter((item) => animeIdentity(item.anime) === animeKey).length;
-      setScenes(buildNarrationScenes(assembled.timeline, scenes, anime.title, { excludeImageUrls: previouslyUsedImages, seed: generationSeed }));
+      const nextScenes = buildNarrationScenes(assembled.timeline, scenes, anime.title, { excludeImageUrls: previouslyUsedImages, seed: generationSeed });
+      const retainedVideoUrls = new Set(nextScenes.map((scene) => scene.videoUrl).filter(Boolean));
+      for (const url of sceneVideoObjectUrls.current) {
+        if (!retainedVideoUrls.has(url)) {
+          URL.revokeObjectURL(url);
+          sceneVideoObjectUrls.current.delete(url);
+        }
+      }
+      setScenes(nextScenes);
       setImageSearchDone(false);
       setVideoUrl('');
       setVoiceReady(true);
@@ -954,6 +979,41 @@ function App() {
     }));
   }
 
+  function uploadSceneVideo(id, event) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+    const validation = validateSceneVideoFile(file);
+    if (!validation.ok) {
+      return notify(validation.reason === 'file_too_large'
+        ? 'Clip trop volumineux. La limite est de 100 Mo par scène.'
+        : 'Format vidéo non pris en charge. Choisissez un MP4, WebM, MOV, M4V ou OGV.');
+    }
+    const currentScene = scenes.find((scene) => scene.id === id);
+    if (!currentScene) return;
+    if (currentScene.videoUrl?.startsWith('blob:')) {
+      URL.revokeObjectURL(currentScene.videoUrl);
+      sceneVideoObjectUrls.current.delete(currentScene.videoUrl);
+    }
+    const videoUrl = URL.createObjectURL(file);
+    sceneVideoObjectUrls.current.add(videoUrl);
+    setScenes((current) => current.map((scene) => scene.id === id ? attachSceneVideo(scene, videoUrl, file) : scene));
+    setImagesValidated(false);
+    setVideoUrl('');
+    notify(`Extrait ajouté à la scène ${id} · il sera lu sans son et bouclé si nécessaire.`);
+  }
+
+  function removeSceneVideo(id) {
+    const currentScene = scenes.find((scene) => scene.id === id);
+    if (currentScene?.videoUrl?.startsWith('blob:')) {
+      URL.revokeObjectURL(currentScene.videoUrl);
+      sceneVideoObjectUrls.current.delete(currentScene.videoUrl);
+    }
+    setScenes((current) => current.map((scene) => scene.id === id ? clearSceneVideo(scene) : scene));
+    setImagesValidated(false);
+    setVideoUrl('');
+  }
+
   async function generateVideo() {
     if (renderingVideo) return;
     if (!voiceReady || !voiceAudioUrl || !voiceTimeline.length) return notify('Régénérez la voix off pour synchroniser chaque phrase avec son image.');
@@ -969,6 +1029,7 @@ function App() {
     let stopTimer;
     let watchdogTimer;
     let musicUnavailable = false;
+    let loadedVisuals = [];
     setRenderingVideo(true);
     notify('Rendu vidéo · une image par phrase avec zooms et déplacements doux.');
     try {
@@ -1003,7 +1064,22 @@ function App() {
         }));
         return imagePromises.get(url);
       };
-      const loadedImages = await preloadSceneImages(scenes, loadImage, 4);
+      const loadVideo = (url) => new Promise((resolve) => {
+        const candidate = document.createElement('video');
+        candidate.muted = true;
+        candidate.defaultMuted = true;
+        candidate.playsInline = true;
+        candidate.loop = true;
+        candidate.preload = 'auto';
+        const release = () => { candidate.pause(); candidate.removeAttribute('src'); candidate.load(); };
+        const timer = setTimeout(() => { candidate.onloadeddata = null; candidate.onerror = null; release(); resolve(null); }, 15000);
+        const finish = (result) => { clearTimeout(timer); if (!result) release(); resolve(result); };
+        candidate.onloadeddata = () => finish(candidate);
+        candidate.onerror = () => finish(null);
+        candidate.src = url;
+        candidate.load();
+      });
+      loadedVisuals = await preloadSceneVisuals(scenes, loadImage, loadVideo, 4);
       const audioBuffer = await audioContext.decodeAudioData(await (await fetch(voiceAudioUrl)).arrayBuffer());
       // The narration duration is measured from the generated voice, but the
       // exported film must also respect the duration selected in the wizard.
@@ -1043,14 +1119,33 @@ function App() {
       if (!mimeType) throw new Error('Ce navigateur ne prend pas en charge l’export WebM.');
       recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 5000000 });
       const chunks = [];
-      const draw = (seconds) => {
+      let activeClipIndex = -1;
+      const draw = (seconds, playClips = true) => {
         const { index, progress } = shotAtTime(voiceTimeline, seconds);
-        const image = loadedImages[index];
-        const { x, y, width, height } = imageMotionRect(image.width, image.height, canvas.width, canvas.height, progress, index);
-        context.drawImage(image, x, y, width, height);
+        const visual = loadedVisuals[index];
+        const media = visual.media;
+        const sourceWidth = visual.kind === 'video' ? media.videoWidth : media.naturalWidth;
+        const sourceHeight = visual.kind === 'video' ? media.videoHeight : media.naturalHeight;
+        const { x, y, width, height } = imageMotionRect(sourceWidth, sourceHeight, canvas.width, canvas.height, progress, index);
+        if (visual.kind === 'video') {
+          if (playClips && activeClipIndex !== index) {
+            if (activeClipIndex >= 0) loadedVisuals[activeClipIndex].media.pause();
+            try { media.currentTime = 0; } catch {}
+            media.muted = true;
+            media.play().catch(() => {});
+            activeClipIndex = index;
+          }
+          context.drawImage(media, x, y, width, height);
+        } else {
+          if (activeClipIndex >= 0) {
+            loadedVisuals[activeClipIndex].media.pause();
+            activeClipIndex = -1;
+          }
+          context.drawImage(media, x, y, width, height);
+        }
         drawSukiWatermark(context, canvas.width);
       };
-      draw(0); // Capture a populated first frame, never a black canvas.
+      draw(0, false); // Capture a populated first frame, never a black canvas.
       const videoReady = new Promise((resolve, reject) => {
         recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
         recorder.onstop = () => {
@@ -1077,6 +1172,7 @@ function App() {
         musicSource.start(started);
       }
       audioSource.start(started);
+      draw(0); // Start the first muted clip on the same audio-clock origin.
       audioSource.onended = () => {
         draw(renderAudioBuffer.duration);
         if (musicSource && musicGain) {
@@ -1110,14 +1206,17 @@ function App() {
           notify('Vidéo prête, mais sa conservation dans l’historique a échoué (stockage local indisponible). Téléchargez-la pour la garder.');
         }
       }
-      const thumbnailIndices = [...new Set([0, Math.floor((loadedImages.length - 1) / 2), loadedImages.length - 1])];
+      const thumbnailIndices = [...new Set([0, Math.floor((loadedVisuals.length - 1) / 2), loadedVisuals.length - 1])];
       try {
         const imageLayers = thumbnailIndices.map((index) => {
-          const source = loadedImages[index];
-          const scale = Math.min(1, 960 / source.naturalWidth, 540 / source.naturalHeight);
+          const visual = loadedVisuals[index];
+          const source = visual.media;
+          const sourceWidth = visual.kind === 'video' ? source.videoWidth : source.naturalWidth;
+          const sourceHeight = visual.kind === 'video' ? source.videoHeight : source.naturalHeight;
+          const scale = Math.min(1, 960 / sourceWidth, 540 / sourceHeight);
           const layerCanvas = document.createElement('canvas');
-          layerCanvas.width = Math.max(1, Math.round(source.naturalWidth * scale));
-          layerCanvas.height = Math.max(1, Math.round(source.naturalHeight * scale));
+          layerCanvas.width = Math.max(1, Math.round(sourceWidth * scale));
+          layerCanvas.height = Math.max(1, Math.round(sourceHeight * scale));
           const layerContext = layerCanvas.getContext('2d');
           if (!layerContext) throw new Error('Canvas des calques indisponible.');
           layerContext.drawImage(source, 0, 0, layerCanvas.width, layerCanvas.height);
@@ -1130,7 +1229,7 @@ function App() {
       }
       setRenderedMusicVolume(musicVolume);
       const animeKey = animeIdentity(anime.title);
-      const renderedImages = loadedImages.map((image) => image?.dataset.sourceUrl).filter((url) => url && !url.startsWith('data:'));
+      const renderedImages = loadedVisuals.filter((visual) => visual.kind === 'image').map((visual) => visual.media?.dataset.sourceUrl).filter((url) => url && !url.startsWith('data:'));
       setImageUseHistory((current) => ({
         ...current,
         [animeKey]: [...new Set([...(current[animeKey] || []), ...renderedImages])].slice(-100),
@@ -1148,6 +1247,7 @@ function App() {
       if (stopTimer) window.clearTimeout(stopTimer);
       if (watchdogTimer) window.clearTimeout(watchdogTimer);
       if (recorder && recorder.state !== 'inactive') recorder.stop();
+      for (const visual of loadedVisuals) if (visual?.kind === 'video') visual.media.pause();
       stream?.getTracks().forEach((track) => track.stop());
       if (audioSource) { audioSource.onended = null; try { audioSource.stop(); } catch {} }
       if (musicSource) { musicSource.onended = null; try { musicSource.stop(); } catch {} }
@@ -1168,11 +1268,11 @@ function App() {
     notify('Dossier JSON exporté · prêt pour une étape de rendu vidéo');
   }
 
-  const imagesReady = voiceReady && scenes.length > 0 && scenes.every((scene) => scene.imageUrl);
+  const imagesReady = voiceReady && scenes.length > 0 && scenes.every(hasSceneVisual);
   const wizardSteps = [
     { id: 'script', label: 'Script', done: scriptValidated },
     ...(scriptValidated ? [{ id: 'voice', label: 'Voix off', done: voiceValidated }] : []),
-    ...(voiceValidated ? [{ id: 'visuals', label: 'Images', done: imagesValidated }] : []),
+    ...(voiceValidated ? [{ id: 'visuals', label: 'Visuels', done: imagesValidated }] : []),
     ...(imagesValidated ? [{ id: 'done', label: 'Vidéo', done: Boolean(videoUrl) }] : []),
   ];
 
@@ -1205,7 +1305,7 @@ function App() {
   }
 
   function validateImages() {
-    if (!imagesReady || imageSearchBusy || replacingSceneIds.size) return notify('Ajoutez une image confirmée à chaque plan avant de continuer.');
+    if (!imagesReady || imageSearchBusy || replacingSceneIds.size) return notify('Ajoutez un extrait vidéo ou une image confirmée à chaque plan avant de continuer.');
     setImagesValidated(true);
     goToStep('done');
   }
@@ -1250,10 +1350,11 @@ function App() {
     setScriptValidated(snapshot.scriptValidated);
     setVoiceValidated(snapshot.voiceValidated);
     setVoiceProvider(VOICE_PROVIDER_OPTIONS.some((option) => option.id === snapshot.voiceProvider) ? snapshot.voiceProvider : 'google-translate-free');
+    releaseSceneVideoUrls();
     const scenesToRestore = snapshot.scenes.length ? snapshot.scenes : SCENES.map(resetSceneImage);
-    const restoredScenes = preserveSceneImages(scenesToRestore.map((scene) => restoreSceneImage(scene, animeTitle)), animeTitle, { requireTagMatch: true });
+    const restoredScenes = preserveSceneImages(scenesToRestore.map((scene) => restoreSceneImage(safeSceneVideo(scene), animeTitle)), animeTitle, { requireTagMatch: true });
     setScenes(restoredScenes);
-    setImagesValidated(Boolean(snapshot.imagesValidated && restoredScenes.length && restoredScenes.every((scene) => scene.imageUrl)));
+    setImagesValidated(Boolean(snapshot.imagesValidated && restoredScenes.length && restoredScenes.every(hasSceneVisual)));
     setImageSearchDone(snapshot.imageSearchDone);
     setTargetDurationSeconds(VIDEO_DURATION_OPTIONS.includes(Number(snapshot.targetDurationSeconds)) ? Number(snapshot.targetDurationSeconds) : 60);
     setStage(snapshot.stage);
@@ -1278,6 +1379,7 @@ function App() {
     requestAnimationFrame(() => document.getElementById(`production-step-${restoredStep}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     if (!snapshot.version) notify('Ancien projet restauré · les étapes non archivées peuvent être reprises depuis la fiche.');
     else if (snapshot.voiceReady && !voiceBlob?.size) notify('Fiche restaurée. La piste audio n’est plus disponible localement; vous pouvez régénérer la voix.');
+    else if (snapshot.scenes.some((scene) => scene.videoFilename || scene.videoUrl)) notify('Projet restauré. Les clips sources ne sont pas archivés : réimportez-les pour retrouver le montage animé.');
     else if (entry.hasVideo && !videoBlob?.size) notify('Fiche restaurée. Le rendu vidéo n’est plus disponible dans l’archive locale.');
     else notify('Projet restauré avec ses étapes, ses scènes et ses médias archivés.');
   }
@@ -1481,20 +1583,25 @@ function App() {
           {voiceReady && <button className="main-action" onClick={validateVoice} disabled={busy}>Valider la voix et continuer <Icon name="arrow"/></button>}
         </section>}
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>
-          <span className="kicker">ÉTAPE 03 / ILLUSTRATIONS</span><h2>Une image par phrase</h2>
-          <p className="step-intro">Les visuels suivent l’anime choisi et changent à la fin des phrases. Après une première vidéo, ForumForge cherche automatiquement de nouvelles images confirmées et évite celles déjà utilisées pour cet anime. Chaque plan conserve son mouvement doux.</p>
-          <div className="image-search-bar" role="status"><span>{imageSearchBusy ? `${imageSearchProgress || `Recherche d’images de ${anime.title}…`} · ${anime.title}` : `${anime.title || 'Anime à choisir'} · aucune image d’une autre série`}</span><button type="button" onClick={() => searchOnlineImages({ diversify: true })} disabled={imageSearchBusy || replacingSceneIds.size > 0 || !voiceReady}>Rechercher d’autres images</button></div>
+          <span className="kicker">ÉTAPE 03 / EXTRAITS VIDÉO</span><h2>Un clip muet par phrase</h2>
+          <p className="step-intro">Importez un extrait vidéo pour chaque phrase : ForumForge coupe les sons du clip, le cale sur la narration et le boucle s’il est plus court que le plan. Les clips restent sur votre appareil ; utilisez uniquement des extraits que vous êtes autorisé à employer. Une image anime confirmée peut servir de secours.</p>
+          <div className="image-search-bar" role="status"><span>{imageSearchBusy ? `${imageSearchProgress || `Recherche d’images de secours pour ${anime.title}…`} · ${anime.title}` : `${anime.title || 'Anime à choisir'} · extraits locaux lus sans son`}</span><button type="button" onClick={() => searchOnlineImages({ diversify: true })} disabled={imageSearchBusy || replacingSceneIds.size > 0 || !voiceReady}>Rechercher des images de secours</button></div>
           <div className="visual-grid">{scenes.map((scene) => {
             const loading = imageSearchBusy || replacingSceneIds.has(scene.id);
-            return <article className="visual-card" key={scene.id} aria-busy={loading}><div className="visual-preview">{scene.imageUrl
-              ? <img className={`visual-image motion-${scene.motion}`} style={{ animationDuration: `${scene.seconds || 4}s` }} src={scene.imageUrl} alt={`${anime.title} — plan ${scene.id} : ${scene.title}`} onError={() => discardBrokenImage(scene.id, scene.imageUrl)} />
-              : <div className="visual-empty">{loading ? 'Recherche…' : `Aucune image confirmée de ${anime.title || 'cet anime'}`}</div>}
+            return <article className="visual-card" key={scene.id} aria-busy={loading}><div className="visual-preview">{scene.videoUrl
+              ? <video className="visual-clip-preview" src={scene.videoUrl} muted autoPlay loop playsInline aria-label={`Extrait muet du plan ${scene.id}`} />
+              : scene.imageUrl
+                ? <img className={`visual-image motion-${scene.motion}`} style={{ animationDuration: `${scene.seconds || 4}s` }} src={scene.imageUrl} alt={`${anime.title} — plan ${scene.id} : ${scene.title}`} onError={() => discardBrokenImage(scene.id, scene.imageUrl)} />
+                : <div className="visual-empty">{loading ? 'Recherche…' : `Importez un clip vidéo ou cherchez une image de secours pour le plan ${scene.id}.`}</div>}
               <span className="scene-number">{String(scene.id).padStart(2, '0')}</span><button className="replace-image" type="button" aria-label={`Changer l’image du plan ${scene.id}`} title={`Autre image de ${anime.title}`} disabled={loading} onClick={() => replaceSceneImage(scene.id)}><Icon name="refresh" size={17}/></button>
-              {scene.imageUrl && <div className="scene-text-overlay"><span>PHRASE NARRÉE</span><p>{scene.narration || scene.description}</p></div>}</div>
-              <b>{scene.title}</b><small>{scene.imageSource === 'upload' ? 'Image importée' : anime.title} · {Number(scene.seconds || 0).toFixed(2)} s · {scene.motion}</small><label className="caption-label">Phrase de voix off<textarea value={scene.narration || ''} readOnly title="Modifiez le script puis régénérez la voix off pour changer cette phrase." /></label>
+              {(scene.videoUrl || scene.imageUrl) && <div className="scene-text-overlay"><span>PHRASE NARRÉE</span><p>{scene.narration || scene.description}</p></div>}</div>
+              <b>{scene.title}</b><small>{scene.videoUrl ? `Clip vidéo · ${scene.videoFilename || 'importé'}` : scene.imageUrl ? `Image de secours · ${anime.title}` : 'Visuel manquant'} · {Number(scene.seconds || 0).toFixed(2)} s</small>
+              <label className="upload-label">Importer un extrait vidéo (MP4, WebM, MOV, OGV · 100 Mo max)<input type="file" accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/ogg" disabled={busy || renderingVideo} onChange={(event) => uploadSceneVideo(scene.id, event)} /></label>
+              {scene.videoUrl && <button type="button" className="remove-clip" onClick={() => removeSceneVideo(scene.id)} disabled={busy || renderingVideo}>Retirer le clip</button>}
+              <label className="caption-label">Phrase de voix off<textarea value={scene.narration || ''} readOnly title="Modifiez le script puis régénérez la voix off pour changer cette phrase." /></label>
             </article>;
           })}</div>
-          <button className="main-action" onClick={validateImages} disabled={!imagesReady || renderingVideo || imageSearchBusy || replacingSceneIds.size > 0}>Valider les images et continuer <Icon name="arrow"/></button>
+          <button className="main-action" onClick={validateImages} disabled={!imagesReady || renderingVideo || imageSearchBusy || replacingSceneIds.size > 0}>Valider les visuels et continuer <Icon name="arrow"/></button>
         </section>}
         {imagesValidated && <section id="production-step-done" className={`wizard-step ${wizardStep === 'done' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 04 / RENDU FINAL</span><h2>{videoUrl ? 'Votre vidéo est prête' : 'Rendu et ambiance sonore'}</h2>

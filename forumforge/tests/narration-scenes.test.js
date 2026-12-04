@@ -25,6 +25,17 @@ test('rebuilding a phrase without a matching local tag does not add a generic bu
   assert.deepEqual(scenes[0].suggestions, []);
 });
 
+test('rebuilding an unchanged narration phrase retains its uploaded video clip', () => {
+  const text = 'Keep this exact narration with its uploaded clip.';
+  const scenes = buildNarrationScenes(
+    [{ text, start: 0, end: 3, seconds: 3 }],
+    [{ id: 1, narration: text, videoUrl: 'blob:scene-clip', videoFilename: 'scene.mp4' }],
+    'Naruto',
+  );
+  assert.equal(scenes[0].videoUrl, 'blob:scene-clip');
+  assert.equal(scenes[0].videoFilename, 'scene.mp4');
+});
+
 test('rebuilding narration cannot leak an image from a different anime', () => {
   const previous = [{ id: 1, imageUrl: 'https://example.org/one-piece.jpg', imageSource: 'search', animeContext: 'One Piece', narration: timeline[0].text }];
   const scenes = buildNarrationScenes(timeline, previous, 'Naruto');

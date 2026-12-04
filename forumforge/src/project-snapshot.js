@@ -3,10 +3,12 @@ const SNAPSHOT_VERSION = 1;
 function safeScene(scene) {
   if (!scene || typeof scene !== 'object') return scene;
   const imageUrl = String(scene.imageUrl || '');
+  const videoUrl = String(scene.videoUrl || '');
   return {
     ...scene,
     // Object URLs and inline uploads are session-scoped or too large for localStorage.
     imageUrl: imageUrl.startsWith('blob:') || imageUrl.startsWith('data:') ? '' : imageUrl,
+    videoUrl: videoUrl.startsWith('blob:') || videoUrl.startsWith('data:') ? '' : videoUrl,
   };
 }
 

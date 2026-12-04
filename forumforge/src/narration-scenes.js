@@ -10,7 +10,7 @@ export function buildNarrationScenes(timeline, previousScenes, anime, options = 
   const images = previous.filter((scene) => scene.imageUrl && !excluded.has(scene.imageUrl));
   let previousImage = '';
   const scenes = timeline.map((entry, index) => {
-    const matching = previous.find((scene) => scene.narration === entry.text && scene.imageUrl !== previousImage);
+    const matching = previous.find((scene) => scene.narration === entry.text && (scene.videoUrl || (scene.imageUrl && scene.imageUrl !== previousImage)));
     const alternatives = images.filter((scene) => scene.imageUrl !== previousImage);
     const reusable = matching || alternatives[index % Math.max(1, alternatives.length)] || images[index % Math.max(1, images.length)];
     previousImage = reusable?.imageUrl || '';
@@ -27,6 +27,7 @@ export function buildNarrationScenes(timeline, previousScenes, anime, options = 
       duration: `${entry.start.toFixed(2)} s — ${entry.end.toFixed(2)} s`,
       motion: motionForShot(index),
       imageUrl: reusable?.imageUrl || '',
+      suggestions: reusable?.suggestions || [],
     };
   });
   // The narration is now the exact subject of each shot. Never refill an

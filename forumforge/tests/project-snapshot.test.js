@@ -21,7 +21,7 @@ const sampleState = {
   voiceArchiveSaved: true,
   imagesValidated: true,
   imageSearchDone: true,
-  scenes: [{ id: 1, title: 'Plan', imageUrl: '/anime-images/one-piece/01.jpg', suggestions: ['/anime-images/one-piece/02.jpg'] }, { id: 2, imageUrl: 'blob:temporary', narration: 'suite' }],
+  scenes: [{ id: 1, title: 'Plan', imageUrl: '/anime-images/one-piece/01.jpg', suggestions: ['/anime-images/one-piece/02.jpg'], videoUrl: 'blob:temporary-clip', videoFilename: 'episode-cut.mp4' }, { id: 2, imageUrl: 'blob:temporary', narration: 'suite' }],
   videoTitle: 'Titre vidéo',
   renderedMusicVolume: 0.08,
   musicVolume: 0.1,
@@ -37,6 +37,8 @@ test('project snapshot stores every validated production step and serializable s
   assert.equal(snapshot.wizardStep, 'done');
   assert.equal(snapshot.voiceArchiveSaved, true);
   assert.equal(snapshot.scenes[0].imageUrl, '/anime-images/one-piece/01.jpg');
+  assert.equal(snapshot.scenes[0].videoUrl, '');
+  assert.equal(snapshot.scenes[0].videoFilename, 'episode-cut.mp4');
   assert.equal(snapshot.scenes[1].imageUrl, '');
   assert.doesNotThrow(() => JSON.stringify(snapshot));
 });

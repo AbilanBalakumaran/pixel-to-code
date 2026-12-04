@@ -1,0 +1,79 @@
+export const MAX_SCENE_VIDEO_BYTES = 100 * 1024 * 1024;
+const VIDEO_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'm4v', 'ogv']);
+
+export function validateSceneVideoFile(file) {
+  if (!file || typeof file !== 'object') return { ok: false, reason: 'missing_file' };
+  if (!Number.isFinite(Number(file.size)) || Number(file.size) <= 0) return { ok: false, reason: 'empty_file' };
+  if (Number(file.size) > MAX_SCENE_VIDEO_BYTES) return { ok: false, reason: 'file_too_large' };
+  const extension = String(file.name || '').split('.').pop().toLowerCase();
+  const mime = String(file.type || '').toLowerCase();
+  if (!mime.startsWith('video/') && !VIDEO_EXTENSIONS.has(extension)) return { ok: false, reason: 'unsupported_type' };
+  return { ok: true };
+}
+
+export function attachSceneVideo(scene, videoUrl, file = {}) {
+  return {
+    ...scene,
+    videoUrl,
+    videoFilename: String(file.name || '').slice(0, 180),
+    videoSource: 'upload',
+  };
+}
+
+export function clearSceneVideo(scene) {
+  return { ...scene, videoUrl: '', videoFilename: '', videoSource: '' };
+}
+
+export function safeSceneVideo(scene) {
+  const videoUrl = String(scene?.videoUrl || '');
+  return { ...scene, videoUrl: videoUrl.startsWith('blob:') || videoUrl.startsWith('data:') ? '' : videoUrl };
+}
+
+export function hasSceneVisual(scene) {
+  return Boolean(scene?.videoUrl || scene?.imageUrl);
+}
+
+export async function preloadSceneVisuals(scenes, loadImage, loadVideo, concurrency = 4) {
+  const visuals = new Array(scenes.length).fill(null);
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < scenes.length) {
+      const index = cursor++;
+      const scene = scenes[index];
+      if (scene.videoUrl) {
+        try {
+          const video = await loadVideo(scene.videoUrl);
+          if (video && video.videoWidth > 0 && video.videoHeight > 0) {
+            visuals[index] = { kind: 'video', media: video };
+            continue;
+          }
+        } catch {
+          // A still-image fallback may still be available for this scene.
+        }
+      }
+      for (const url of [scene.imageUrl, ...(scene.suggestions || [])].filter(Boolean)) {
+        try {
+          const image = await loadImage(url);
+          if (image) {
+            visuals[index] = { kind: 'image', media: image };
+            break;
+          }
+        } catch {
+          // An unavailable suggestion must not stop other images or scenes.
+        }
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, concurrency), scenes.length) }, worker));
+  const missing = scenes.filter((_, index) => !visuals[index]);
+  if (missing.length) {
+    for (const visual of visuals) {
+      if (visual?.kind !== 'video') continue;
+      visual.media.pause();
+      visual.media.removeAttribute('src');
+      visual.media.load();
+    }
+    throw new Error(`Extrait vidéo ou image introuvable pour ${missing.map((scene) => scene.title || `plan ${scene.id}`).join(', ')}. Réimportez le clip ou choisissez un visuel de secours.`);
+  }
+  return visuals;
+}

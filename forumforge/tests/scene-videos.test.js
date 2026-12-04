@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  attachSceneVideo, clearSceneVideo, hasSceneVisual, MAX_SCENE_VIDEO_BYTES,
+  preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile,
+} from '../src/scene-videos.js';
+
+const baseScene = { id: 1, title: 'Phrase 1', imageUrl: 'https://cdn.example.test/frame.jpg', suggestions: [] };
+
+test('video uploads accept common video MIME types and extension fallback', () => {
+  assert.deepEqual(validateSceneVideoFile({ name: 'clip.mp4', type: 'video/mp4', size: 100 }), { ok: true });
+  assert.deepEqual(validateSceneVideoFile({ name: 'clip.webm', type: '', size: 100 }), { ok: true });
+});
+
+test('video uploads reject empty, unsupported and oversized files', () => {
+  assert.equal(validateSceneVideoFile({ name: 'empty.mp4', type: 'video/mp4', size: 0 }).reason, 'empty_file');
+  assert.equal(validateSceneVideoFile({ name: 'poster.png', type: 'image/png', size: 100 }).reason, 'unsupported_type');
+  assert.equal(validateSceneVideoFile({ name: 'huge.mp4', type: 'video/mp4', size: MAX_SCENE_VIDEO_BYTES + 1 }).reason, 'file_too_large');
+  assert.equal(validateSceneVideoFile(null).ok, false);
+});
+
+test('attaching a scene clip retains its filename and removing it reveals the fallback still', () => {
+  const attached = attachSceneVideo(baseScene, 'blob:scene-clip', { name: 'episode-cut.mp4' });
+  assert.equal(attached.videoUrl, 'blob:scene-clip');
+  assert.equal(attached.videoFilename, 'episode-cut.mp4');
+  assert.equal(hasSceneVisual(attached), true);
+  const cleared = clearSceneVideo(attached);
+  assert.equal(cleared.videoUrl, '');
+  assert.equal(cleared.videoFilename, '');
+  assert.equal(hasSceneVisual(cleared), true);
+});
+
+test('snapshot sanitization drops session-scoped video blob URLs', () => {
+  const safe = safeSceneVideo(attachSceneVideo(baseScene, 'blob:session-only', { name: 'clip.mp4' }));
+  assert.equal(safe.videoUrl, '');
+  assert.equal(safe.videoFilename, 'clip.mp4');
+});
+
+test('preloading prefers a valid uploaded video and falls back to the confirmed still on video failure', async () => {
+  const scenes = [
+    attachSceneVideo(baseScene, 'blob:valid', { name: 'valid.mp4' }),
+    attachSceneVideo({ ...baseScene, id: 2 }, 'blob:broken', { name: 'broken.mp4' }),
+  ];
+  const videos = new Map([
+    ['blob:valid', { videoWidth: 1280, videoHeight: 720 }],
+    ['blob:broken', null],
+  ]);
+  const visuals = await preloadSceneVisuals(
+    scenes,
+    async (url) => ({ naturalWidth: 640, naturalHeight: 360, url }),
+    async (url) => videos.get(url),
+    2,
+  );
+  assert.deepEqual(visuals.map((visual) => visual.kind), ['video', 'image']);
+  assert.equal(visuals[0].media.videoWidth, 1280);
+  assert.match(visuals[1].media.url, /frame\.jpg/);
+});
+
+test('preloading fails clearly when neither video nor a fallback visual is available', async () => {
+  await assert.rejects(
+    preloadSceneVisuals([{ id: 9, title: 'Missing shot', videoUrl: '', imageUrl: '' }], async () => null, async () => null),
+    /Extrait vidéo ou image introuvable.*Missing shot/,
+  );
+});
+
+test('preloading releases ready clips when another scene has no usable visual', async () => {
+  const calls = [];
+  const video = {
+    videoWidth: 640,
+    videoHeight: 360,
+    pause: () => calls.push('pause'),
+    removeAttribute: (name) => calls.push(`remove:${name}`),
+    load: () => calls.push('load'),
+  };
+  await assert.rejects(
+    preloadSceneVisuals(
+      [attachSceneVideo(baseScene, 'blob:valid'), { id: 2, title: 'Empty scene', imageUrl: '', videoUrl: '' }],
+      async () => null,
+      async () => video,
+      2,
+    ),
+    /Empty scene/,
+  );
+  assert.deepEqual(calls, ['pause', 'remove:src', 'load']);
+});
