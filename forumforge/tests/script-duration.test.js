@@ -12,7 +12,9 @@ test('minimum narration words correspond to the selected duration minus ten seco
   assert.equal(minimumNarrationWords(240), 537);
   assert.equal(minimumNarrationWords(20), 23);
   assert.equal(minimumVoiceDurationSeconds(240), 230);
-  assert.equal(meetsMinimumVoiceDuration(229.99, 240), false);
+  assert.equal(meetsMinimumVoiceDuration(228.99, 240), false);
+  assert.equal(meetsMinimumVoiceDuration(229, 240), true);
+  assert.equal(meetsMinimumVoiceDuration(229.99, 240), true);
   assert.equal(meetsMinimumVoiceDuration(230, 240), true);
 });
 
