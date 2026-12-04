@@ -44,6 +44,37 @@ test('analysis uses one current default text model without first fetching the fu
   assert.equal(callCount, 1);
 });
 
+test('analysis repairs one malformed Gemini JSON response before parsing the script', async () => {
+  let callCount = 0;
+  const validResponse = JSON.stringify({ anime: 'Demon Slayer', angle: 'A debate', ideas: [], tensions: [], script: uniqueScript(minimumNarrationWords(45)), suggestedTitle: 'A Demon Slayer Debate' });
+  const malformedResponse = validResponse.replace('"angle":"A debate",', '"angle":"A debate" ');
+  const response = await withFetch(async (_url, options) => {
+    callCount++;
+    if (callCount === 1) return Response.json({ candidates: [{ content: { parts: [{ text: malformedResponse }] } }] });
+    assert.match(JSON.parse(options.body).contents[0].parts[0].text, /Repair its JSON syntax only/);
+    return Response.json({ candidates: [{ content: { parts: [{ text: validResponse }] } }] });
+  }, () => analyze({ request: request('/api/analyze', { anime: 'Demon Slayer', durationSeconds: 45, sources: [{ title: 'Demon Slayer debate', excerpt: 'A source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key' } }));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(callCount, 2);
+  assert.equal(body.analysis.anime, 'Demon Slayer');
+  assert.ok(countScriptWords(body.analysis.script) >= minimumNarrationWords(45));
+});
+
+test('analysis reports a clear error when Gemini JSON repair also fails', async () => {
+  let callCount = 0;
+  const malformedResponse = '{"anime":"Demon Slayer","ideas":[{"label":"one"} {"label":"two"}]}';
+  const response = await withFetch(async () => {
+    callCount++;
+    return Response.json({ candidates: [{ content: { parts: [{ text: callCount === 1 ? malformedResponse : '{' }] } }] });
+  }, () => analyze({ request: request('/api/analyze', { anime: 'Demon Slayer', sources: [{ title: 'Demon Slayer debate', excerpt: 'A source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key' } }));
+  const body = await response.json();
+  assert.equal(response.status, 502);
+  assert.equal(callCount, 2);
+  assert.match(body.error, /format de réponse invalide/i);
+  assert.equal(body.analysis.script, '');
+});
+
 test('analysis honors the documented Gemini 3.6 model and requests enough output for a four-minute script', async () => {
   let generationConfig;
   const response = await withFetch(async (url, options) => {
