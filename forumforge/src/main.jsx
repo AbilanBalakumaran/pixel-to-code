@@ -4,7 +4,7 @@ import './styles.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, preserveSceneImages } from './scene-images.js';
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
-import { attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, hasSceneVisual, preloadSceneVisuals, safeSceneVideo, shouldDrawSceneVideoFrame, validateSceneVideoFile } from './scene-videos.js';
+import { attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, hasSceneVisual, isSceneVideoFrameStalled, preloadSceneVisuals, safeSceneVideo, shouldDrawSceneVideoFrame, validateSceneVideoFile } from './scene-videos.js';
 import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
 import { selectAnimeSources } from '../lib/source-selection.js';
@@ -1168,6 +1168,35 @@ function App() {
       let clipQueuePosition = -1;
       let activeClipIndex = -1;
       const failedClipIndexes = new Set();
+      const freezeProbe = document.createElement('canvas');
+      freezeProbe.width = 16;
+      freezeProbe.height = 9;
+      const freezeProbeContext = freezeProbe.getContext('2d', { willReadFrequently: true });
+      let activeFrameSignature = '';
+      let activeFrameChangedAt = performance.now();
+      let lastFrameProbeAt = 0;
+      const activeVideoIsFrozen = (media, now) => {
+        if (!freezeProbeContext) return false;
+        if (now - lastFrameProbeAt < 500) return isSceneVideoFrameStalled(activeFrameSignature, activeFrameSignature, activeFrameChangedAt, now);
+        lastFrameProbeAt = now;
+        try {
+          freezeProbeContext.drawImage(media, 0, 0, freezeProbe.width, freezeProbe.height);
+          const pixels = freezeProbeContext.getImageData(0, 0, freezeProbe.width, freezeProbe.height).data;
+          let signature = 2166136261;
+          for (let offset = 0; offset < pixels.length; offset += 4) {
+            signature = Math.imul(signature ^ (pixels[offset] >> 4), 16777619);
+            signature = Math.imul(signature ^ (pixels[offset + 1] >> 4), 16777619);
+            signature = Math.imul(signature ^ (pixels[offset + 2] >> 4), 16777619);
+          }
+          const nextSignature = String(signature);
+          if (nextSignature !== activeFrameSignature) {
+            activeFrameSignature = nextSignature;
+            activeFrameChangedAt = now;
+            return false;
+          }
+          return isSceneVideoFrameStalled(activeFrameSignature, nextSignature, activeFrameChangedAt, now);
+        } catch { return false; }
+      };
       const startNextVideo = () => {
         if (activeClipIndex >= 0) loadedVisuals[activeClipIndex].media.pause();
         activeClipIndex = -1;
@@ -1178,6 +1207,9 @@ function App() {
           try { nextMedia.currentTime = 0; } catch {}
           nextMedia.muted = true;
           nextMedia.playbackRate = videoPlaylist.playbackRate;
+          activeFrameSignature = '';
+          activeFrameChangedAt = performance.now();
+          lastFrameProbeAt = 0;
           activeClipIndex = clip.index;
           nextMedia.play().catch(() => failedClipIndexes.add(clip.index));
           return true;
@@ -1190,8 +1222,13 @@ function App() {
         let visual = loadedVisuals[index];
         if (videoPlaylist.clips.length) {
           if (playClips) {
-            const activeMedia = activeClipIndex >= 0 ? loadedVisuals[activeClipIndex].media : null;
+            let activeMedia = activeClipIndex >= 0 ? loadedVisuals[activeClipIndex].media : null;
             if (!activeMedia || activeMedia.ended || failedClipIndexes.has(activeClipIndex)) startNextVideo();
+            activeMedia = activeClipIndex >= 0 ? loadedVisuals[activeClipIndex].media : null;
+            if (activeMedia && activeVideoIsFrozen(activeMedia, performance.now())) {
+              failedClipIndexes.add(activeClipIndex);
+              startNextVideo();
+            }
           }
           if (!playClips && activeClipIndex < 0) {
             visualIndex = videoPlaylist.clips[0].index;
@@ -1284,6 +1321,7 @@ function App() {
       if (watchdogTimer) { window.clearTimeout(watchdogTimer); watchdogTimer = null; }
       if (videoUrl) URL.revokeObjectURL(videoUrl);
       setVideoUrl(URL.createObjectURL(blob));
+      if (failedClipIndexes.size) notify(`${failedClipIndexes.size} rush(s) bloqué(s) ou figé(s) ont été ignorés pour éviter les images figées.`);
       const renderedTitle = String(analysis.suggestedTitle || '').trim() || fallbackVideoTitle(anime.title);
       setVideoTitle(renderedTitle);
       const archiveId = activeGenerationId.current;
@@ -1696,7 +1734,7 @@ function App() {
         </section>}
         {imagesValidated && <section id="production-step-done" className={`wizard-step ${wizardStep === 'done' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 04 / RENDU FINAL</span><h2>{videoUrl ? 'Votre vidéo est prête' : 'Rendu et ambiance sonore'}</h2>
-          <p className="step-intro">Les clips vidéo sont enchaînés dans l’ordre des plans et leur vitesse s’adapte à la durée de narration pour éviter les écrans noirs, sans boucle ni image figée. La musique entre doucement puis fond avant la fin de la narration. Son niveau démarre à 8 % ; ajustez-le ici avant le rendu vidéo.</p>
+          <p className="step-intro">Les clips valides sont enchaînés dans l’ordre des plans, une seule fois. La vitesse ne descend pas sous 0,25× ; si un rush cesse de changer, il est ignoré au profit du suivant. Ajoutez assez d’extraits pour couvrir toute la narration. La musique entre doucement puis fond avant la fin de la narration. Son niveau démarre à 8 % ; ajustez-le ici avant le rendu vidéo.</p>
           <label className="music-control">Niveau de la musique de fond <span>{Math.round(musicVolume * 100)} %</span><input type="range" min="0" max="20" step="1" value={Math.round(musicVolume * 100)} onChange={(event) => setMusicVolume(Number(event.target.value) / 100)} aria-label="Volume de la musique de fond" /></label>
           {!videoUrl && <button className="main-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || imageSearchBusy || clipSearchBusy || replacingSceneIds.size > 0 || !imagesReady}>{renderingVideo ? 'Rendu vidéo…' : 'Générer la vidéo finale'} <Icon name="play"/></button>}
           {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(musicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a>

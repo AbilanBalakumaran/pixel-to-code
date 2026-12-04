@@ -10,6 +10,10 @@ export function shouldDrawSceneVideoFrame(media, playbackStarted) {
   return !playbackStarted || !media?.ended;
 }
 
+export function isSceneVideoFrameStalled(previousSignature, nextSignature, lastChangedAt, now, thresholdMs = 1800) {
+  return previousSignature === nextSignature && now - lastChangedAt >= thresholdMs;
+}
+
 export function buildSequentialSceneVideoPlaylist(visuals = [], targetDurationSeconds = 0) {
   const clips = visuals.flatMap((visual, index) => {
     if (visual?.kind !== 'video' || !visual.media) return [];
@@ -19,7 +23,7 @@ export function buildSequentialSceneVideoPlaylist(visuals = [], targetDurationSe
   const sourceDuration = clips.reduce((total, clip) => total + clip.duration, 0);
   const targetDuration = Number(targetDurationSeconds);
   const playbackRate = clips.length && Number.isFinite(targetDuration) && targetDuration > 0
-    ? sourceDuration / targetDuration
+    ? Math.max(0.25, sourceDuration / targetDuration)
     : 1;
   return { clips, sourceDuration, playbackRate };
 }

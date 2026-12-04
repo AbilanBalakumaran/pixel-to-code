@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, hasSceneVisual, MAX_SCENE_VIDEO_BYTES,
+  attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, hasSceneVisual, isSceneVideoFrameStalled, MAX_SCENE_VIDEO_BYTES,
   shouldDrawSceneVideoFrame,
   preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile,
 } from '../src/scene-videos.js';
@@ -17,7 +17,7 @@ test('scene clips play once and the final frame is not drawn after playback ends
   assert.equal(shouldDrawSceneVideoFrame(media, true), false);
 });
 
-test('sequential playlist keeps only playable videos in scene order and fits the narration duration', () => {
+test('sequential playlist keeps playable videos in order and avoids extreme slow motion', () => {
   const visuals = [
     { kind: 'video', media: { duration: 3 } },
     { kind: 'image', media: { naturalWidth: 640, naturalHeight: 360 } },
@@ -28,6 +28,7 @@ test('sequential playlist keeps only playable videos in scene order and fits the
   assert.deepEqual(playlist.clips.map(({ index }) => index), [0, 2]);
   assert.equal(playlist.sourceDuration, 8);
   assert.equal(playlist.playbackRate, 0.5);
+  assert.equal(buildSequentialSceneVideoPlaylist(visuals, 64).playbackRate, 0.25);
 });
 
 test('sequential playlist uses natural speed when no video clips are available', () => {
@@ -35,6 +36,12 @@ test('sequential playlist uses natural speed when no video clips are available',
   assert.deepEqual(playlist.clips, []);
   assert.equal(playlist.sourceDuration, 0);
   assert.equal(playlist.playbackRate, 1);
+});
+
+test('a clip is skipped only after its sampled frame remains unchanged beyond the threshold', () => {
+  assert.equal(isSceneVideoFrameStalled('frame-a', 'frame-a', 1000, 2799), false);
+  assert.equal(isSceneVideoFrameStalled('frame-a', 'frame-a', 1000, 2800), true);
+  assert.equal(isSceneVideoFrameStalled('frame-a', 'frame-b', 1000, 5000), false);
 });
 
 test('video uploads accept common video MIME types and extension fallback', () => {
