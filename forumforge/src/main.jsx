@@ -13,7 +13,7 @@ import { narrationGroups } from '../lib/narration.js';
 import { spokenNarration as cleanNarration } from '../lib/narration-text.js';
 import { countScriptWords, DEFAULT_NARRATION_WPM, meetsMinimumVoiceDuration, minimumNarrationWords, minimumVoiceDurationSeconds } from '../lib/script-duration.js';
 import { assembleSentenceAudio, encodeMonoWav, shotAtTime } from './audio-timeline.js';
-import { buildNarrationScenes, avoidAdjacentDuplicates } from './narration-scenes.js';
+import { buildNarrationScenes, avoidAdjacentDuplicates, ensureFallbackScenes } from './narration-scenes.js';
 import { imageMotionRect } from './image-motion.js';
 import { buildThumbnailSvg, fallbackVideoTitle } from './thumbnail.js';
 import { drawSukiWatermark } from './suki-watermark.js';
@@ -496,7 +496,7 @@ function App() {
   }
 
   function scenesForApi() {
-    return scenes.map((scene) => ({ ...scene, imageUrl: String(scene.imageUrl || '').startsWith('data:') ? '' : scene.imageUrl }));
+    return scenes.filter((scene) => !scene.isFallbackScene).map((scene) => ({ ...scene, imageUrl: String(scene.imageUrl || '').startsWith('data:') ? '' : scene.imageUrl }));
   }
 
   function selectTheme(theme) {
@@ -1119,7 +1119,8 @@ function App() {
   async function generateVideo() {
     if (renderingVideo) return;
     if (!voiceReady || !voiceAudioUrl || !voiceTimeline.length) return notify('Régénérez la voix off pour synchroniser chaque phrase avec son image.');
-    if (cleanNarration(script) !== voicedScript || scenes.length !== voiceTimeline.length || scenes.some((scene, index) => scene.narration !== voiceTimeline[index].text)) return notify('Le script a changé. Régénérez la voix off avant le rendu.');
+    const narratedScenes = scenes.filter((scene) => !scene.isFallbackScene);
+    if (cleanNarration(script) !== voicedScript || narratedScenes.length !== voiceTimeline.length || narratedScenes.some((scene, index) => scene.narration !== voiceTimeline[index].text)) return notify('Le script a changé. Régénérez la voix off avant le rendu.');
     if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) return notify('Ce navigateur ne peut pas exporter la vidéo. Utilisez Chrome ou Edge.');
     let audioContext;
     let audioSource;
@@ -1182,7 +1183,8 @@ function App() {
         candidate.src = url;
         candidate.load();
       });
-      loadedVisuals = await preloadSceneVisuals(scenes, loadImage, loadVideo, 4);
+      const renderScenes = scenes.filter((scene) => !scene.isFallbackScene || scene.videoUrl || scene.imageUrl);
+      loadedVisuals = await preloadSceneVisuals(renderScenes, loadImage, loadVideo, 4);
       const audioBuffer = await audioContext.decodeAudioData(await (await fetch(voiceAudioUrl)).arrayBuffer());
       // The narration duration is measured from the generated voice, but the
       // exported film must also respect the duration selected in the wizard.
@@ -1484,7 +1486,10 @@ function App() {
     notify('Dossier JSON exporté · prêt pour une étape de rendu vidéo');
   }
 
-  const imagesReady = voiceReady && scenes.length > 0 && scenes.every(hasSceneVisual);
+  const imagesReady = voiceReady && scenes.filter((scene) => !scene.isFallbackScene).length > 0
+    && scenes.filter((scene) => !scene.isFallbackScene).every(hasSceneVisual)
+    && scenes.filter((scene) => scene.isFallbackScene).length === 3
+    && scenes.filter((scene) => scene.isFallbackScene).every((scene) => Boolean(scene.videoUrl));
   const wizardSteps = [
     { id: 'script', label: 'Script', done: scriptValidated },
     ...(scriptValidated ? [{ id: 'voice', label: 'Voix off', done: voiceValidated }] : []),
@@ -1564,7 +1569,7 @@ function App() {
     setVoiceProvider(VOICE_PROVIDER_OPTIONS.some((option) => option.id === snapshot.voiceProvider) ? snapshot.voiceProvider : 'google-translate-free');
     releaseSceneVideoUrls();
     const scenesToRestore = snapshot.scenes.length ? snapshot.scenes : SCENES.map(resetSceneImage);
-    const restoredScenes = preserveSceneImages(scenesToRestore.map((scene) => restoreSceneImage(safeSceneVideo(scene), animeTitle)), animeTitle, { requireTagMatch: true });
+    const restoredScenes = ensureFallbackScenes(preserveSceneImages(scenesToRestore.map((scene) => restoreSceneImage(safeSceneVideo(scene), animeTitle)), animeTitle, { requireTagMatch: true }));
     setScenes(restoredScenes);
     setImagesValidated(Boolean(snapshot.imagesValidated && restoredScenes.length && restoredScenes.every(hasSceneVisual)));
     setImageSearchDone(snapshot.imageSearchDone);

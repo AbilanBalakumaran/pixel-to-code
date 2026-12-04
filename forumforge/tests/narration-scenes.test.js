@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildNarrationScenes, avoidAdjacentDuplicates } from '../src/narration-scenes.js';
+import { buildNarrationScenes, avoidAdjacentDuplicates, ensureFallbackScenes, FALLBACK_SCENE_COUNT } from '../src/narration-scenes.js';
 
 const timeline = Array.from({ length: 12 }, (_, index) => ({ text: `Narration sentence number ${index + 1}.`, start: index * 3, end: index * 3 + 3, seconds: 3 }));
 
 test('every narration group becomes a shot instead of stretching five fixed scenes', () => {
   const scenes = buildNarrationScenes(timeline, [], 'Naruto');
-  assert.equal(scenes.length, 12);
-  for (let index = 0; index < scenes.length; index++) {
+  assert.equal(scenes.length, timeline.length + FALLBACK_SCENE_COUNT);
+  for (let index = 0; index < timeline.length; index++) {
     assert.equal(scenes[index].narration, timeline[index].text);
     assert.equal(scenes[index].seconds, 3);
     assert.equal(scenes[index].start, timeline[index].start);
@@ -15,6 +15,15 @@ test('every narration group becomes a shot instead of stretching five fixed scen
     if (index && scenes[index].imageUrl && scenes[index - 1].imageUrl) assert.notEqual(scenes[index].imageUrl, scenes[index - 1].imageUrl);
   }
   assert.deepEqual(scenes.slice(0, 6).map((scene) => scene.motion), ['zoom-in', 'zoom-out', 'pan-left', 'pan-right', 'drift-up', 'drift-down']);
+  assert.deepEqual(scenes.slice(-3).map((scene) => scene.title), ['Phase extra 1', 'Phase extra 2', 'Phase extra 3']);
+  assert.ok(scenes.slice(-3).every((scene) => scene.isFallbackScene && scene.narration === ''));
+});
+
+test('fallback scenes are always appended and preserve already assigned backup videos', () => {
+  const scenes = ensureFallbackScenes([{ id: 1, narration: 'Main shot', end: 4 }, { id: 2, isFallbackScene: true, videoUrl: 'blob:backup-1' }]);
+  assert.equal(scenes.length, 4);
+  assert.equal(scenes[1].videoUrl, 'blob:backup-1');
+  assert.deepEqual(scenes.slice(-3).map((scene) => scene.title), ['Phase extra 1', 'Phase extra 2', 'Phase extra 3']);
 });
 
 test('rebuilding a phrase without a matching local tag does not add a generic bundled image', () => {
