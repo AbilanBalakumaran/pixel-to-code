@@ -3,6 +3,7 @@ import { spokenNarration } from './narration-text.js';
 
 export const DEFAULT_NARRATION_WPM = 140;
 const DEFAULT_WPM = DEFAULT_NARRATION_WPM;
+const VOICE_DURATION_TOLERANCE_SECONDS = 1;
 
 export function targetWordCount(durationSeconds, wordsPerMinute = DEFAULT_WPM) {
   const seconds = Number(durationSeconds);
@@ -27,7 +28,7 @@ export function minimumVoiceDurationSeconds(targetDurationSeconds, marginSeconds
 
 export function meetsMinimumVoiceDuration(actualSeconds, targetDurationSeconds, marginSeconds = 10) {
   const actual = Number(actualSeconds);
-  return Number.isFinite(actual) && actual >= minimumVoiceDurationSeconds(targetDurationSeconds, marginSeconds);
+  return Number.isFinite(actual) && actual >= minimumVoiceDurationSeconds(targetDurationSeconds, marginSeconds) - VOICE_DURATION_TOLERANCE_SECONDS;
 }
 
 export function countScriptWords(script) {
