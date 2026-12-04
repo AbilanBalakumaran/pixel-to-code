@@ -403,7 +403,24 @@ function App() {
   async function startAsyncRender() {
     if (renderingVideo) return;
     if (!voiceReady || !voiceAudioUrl || !voiceTimeline.length) return notify('Régénérez la voix off avant le rendu serveur.');
-    if (scenes.some((scene) => !scene.imageUrl && !scene.videoUrl?.startsWith('https://'))) return notify('Le rendu serveur nécessite une image ou une URL vidéo HTTPS par scène. Les clips importés restent disponibles avec le rendu local.');
+    const sceneUploads = [];
+    const renderScenes = scenes.map((scene, index) => {
+      const localVideo = scene.videoSource === 'upload' && scene.videoUrl?.startsWith('blob:');
+      const localImage = !localVideo && scene.imageUrl?.startsWith('data:image/');
+      const uploadKind = localVideo ? 'video' : localImage ? 'image' : '';
+      const extension = String(scene.videoFilename || '').split('.').pop().toLowerCase();
+      const videoTypeByExtension = { mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', m4v: 'video/x-m4v', ogv: 'video/ogg' };
+      const supportedVideoTypes = new Set(Object.values(videoTypeByExtension));
+      const declaredVideoType = String(scene.videoMimeType || '').toLowerCase();
+      const uploadContentType = localVideo
+        ? (supportedVideoTypes.has(declaredVideoType) ? declaredVideoType : videoTypeByExtension[extension] || 'video/mp4')
+        : localImage ? (scene.imageUrl.match(/^data:(image\/[a-z0-9.+-]+)/i)?.[1]?.toLowerCase() || 'image/png') : '';
+      if (uploadKind) sceneUploads[index] = { source: localVideo ? scene.videoUrl : scene.imageUrl, contentType: uploadContentType };
+      const imageUrl = scene.imageUrl?.startsWith('https://') ? scene.imageUrl : '';
+      const videoUrl = scene.videoUrl?.startsWith('https://') ? scene.videoUrl : '';
+      return { id: scene.id || index + 1, seconds: scene.seconds || voiceTimeline[index]?.duration || 4, motion: scene.motion, narration: scene.narration, imageUrl, videoUrl, uploadKind, uploadContentType };
+    });
+    if (renderScenes.some((scene, index) => !scene.imageUrl && !scene.videoUrl && !scene.uploadKind)) return notify('Chaque scène doit avoir une image, un clip public HTTPS ou un média importé.');
     setRenderingVideo(true);
     try {
       const audioResponse = await fetch(voiceAudioUrl);
@@ -411,10 +428,32 @@ function App() {
       let binary = '';
       for (let index = 0; index < audioBytes.length; index += 0x8000) binary += String.fromCharCode(...audioBytes.subarray(index, index + 0x8000));
       const title = videoTitle || analysis.suggestedTitle || fallbackVideoTitle(anime.title);
-      const response = await fetch('/api/render/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, audioDataUrl: `data:audio/wav;base64,${btoa(binary)}`, scenes: scenes.map((scene, index) => ({ id: scene.id || index + 1, seconds: scene.seconds || voiceTimeline[index]?.duration || 4, motion: scene.motion, narration: scene.narration, imageUrl: scene.imageUrl || '', videoUrl: scene.videoUrl?.startsWith('https://') ? scene.videoUrl : '' })) }) });
+      const response = await fetch('/api/render/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, audioDataUrl: `data:audio/wav;base64,${btoa(binary)}`, scenes: renderScenes }) });
       const created = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(created.error || 'Création du job de rendu impossible.');
       const job = { id: created.jobId, token: created.token, status: created.status, progress: 0 };
+      if (created.status === 'uploading') {
+        for (let uploadIndex = 0; uploadIndex < (created.uploads || []).length; uploadIndex += 1) {
+          const upload = created.uploads[uploadIndex];
+          const local = sceneUploads[upload.sceneIndex];
+          if (!local) throw new Error(`Le média importé de la scène ${Number(upload.sceneIndex) + 1} n’est plus disponible dans cet onglet.`);
+          notify(`Envoi sécurisé des médias vers R2 · ${uploadIndex + 1}/${created.uploads.length}…`);
+          const blob = await fetch(local.source).then((result) => {
+            if (!result.ok) throw new Error('Impossible de lire un média importé dans le navigateur.');
+            return result.blob();
+          });
+          if (!blob.size || blob.size > upload.maxBytes) throw new Error(`Le média de la scène ${Number(upload.sceneIndex) + 1} dépasse la taille maximale autorisée.`);
+          const uploadResponse = await fetch(`/api/render/jobs/${encodeURIComponent(job.id)}/media/${encodeURIComponent(upload.mediaId)}?token=${encodeURIComponent(job.token)}`, { method: 'PUT', headers: { 'Content-Type': upload.contentType }, body: blob });
+          const uploaded = await uploadResponse.json().catch(() => ({}));
+          if (!uploadResponse.ok) throw new Error(uploaded.error || `Échec de l’envoi du média de la scène ${Number(upload.sceneIndex) + 1}.`);
+        }
+        notify('Médias importés envoyés · lancement du rendu GitHub Actions…');
+        const dispatchResponse = await fetch(`/api/render/jobs/${encodeURIComponent(job.id)}/dispatch?token=${encodeURIComponent(job.token)}`, { method: 'POST' });
+        const dispatched = await dispatchResponse.json().catch(() => ({}));
+        if (!dispatchResponse.ok) throw new Error(dispatched.error || 'Le rendu GitHub Actions n’a pas pu démarrer.');
+        created.status = dispatched.status || 'dispatched';
+      }
+      job.status = created.status || job.status;
       setAsyncRenderJob(job);
       try { window.localStorage.setItem('forumforge-async-render-job', JSON.stringify(job)); } catch {}
       notify('Rendu serveur lancé · vous pouvez fermer cet onglet puis reprendre depuis l’historique.');

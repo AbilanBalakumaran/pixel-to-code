@@ -9,11 +9,14 @@ export async function onRequestPost({ request, env }) {
   const token = randomToken();
   try {
     await enforceQuota(env);
-    const { manifest, audio } = normalizeManifest(body, request, id, token);
+    const { manifest, audio, uploads } = normalizeManifest(body, request, id, token);
     if (!audio) return json({ error: 'La piste audio WAV est requise pour un rendu serveur.' }, 400);
     await env.RENDER_BUCKET.put(audioKey(id), audio, { httpMetadata: { contentType: 'audio/wav' } });
-    const job = { id, token, status: 'queued', progress: 0, manifest, createdAt: manifest.createdAt, updatedAt: manifest.createdAt };
+    const job = { id, token, status: uploads.length ? 'uploading' : 'queued', progress: 0, manifest, mediaUploads: uploads, createdAt: manifest.createdAt, updatedAt: manifest.createdAt };
     await writeJob(env, job);
+    if (uploads.length) {
+      return json({ jobId: id, token, status: 'uploading', progress: 0, pollAfterMs: 3000, uploads: uploads.map(({ sceneIndex, mediaId, contentType, maxBytes }) => ({ sceneIndex, mediaId, contentType, maxBytes })) }, 201);
+    }
     try {
       job.dispatch = await dispatchRenderWorkflow(env, id);
       job.status = 'dispatched';
@@ -26,6 +29,6 @@ export async function onRequestPost({ request, env }) {
     }
     return json({ jobId: id, token, status: job.status, progress: 0, pollAfterMs: 3000 });
   } catch (error) {
-    return json({ error: String(error?.message || 'Création du rendu impossible.') }, /quota|quota|stockage/i.test(String(error?.message)) ? 429 : 400);
+    return json({ error: String(error?.message || 'Création du rendu impossible.') }, /quota|stockage/i.test(String(error?.message)) ? 429 : 400);
   }
 }
