@@ -58,11 +58,15 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RENDER_CALLBACK_SECRET: ${{ secrets.FORUMFORGE_CALLBACK_SECRET }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || vars.GEMINI_MODEL }}
         run: |
           set +x
+          if [ -n "$RENDER_CALLBACK_SECRET" ]; then
+            printf '%s' "$RENDER_CALLBACK_SECRET" | npx wrangler pages secret put RENDER_CALLBACK_SECRET --project-name=forumforge
+          fi
           if [ -n "$TAVILY_API_KEY" ]; then
             printf '%s' "$TAVILY_API_KEY" | npx wrangler pages secret put TAVILY_API_KEY --project-name=forumforge
           fi
