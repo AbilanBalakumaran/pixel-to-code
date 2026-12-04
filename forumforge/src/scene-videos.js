@@ -188,8 +188,37 @@ export function safeSceneVideo(scene) {
   return { ...scene, videoUrl: videoUrl.startsWith('blob:') || videoUrl.startsWith('data:') ? '' : videoUrl };
 }
 
+export function hasSceneVideo(scene) {
+  return Boolean(scene?.videoUrl);
+}
+
 export function hasSceneVisual(scene) {
   return Boolean(scene?.videoUrl || scene?.imageUrl);
+}
+
+export async function preloadSceneVideos(scenes, loadVideo, concurrency = 4) {
+  const visuals = new Array(scenes.length).fill(null);
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < scenes.length) {
+      const index = cursor++;
+      const scene = scenes[index];
+      if (!scene?.videoUrl) continue;
+      try {
+        const video = await loadVideo(scene.videoUrl);
+        if (video && video.videoWidth > 0 && video.videoHeight > 0) {
+          const clipKey = scene.videoSource === 'sakugabooru' && scene.videoClipId
+            ? `sakugabooru:${scene.videoClipId}`
+            : `url:${scene.videoUrl}`;
+          visuals[index] = { kind: 'video', media: video, clipKey };
+        }
+      } catch { /* collect all missing clips below */ }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, concurrency), scenes.length) }, worker));
+  const missing = scenes.filter((_, index) => !visuals[index]);
+  if (missing.length) throw new Error(`Extrait vidéo introuvable pour ${missing.map((scene) => scene.title || `plan ${scene.id}`).join(', ')}. Réimportez chaque clip ou choisissez un autre extrait.`);
+  return visuals;
 }
 
 export async function preloadSceneVisuals(scenes, loadImage, loadVideo, concurrency = 4) {

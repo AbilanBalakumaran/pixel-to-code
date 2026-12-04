@@ -4,7 +4,7 @@ import './styles.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, preserveSceneImages } from './scene-images.js';
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
-import { attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_SHOT_SECONDS, preloadSceneVisuals, safeSceneVideo, serverRenderVideoUrl, shouldDrawSceneVideoFrame, validateSceneVideoFile } from './scene-videos.js';
+import { attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_SHOT_SECONDS, preloadSceneVideos, safeSceneVideo, serverRenderVideoUrl, shouldDrawSceneVideoFrame, validateSceneVideoFile } from './scene-videos.js';
 import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
 import { selectAnimeSources } from '../lib/source-selection.js';
@@ -358,9 +358,10 @@ function App() {
         const status = await response.json().catch(() => ({}));
         if (!response.ok || stopped) return;
         setAsyncRenderJob((current) => ({ ...(current || saved), ...status }));
+        if (saved.generationId) setGenerationHistory((current) => current.map((entry) => entry.id === saved.generationId ? { ...entry, renderJob: { ...(entry.renderJob || {}), id: saved.id, status: status.status, progress: status.progress } } : entry));
         if (status.status === 'completed') {
           const result = await fetch(`/api/render/jobs/${encodeURIComponent(saved.id)}/result?token=${encodeURIComponent(saved.token)}`);
-          if (result.ok && !stopped) { setVideoUrl(URL.createObjectURL(await result.blob())); setWizardStep('done'); setStage('montage'); try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} }
+          if (result.ok && !stopped) { const blob = await result.blob(); setVideoUrl(URL.createObjectURL(blob)); setWizardStep('done'); setStage('montage'); if (saved.generationId) { try { await saveVideoArchive(saved.generationId, blob); } catch {} setGenerationHistory((current) => current.map((entry) => entry.id === saved.generationId ? { ...entry, hasVideo: true, renderedAt: new Date().toISOString(), videoSize: blob.size, renderJob: { ...entry.renderJob, status: 'completed', progress: 100 } } : entry)); } try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} notify('Vidéo serveur prête · FFmpeg a terminé le rendu.'); }
         } else if (status.status === 'failed') { try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} }
       } catch { /* la prochaine session réessaiera le suivi */ }
     };
@@ -406,21 +407,18 @@ function App() {
     const sceneUploads = [];
     const renderScenes = scenes.map((scene, index) => {
       const localVideo = scene.videoSource === 'upload' && scene.videoUrl?.startsWith('blob:');
-      const localImage = !localVideo && scene.imageUrl?.startsWith('data:image/');
-      const uploadKind = localVideo ? 'video' : localImage ? 'image' : '';
+      const uploadKind = localVideo ? 'video' : '';
       const extension = String(scene.videoFilename || '').split('.').pop().toLowerCase();
       const videoTypeByExtension = { mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', m4v: 'video/x-m4v', ogv: 'video/ogg' };
       const supportedVideoTypes = new Set(Object.values(videoTypeByExtension));
       const declaredVideoType = String(scene.videoMimeType || '').toLowerCase();
-      const uploadContentType = localVideo
-        ? (supportedVideoTypes.has(declaredVideoType) ? declaredVideoType : videoTypeByExtension[extension] || 'video/mp4')
-        : localImage ? (scene.imageUrl.match(/^data:(image\/[a-z0-9.+-]+)/i)?.[1]?.toLowerCase() || 'image/png') : '';
-      if (uploadKind) sceneUploads[index] = { source: localVideo ? scene.videoUrl : scene.imageUrl, contentType: uploadContentType };
-      const imageUrl = scene.imageUrl?.startsWith('https://') ? scene.imageUrl : '';
+      const uploadContentType = localVideo ? (supportedVideoTypes.has(declaredVideoType) ? declaredVideoType : videoTypeByExtension[extension] || 'video/mp4') : '';
+      if (uploadKind) sceneUploads[index] = { source: scene.videoUrl, contentType: uploadContentType };
+      const imageUrl = '';
       const videoUrl = serverRenderVideoUrl(scene, window.location.origin);
-      return { id: scene.id || index + 1, seconds: scene.seconds || voiceTimeline[index]?.duration || 4, motion: scene.motion, narration: scene.narration, imageUrl, videoUrl, uploadKind, uploadContentType };
+      return { id: scene.id || index + 1, seconds: scene.seconds || voiceTimeline[index]?.duration || 4, motion: scene.motion, narration: scene.narration, videoUrl, uploadKind, uploadContentType };
     });
-    if (renderScenes.some((scene, index) => !scene.imageUrl && !scene.videoUrl && !scene.uploadKind)) return notify('Chaque scène doit avoir une image, un clip public HTTPS ou un média importé.');
+    if (renderScenes.some((scene) => !scene.videoUrl && !scene.uploadKind)) return notify('Chaque scène doit avoir un clip vidéo public HTTPS ou un média importé.');
     setRenderingVideo(true);
     try {
       const audioResponse = await fetch(voiceAudioUrl);
@@ -431,7 +429,7 @@ function App() {
       const response = await fetch('/api/render/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, audioDataUrl: `data:audio/wav;base64,${btoa(binary)}`, scenes: renderScenes }) });
       const created = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error([created.error || 'Création du job de rendu impossible.', created.detail].filter(Boolean).join(' '));
-      const job = { id: created.jobId, token: created.token, status: created.status, progress: 0 };
+      const job = { id: created.jobId, token: created.token, generationId: activeGenerationId.current, status: created.status, progress: 0 };
       if (created.status === 'uploading') {
         for (let uploadIndex = 0; uploadIndex < (created.uploads || []).length; uploadIndex += 1) {
           const upload = created.uploads[uploadIndex];
@@ -455,28 +453,9 @@ function App() {
       }
       job.status = created.status || job.status;
       setAsyncRenderJob(job);
+      if (job.generationId) setGenerationHistory((current) => current.map((entry) => entry.id === job.generationId ? { ...entry, renderJob: { id: job.id, status: job.status, progress: 0 } } : entry));
       try { window.localStorage.setItem('forumforge-async-render-job', JSON.stringify(job)); } catch {}
-      notify('Rendu serveur lancé · vous pouvez fermer cet onglet puis reprendre depuis l’historique.');
-      for (;;) {
-        await new Promise((resolve) => window.setTimeout(resolve, created.pollAfterMs || 3000));
-        const statusResponse = await fetch(`/api/render/jobs/${encodeURIComponent(job.id)}?token=${encodeURIComponent(job.token)}`);
-        const status = await statusResponse.json().catch(() => ({}));
-        if (!statusResponse.ok) throw new Error(status.error || 'Suivi du job impossible.');
-        setAsyncRenderJob((current) => ({ ...(current || job), ...status }));
-        if (status.status === 'failed') throw new Error(status.error || 'Le rendu GitHub Actions a échoué.');
-        if (status.status === 'completed') {
-          const resultResponse = await fetch(`/api/render/jobs/${encodeURIComponent(job.id)}/result?token=${encodeURIComponent(job.token)}`);
-          if (!resultResponse.ok) throw new Error('Le fichier final est indisponible.');
-          if (videoUrl) URL.revokeObjectURL(videoUrl);
-          setVideoUrl(URL.createObjectURL(await resultResponse.blob()));
-          setVideoTitle(title);
-          setWizardStep('done');
-          setStage('montage');
-          try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {}
-          notify('Vidéo serveur prête · FFmpeg a terminé le rendu.');
-          break;
-        }
-      }
+      notify('Rendu serveur lancé en arrière-plan · vous pouvez fermer cet onglet. Le résultat sera récupéré depuis l’historique.');
     } catch (error) {
       notify(`Rendu serveur impossible : ${error.message || 'réessayez.'}`);
     } finally { setRenderingVideo(false); }
@@ -1145,6 +1124,7 @@ function App() {
       if (!context || !scenes.length) throw new Error('Storyboard vide');
       context.imageSmoothingEnabled = true;
       context.imageSmoothingQuality = 'high';
+      /* Les images ne font plus partie du pipeline de rendu final. */
       const imagePromises = new Map();
       const loadImage = (url) => {
         if (!imagePromises.has(url)) imagePromises.set(url, new Promise((resolve) => {
@@ -1182,7 +1162,7 @@ function App() {
         candidate.src = url;
         candidate.load();
       });
-      loadedVisuals = await preloadSceneVisuals(scenes, loadImage, loadVideo, 4);
+      loadedVisuals = await preloadSceneVideos(scenes, loadVideo, 4);
       const audioBuffer = await audioContext.decodeAudioData(await (await fetch(voiceAudioUrl)).arrayBuffer());
       // The narration duration is measured from the generated voice, but the
       // exported film must also respect the duration selected in the wizard.
@@ -1425,34 +1405,9 @@ function App() {
           notify('Vidéo prête, mais sa conservation dans l’historique a échoué (stockage local indisponible). Téléchargez-la pour la garder.');
         }
       }
-      const thumbnailIndices = [...new Set([0, Math.floor((loadedVisuals.length - 1) / 2), loadedVisuals.length - 1])];
-      try {
-        const imageLayers = thumbnailIndices.map((index) => {
-          const visual = loadedVisuals[index];
-          const source = visual.media;
-          const sourceWidth = visual.kind === 'video' ? source.videoWidth : source.naturalWidth;
-          const sourceHeight = visual.kind === 'video' ? source.videoHeight : source.naturalHeight;
-          const scale = Math.min(1, 960 / sourceWidth, 540 / sourceHeight);
-          const layerCanvas = document.createElement('canvas');
-          layerCanvas.width = Math.max(1, Math.round(sourceWidth * scale));
-          layerCanvas.height = Math.max(1, Math.round(sourceHeight * scale));
-          const layerContext = layerCanvas.getContext('2d');
-          if (!layerContext) throw new Error('Canvas des calques indisponible.');
-          layerContext.drawImage(source, 0, 0, layerCanvas.width, layerCanvas.height);
-          return layerCanvas.toDataURL('image/jpeg', 0.86);
-        });
-        setThumbnailImages(imageLayers);
-      } catch (thumbnailError) {
-        console.warn('[thumbnail]', thumbnailError);
-        setThumbnailImages([]);
-      }
+      setThumbnailImages([]);
       setRenderedMusicVolume(musicVolume);
       const animeKey = animeIdentity(anime.title);
-      const renderedImages = loadedVisuals.filter((visual) => visual.kind === 'image').map((visual) => visual.media?.dataset.sourceUrl).filter((url) => url && !url.startsWith('data:'));
-      setImageUseHistory((current) => ({
-        ...current,
-        [animeKey]: [...new Set([...(current[animeKey] || []), ...renderedImages])].slice(-100),
-      }));
       setWizardStep('done');
       setStage('montage');
       const renderWarnings = [];
@@ -1492,7 +1447,7 @@ function App() {
     notify('Dossier JSON exporté · prêt pour une étape de rendu vidéo');
   }
 
-  const imagesReady = voiceReady && scenes.length > 0 && scenes.every(hasSceneVisual);
+  const videosReady = voiceReady && scenes.length > 0 && scenes.every((scene) => Boolean(scene.videoUrl));
   const wizardSteps = [
     { id: 'script', label: 'Script', done: scriptValidated },
     ...(scriptValidated ? [{ id: 'voice', label: 'Voix off', done: voiceValidated }] : []),
@@ -1525,7 +1480,7 @@ function App() {
   }
 
   function validateImages() {
-    if (!imagesReady || imageSearchBusy || replacingSceneIds.size) return notify('Ajoutez un extrait vidéo ou une image confirmée à chaque plan avant de continuer.');
+    if (!videosReady || clipSearchBusy) return notify('Ajoutez un clip vidéo valide à chaque plan avant de continuer.');
     setImagesValidated(true);
     goToStep('done');
   }
@@ -1574,7 +1529,7 @@ function App() {
     const scenesToRestore = snapshot.scenes.length ? snapshot.scenes : SCENES.map(resetSceneImage);
     const restoredScenes = preserveSceneImages(scenesToRestore.map((scene) => restoreSceneImage(safeSceneVideo(scene), animeTitle)), animeTitle, { requireTagMatch: true });
     setScenes(restoredScenes);
-    setImagesValidated(Boolean(snapshot.imagesValidated && restoredScenes.length && restoredScenes.every(hasSceneVisual)));
+    setImagesValidated(Boolean(snapshot.imagesValidated && restoredScenes.length && restoredScenes.every((scene) => Boolean(scene.videoUrl))));
     setImageSearchDone(snapshot.imageSearchDone);
     setTargetDurationSeconds(VIDEO_DURATION_OPTIONS.includes(Number(snapshot.targetDurationSeconds)) ? Number(snapshot.targetDurationSeconds) : 60);
     setStage(snapshot.stage);
@@ -1685,10 +1640,7 @@ function App() {
     if (!source) return notify('Choisissez un article pour générer le script.');
     setBusy(true);
     try {
-      const [analysisResponse, articleImagesResponse] = await Promise.all([
-        fetch('/api/analyze', { method: 'POST', signal: AbortSignal.timeout(200_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: [source], anime: anime.title, durationSeconds: targetDurationSeconds }) }),
-        fetch('/api/article-images', { method: 'POST', signal: AbortSignal.timeout(15_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: source.url }) }).catch(() => null),
-      ]);
+      const analysisResponse = await fetch('/api/analyze', { method: 'POST', signal: AbortSignal.timeout(200_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: [source], anime: anime.title, durationSeconds: targetDurationSeconds }) });
       if (!analysisResponse.ok) {
         const failure = await analysisResponse.json().catch(() => ({}));
         throw new Error(failure.detail ? `${failure.error || 'Analyse de l’article impossible'} (${failure.detail})` : (failure.error || 'Analyse de l’article impossible'));
@@ -1701,8 +1653,7 @@ function App() {
       editScript(generatedScript);
       const generatedAnime = !animeManuallySelected.current && result.analysis?.anime ? result.analysis.anime : anime.title;
       if (generatedAnime !== anime.title) changeAnime(generatedAnime, false);
-      const articleImageData = articleImagesResponse?.ok ? await articleImagesResponse.json().catch(() => ({})) : {};
-      setArticleImages(Array.isArray(articleImageData.images) ? articleImageData.images : []);
+      setArticleImages([]);
       setArticleContext(`${source.title || ''}\n${source.excerpt || ''}`.trim());
       setScriptReady(true);
       const entry = {
@@ -1749,12 +1700,12 @@ function App() {
             const progress = [snapshot.scriptReady, snapshot.voiceValidated, snapshot.imagesValidated, Boolean(entry.hasVideo)].filter(Boolean).length;
             return <button type="button" className="history-project" key={entry.id} onClick={() => void restoreGeneration(entry)}>
               <span className="history-project-date">{date}</span><strong>{entry.anime || 'Anime'} · {entry.sourceTitle || 'Projet vidéo'}</strong>
-              <span className="history-project-meta">{progress}/4 étapes · {entry.hasVideo ? 'vidéo archivée' : 'sans rendu vidéo'}</span>
+              <span className="history-project-meta">{progress}/4 étapes · {entry.hasVideo ? 'vidéo complète' : entry.renderJob ? `rendu ${entry.renderJob.status === 'failed' ? 'échoué' : 'en cours'}` : 'rendu incomplet'}</span>
               <span className="history-project-open">Ouvrir la fiche complète <Icon name="arrow" size={14}/></span>
             </button>;
           })}
         </aside>
-        <section className="history-welcome"><span className="history-welcome-mark">FF/</span><h2>Vos projets, étape par étape.</h2><p>Chaque projet s’ouvre dans l’atelier avec son script, ses sources, son storyboard, ses validations et, lorsqu’ils sont encore présents sur cet appareil, la voix off et le rendu vidéo.</p><div className="history-step-chips"><span>01 · Script</span><span>02 · Voix</span><span>03 · Images</span><span>04 · Rendu</span></div></section>
+        <section className="history-welcome"><span className="history-welcome-mark">FF/</span><h2>Vos projets, étape par étape.</h2><p>Chaque projet s’ouvre dans l’atelier avec son script, ses sources, son storyboard, ses validations et, lorsqu’ils sont encore présents sur cet appareil, la voix off et le rendu vidéo.</p><div className="history-step-chips"><span>01 · Script</span><span>02 · Voix</span><span>03 · Clips vidéo</span><span>04 · Rendu final</span></div></section>
       </div>
     </main>
     {toast && <div className="toast">{toast}</div>}
@@ -1804,36 +1755,33 @@ function App() {
         </section>}
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 03 / EXTRAITS VIDÉO</span><h2>Un clip muet par phrase</h2>
-          <p className="step-intro">Importez vos clips ou cherchez des extraits calmes de la série sur Sakugabooru. Les suggestions évitent les tags de combat et sont diversifiées par ambiance, mais les tags ne garantissent pas le personnage. Prévisualisez les clips et vérifiez vous-même vos droits. Une suggestion ne remplace pas un clip déjà affecté sans votre confirmation.</p>
-          <div className="image-search-bar" role="status"><span>{imageSearchBusy ? `${imageSearchProgress || `Recherche d’images de secours pour ${anime.title}…`} · ${anime.title}` : `${anime.title || 'Anime à choisir'} · mode vidéo par défaut ; les images ne sont cherchées que sur demande`}</span><button type="button" onClick={() => searchOnlineImages({ diversify: true })} disabled={imageSearchBusy || replacingSceneIds.size > 0 || !voiceReady}>Rechercher des images de secours</button></div>
+          <p className="step-intro">Ajoutez un clip vidéo distinct par phrase, importé localement ou sélectionné sur Sakugabooru. Les clips sont lus sans son et une seule fois. Prévisualisez-les et vérifiez vous-même vos droits.</p>
+          <div className="image-search-bar video-only-status" role="status"><span>{scenes.filter((scene) => scene.videoUrl).length}/{scenes.length} clips vidéo prêts · aucun rendu image</span></div>
           <SakugabooruClipSearch key={anime.title} anime={anime.title} scenes={scenes} onUseClip={useSakugabooruClip} onAutoSelectClips={autoSelectSakugabooruClips} onClearDuplicateClips={clearRepeatedSakugabooruClips} autoSearch={wizardStep === 'visuals'} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
           <div className="visual-grid">{scenes.map((scene) => {
-            const loading = imageSearchBusy || replacingSceneIds.has(scene.id);
+            const loading = false;
             return <article className="visual-card" key={scene.id} aria-busy={loading}><div className="visual-preview">{scene.videoUrl
               ? endedClipPreviews[scene.id] === scene.videoUrl
                 ? <div className="visual-clip-ended"><span>Extrait terminé</span><button type="button" onClick={() => setEndedClipPreviews((current) => { const next = { ...current }; delete next[scene.id]; return next; })}>Rejouer l’aperçu</button></div>
                 : <video key={scene.videoUrl} className="visual-clip-preview" src={scene.videoUrl} muted autoPlay playsInline onEnded={() => setEndedClipPreviews((current) => ({ ...current, [scene.id]: scene.videoUrl }))} aria-label={`Extrait muet du plan ${scene.id}`} />
-              : scene.imageUrl
-                ? <img className={`visual-image motion-${scene.motion}`} style={{ animationDuration: `${scene.seconds || 4}s` }} src={scene.imageUrl} alt={`${anime.title} — plan ${scene.id} : ${scene.title}`} onError={() => discardBrokenImage(scene.id, scene.imageUrl)} />
-                : <div className="visual-empty">{loading ? 'Recherche…' : `Importez un clip vidéo ou cherchez une image de secours pour le plan ${scene.id}.`}</div>}
-              <span className="scene-number">{String(scene.id).padStart(2, '0')}</span><button className="replace-image" type="button" aria-label={`Changer l’image du plan ${scene.id}`} title={`Autre image de ${anime.title}`} disabled={loading} onClick={() => replaceSceneImage(scene.id)}><Icon name="refresh" size={17}/></button>
-              {(scene.videoUrl || scene.imageUrl) && <div className="scene-text-overlay"><span>PHRASE NARRÉE</span><p>{scene.narration || scene.description}</p></div>}</div>
-              <b>{scene.title}</b><small>{scene.videoUrl ? `${scene.videoSource === 'sakugabooru' ? `Clip Sakugabooru${scene.videoRightsConfirmed ? '' : ' · présélection automatique'} · droits non vérifiés` : 'Clip vidéo · importé'} · ${scene.videoFilename || ''}` : scene.imageUrl ? `Image de secours · ${anime.title}` : 'Visuel manquant'} · {Number(scene.seconds || 0).toFixed(2)} s</small>
+              : <div className="visual-empty">Importez un clip vidéo ou choisissez-en un dans la recherche Sakugabooru pour le plan {scene.id}.</div>}
+              <span className="scene-number">{String(scene.id).padStart(2, '0')}</span>
+              {scene.videoUrl && <div className="scene-text-overlay"><span>PHRASE NARRÉE</span><p>{scene.narration || scene.description}</p></div>}</div>
+              <b>{scene.title}</b><small>{scene.videoUrl ? `${scene.videoSource === 'sakugabooru' ? `Clip Sakugabooru${scene.videoRightsConfirmed ? '' : ' · présélection automatique'} · droits non vérifiés` : 'Clip vidéo · importé'} · ${scene.videoFilename || ''}` : 'Clip vidéo manquant'} · {Number(scene.seconds || 0).toFixed(2)} s</small>
               {scene.videoSource === 'sakugabooru' && scene.videoPageUrl && <a className="secondary-action" href={scene.videoPageUrl} target="_blank" rel="noreferrer">Voir la source Sakugabooru · droits non vérifiés</a>}
               <label className="upload-label">Importer un extrait vidéo (MP4, WebM, MOV, OGV · 100 Mo max)<input type="file" accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/ogg" disabled={busy || renderingVideo} onChange={(event) => uploadSceneVideo(scene.id, event)} /></label>
               {scene.videoUrl && <button type="button" className="remove-clip" onClick={() => removeSceneVideo(scene.id)} disabled={busy || renderingVideo}>Retirer le clip</button>}
               <label className="caption-label">Phrase de voix off<textarea value={scene.narration || ''} readOnly title="Modifiez le script puis régénérez la voix off pour changer cette phrase." /></label>
             </article>;
           })}</div>
-          <button className="main-action" onClick={validateImages} disabled={!imagesReady || renderingVideo || imageSearchBusy || clipSearchBusy || replacingSceneIds.size > 0}>Valider les visuels et continuer <Icon name="arrow"/></button>
+          <button className="main-action" onClick={validateImages} disabled={!videosReady || renderingVideo || clipSearchBusy}>Valider les visuels et continuer <Icon name="arrow"/></button>
         </section>}
         {imagesValidated && <section id="production-step-done" className={`wizard-step ${wizardStep === 'done' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 04 / RENDU FINAL</span><h2>{videoUrl ? 'Votre vidéo est prête' : 'Rendu et ambiance sonore'}</h2>
           <p className="step-intro">Les clips valides sont enchaînés dans l’ordre des plans, une seule fois. La vitesse ne descend pas sous 0,25× ; si un rush cesse de changer, il est ignoré au profit du suivant. Ajoutez assez d’extraits pour couvrir toute la narration. La musique entre doucement puis fond avant la fin de la narration. Son niveau démarre à 8 % ; ajustez-le ici avant le rendu vidéo.</p>
           <label className="music-control">Niveau de la musique de fond <span>{Math.round(musicVolume * 100)} %</span><input type="range" min="0" max="20" step="1" value={Math.round(musicVolume * 100)} onChange={(event) => setMusicVolume(Number(event.target.value) / 100)} aria-label="Volume de la musique de fond" /></label>
-          {!videoUrl && <><button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || imageSearchBusy || clipSearchBusy || replacingSceneIds.size > 0 || !imagesReady}>{renderingVideo ? `Rendu serveur${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : '…'}` : 'Rendre sur GitHub Actions'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || imageSearchBusy || clipSearchBusy || replacingSceneIds.size > 0 || !imagesReady}>Rendu local dans cet onglet</button></>}
+          {!videoUrl && <><button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? `Rendu serveur${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : '…'}` : 'Rendre sur GitHub Actions'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>Rendu local dans cet onglet</button></>}
           {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(musicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a>
-            <div className="thumbnail-section"><span className="kicker">MINIATURE · SVG EN CALQUES</span><h3>Une image à partager avec la vidéo</h3><label className="title-editor">Titre proposé en anglais<input value={videoTitle} onChange={(event) => setVideoTitle(event.target.value)} aria-label="Titre anglais de la miniature" /></label><div className="thumbnail-actions"><button type="button" className="secondary-action" onClick={copyVideoTitle}>Copier le titre</button>{thumbnailFiles.pngUrl && <a className="secondary-action" href={thumbnailFiles.pngUrl} download="forumforge-thumbnail.png">Télécharger PNG</a>}{thumbnailFiles.svgUrl && <a className="secondary-action" href={thumbnailFiles.svgUrl} download="forumforge-thumbnail.svg">Télécharger SVG</a>}</div>{thumbnailBusy && <p className="step-note">Assemblage des calques de la miniature…</p>}{thumbnailFiles.svgUrl && <img className="thumbnail-preview" src={thumbnailFiles.svgUrl} alt={`Miniature : ${videoTitle}`} />}{!thumbnailBusy && !thumbnailImages.length && <p className="step-note">La miniature n’a pas pu être assemblée. Le rendu vidéo reste disponible.</p>}</div>
           </> : <p className="step-note">La vidéo finale s’affichera ici après le rendu.</p>}
         </section>}
       </div>}
