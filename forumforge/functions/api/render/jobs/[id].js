@@ -15,6 +15,10 @@ export async function onRequestGet({ request, env, params }) {
     const audio = await env.RENDER_BUCKET.get(audioKey(id));
     return audio ? new Response(audio.body, { headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' } }) : responseJson({ error: 'Audio introuvable.' }, 404);
   }
+  if (env.RENDER_CALLBACK_SECRET && constantTimeEqual(env.RENDER_CALLBACK_SECRET, tokenFrom(request))) {
+    const { token: _privateJobToken, ...callbackJob } = job;
+    return responseJson(callbackJob);
+  }
   return responseJson({ id: job.id, status: job.status, progress: Number(job.progress || 0), error: job.error || '', createdAt: job.createdAt, updatedAt: job.updatedAt, resultReady: job.status === 'completed' });
 }
 

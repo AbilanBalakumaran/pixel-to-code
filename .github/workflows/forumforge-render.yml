@@ -39,8 +39,9 @@ jobs:
             url="$image_url"
             if [ -n "$video_url" ]; then url="$video_url"; fi
             test -n "$url"
+            media_path="${url%%\?*}"
             ext=jpg
-            case "$url" in *.webm) ext=webm;; *.mp4|*.m4v) ext=mp4;; esac
+            case "$media_path" in *.webm) ext=webm;; *.mp4|*.m4v|*.mov|*.ogv) ext=mp4;; *.png|*.jpeg|*.webp|*.gif) ext=jpg;; esac
             file="media/$index.$ext"
             curl --fail --location --retry 3 --max-time 60 "$url" -o "$file"
             if [ "$ext" = jpg ]; then
