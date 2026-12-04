@@ -89,7 +89,7 @@ test('long source clips are trimmed at an accelerated speed rather than rendered
     240,
   );
   assert.equal(playlist.coveragePossible, true);
-  assert.ok(playlist.clips.every((clip) => clip.playbackRate >= MIN_SCENE_VIDEO_PLAYBACK_RATE));
+  assert.ok(playlist.clips.every((clip) => clip.playbackRate === MIN_SCENE_VIDEO_PLAYBACK_RATE));
   assert.ok(playlist.clips.every((clip) => clip.shotDuration < 19));
 });
 
@@ -100,10 +100,10 @@ test('sequential playlist uses the accelerated default when no video clips are a
   assert.equal(playlist.playbackRate, 1);
 });
 
-test('playback-rate calculations can retime remaining distinct clips after a skip', () => {
+test('playback-rate calculations never accelerate a clip beyond the fixed minimum', () => {
   assert.equal(calculateSequentialVideoPlaybackRate(2.9, 14), MIN_SCENE_VIDEO_PLAYBACK_RATE);
   assert.equal(calculateSequentialVideoPlaybackRate(0, 14), MIN_SCENE_VIDEO_PLAYBACK_RATE);
-  assert.equal(calculateSequentialVideoPlaybackRate(30, 14), 30 / 14);
+  assert.equal(calculateSequentialVideoPlaybackRate(30, 14), MIN_SCENE_VIDEO_PLAYBACK_RATE);
   const remainingTarget = 230;
   const remainingClipCount = 13;
   assert.ok(remainingTarget / remainingClipCount < MAX_SCENE_VIDEO_SHOT_SECONDS);

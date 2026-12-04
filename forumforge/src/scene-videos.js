@@ -21,11 +21,10 @@ export function isSceneVideoTimeStalled(previousTime, nextTime, thresholdSeconds
 }
 
 export function calculateSequentialVideoPlaybackRate(sourceDuration, targetDuration) {
-  const source = Number(sourceDuration);
-  const target = Number(targetDuration);
-  return Number.isFinite(source) && source > 0 && Number.isFinite(target) && target > 0
-    ? Math.max(MIN_SCENE_VIDEO_PLAYBACK_RATE, source / target)
-    : MIN_SCENE_VIDEO_PLAYBACK_RATE;
+  // Do not accelerate a long source clip just to make it fill a shot. The
+  // renderer trims it at the shot boundary instead; every clip stays exactly
+  // at the requested 1.25x speed.
+  return MIN_SCENE_VIDEO_PLAYBACK_RATE;
 }
 
 export function getSequentialPlaylistVisualIndex(videoPlaylist, activeClipIndex, playClips) {
@@ -61,9 +60,7 @@ export function buildSequentialSceneVideoPlaylist(visuals = [], targetDurationSe
     shotDuration,
     playbackRate: calculateSequentialVideoPlaybackRate(clip.duration, shotDuration),
   }));
-  const playbackRate = clips.length
-    ? Math.max(MIN_SCENE_VIDEO_PLAYBACK_RATE, sourceDuration / targetDuration)
-    : 1;
+  const playbackRate = clips.length ? MIN_SCENE_VIDEO_PLAYBACK_RATE : 1;
   return {
     clips,
     sourceDuration,
