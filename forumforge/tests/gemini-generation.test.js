@@ -44,6 +44,20 @@ test('analysis uses one current default text model without first fetching the fu
   assert.equal(callCount, 1);
 });
 
+test('analysis honors the documented Gemini 3.6 model and requests enough output for a four-minute script', async () => {
+  let generationConfig;
+  const response = await withFetch(async (url, options) => {
+    assert.match(String(url), /models\/gemini-3\.6-flash:generateContent/);
+    generationConfig = JSON.parse(options.body).generationConfig;
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ anime: 'One Piece', angle: 'A debate', ideas: [], tensions: [], script: uniqueScript(minimumNarrationWords(240)), suggestedTitle: 'A One Piece Debate' }) }] } }] });
+  }, () => analyze({ request: request('/api/analyze', { anime: 'One Piece', durationSeconds: 240, sources: [{ title: 'One Piece anime discussion', excerpt: 'A source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key', GEMINI_MODEL: 'gemini-3.6-flash' } }));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.model, 'gemini-3.6-flash');
+  assert.ok(countScriptWords(body.analysis.script) >= 537);
+  assert.equal(generationConfig.maxOutputTokens, 8192);
+});
+
 test('analysis honors the new 20-second and five-minute target durations', async () => {
   for (const [durationSeconds, expectedWords] of [[20, 47], [300, 700]]) {
     let lastPrompt = '';
@@ -106,6 +120,7 @@ test('analysis asks Gemini to develop a short draft with genuinely distinct cont
   assert.equal(response.status, 200);
   assert.equal(callCount, 2);
   assert.match(revisionPrompt, /genuinely new context/i);
+  assert.match(revisionPrompt, /add at least 79 genuinely new spoken words/i);
   assert.match(revisionPrompt, /A short opening/);
   assert.ok(countScriptWords(body.analysis.script) >= minimumNarrationWords(45));
   assert.equal(hasRepeatedNarrationSentences(body.analysis.script), false);
@@ -119,9 +134,10 @@ test('analysis rejects an inadequate revision rather than padding it by repeatin
     return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ anime: 'Naruto', angle: 'A debate', ideas: [], tensions: [], script, suggestedTitle: 'A Naruto Debate' }) }] } }] });
   }, () => analyze({ request: request('/api/analyze', { anime: 'Naruto', durationSeconds: 45, sources: [{ title: 'Naruto debate', excerpt: 'A source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key' } }));
   const body = await response.json();
-  assert.equal(response.status, 502);
+  assert.equal(response.status, 422);
   assert.equal(callCount, 2);
   assert.match(body.detail, /sans répétition/);
+  assert.match(body.error, /pas produit un script assez long/i);
   assert.equal(body.analysis.script, '');
 });
 
