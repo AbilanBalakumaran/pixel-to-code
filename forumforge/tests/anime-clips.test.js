@@ -132,7 +132,7 @@ test('rotation returns other calm clips and respects clips already used by anoth
 
 test('suggestion allocation gives plans unique clips even when all calm candidates share one category', () => {
   const scenes = [20, 21, 22].map((id) => ({ id, narration: 'A conversation continues.' }));
-  const clips = Array.from({ length: 9 }, (_, index) => clip(index + 1, 'character_acting', index + 1));
+  const clips = Array.from({ length: 9 }, (_, index) => clip(index + 1, 'character_acting dialogue', index + 1));
   const allocated = allocateUniqueSakugabooruSuggestions(scenes, clips, { limit: 3 });
   const allIds = Object.values(allocated).flatMap((suggestions) => suggestions.map((candidate) => candidate.id));
   const firstIds = scenes.map((scene) => allocated[String(scene.id)][0]?.id);

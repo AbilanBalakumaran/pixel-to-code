@@ -57,7 +57,7 @@ function chillTagSimilarity(first, second) {
   return shared / new Set([...firstTags, ...secondTags]).size;
 }
 
-export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], limit = 3 } = {}) {
+export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], limit = 3, allowNearDuplicates = false } = {}) {
   const excluded = new Set(excludeIds.map(String));
   const seenIds = new Set();
   const wanted = new Set(sceneActionTags(scene).filter((tag) => CHILL_TAGS.has(tag)));
@@ -92,11 +92,11 @@ export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], 
         || String(a.candidate.clip.id).localeCompare(String(b.candidate.clip.id)));
 
     // Prefer distinct categories first. If Sakugabooru only has one calm tag
-    // category, allow other clips from it only when their tags are not near-duplicates.
+    // category, global allocation may use other distinct clips even when tags are sparse.
     const fallback = ranked.length ? ranked : candidates.map((candidate) => {
       const similarity = selected.reduce((maximum, previous) => Math.max(maximum, chillTagSimilarity(candidate.clip, previous)), 0);
       return { candidate, category: candidate.options[0], similarity };
-    }).filter((entry) => entry.category && entry.similarity <= MAX_TAG_SIMILARITY)
+    }).filter((entry) => entry.category && (allowNearDuplicates || entry.similarity <= MAX_TAG_SIMILARITY))
       .sort((a, b) => b.candidate.relevance - a.candidate.relevance
         || a.similarity - b.similarity
         || (Number(b.candidate.clip.score) || 0) - (Number(a.candidate.clip.score) || 0)
@@ -124,7 +124,7 @@ export function allocateUniqueSakugabooruSuggestions(scenes = [], clips = [], { 
     const rotatedIds = (excludedByScene[String(scene.id)] || []).map(String);
     return {
       scene,
-      candidates: rankSakugabooruClips(clips, scene, { excludeIds: [...blocked, ...rotatedIds], limit: rankLimit }),
+      candidates: rankSakugabooruClips(clips, scene, { excludeIds: [...blocked, ...rotatedIds], limit: rankLimit, allowNearDuplicates: true }),
     };
   });
   const rounds = Number.isFinite(Number(limit)) ? Math.max(0, Math.floor(Number(limit))) : 3;

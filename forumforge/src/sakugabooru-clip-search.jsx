@@ -100,6 +100,7 @@ export default function SakugabooruClipSearch({ anime, scenes, onUseClip, onClea
         const moreAvailable = rankSakugabooruClips(clips, scene, {
           excludeIds: [...selectedClipIds, ...allocatedSuggestionIds, ...(rotatedClipIdsByScene[String(scene.id)] || [])],
           limit: 1,
+          allowNearDuplicates: true,
         }).length > 0;
         return <details key={scene.id} className="sakuga-scene-result">
           <summary><span>Plan {String(scene.id).padStart(2, '0')} · {scene.title || 'Phrase narrée'}</span><small>{scene.narration || scene.description || ''}</small></summary>
