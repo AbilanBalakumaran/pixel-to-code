@@ -39,8 +39,11 @@ export async function onRequestPost({ request, env }) {
           activeModel = candidate;
           return response;
         } catch (error) {
-          if (!TEMPORARY_GEMINI_STATUSES.has(Number(error?.status))) throw error;
+          const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError' || /Délai maximal/.test(error?.message || '');
+          if (!TEMPORARY_GEMINI_STATUSES.has(Number(error?.status)) && !timedOut) throw error;
           lastTemporaryError = error;
+          // A model that already consumed its full timeout is unlikely to recover on an immediate retry.
+          if (timedOut) break;
           if (attempt === 0) {
             const retryDelay = Math.min(1500, Math.max(300, Number(error?.retryAfterMs) || 600));
             await new Promise((resolve) => setTimeout(resolve, retryDelay));

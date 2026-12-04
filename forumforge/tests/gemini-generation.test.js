@@ -144,6 +144,26 @@ test('analysis switches to the alternate Gemini text model after a temporary 503
   assert.ok(countScriptWords(body.analysis.script) >= minimumNarrationWords(45));
 });
 
+test('analysis switches to the next Gemini model immediately when the primary model times out', async () => {
+  const modelCalls = [];
+  const response = await withFetch(async (url) => {
+    const model = String(url).match(/models\/([^:]+):generateContent/)?.[1] || '';
+    modelCalls.push(model);
+    if (model === 'gemini-3.5-flash-lite') {
+      const error = new Error('request timed out');
+      error.name = 'TimeoutError';
+      throw error;
+    }
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ anime: 'One Piece', angle: 'A debate', ideas: [], tensions: [], script: uniqueScript(minimumNarrationWords(45)), suggestedTitle: 'A One Piece Debate' }) }] } }] });
+  }, () => analyze({ request: request('/api/analyze', { anime: 'One Piece', durationSeconds: 45, sources: [{ title: 'One Piece debate', excerpt: 'A source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key' } }));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(modelCalls, ['gemini-3.5-flash-lite', 'gemini-3.8-flash']);
+  assert.equal(body.model, 'gemini-3.8-flash');
+  assert.equal(body.modelFallback, true);
+  assert.ok(countScriptWords(body.analysis.script) >= minimumNarrationWords(45));
+});
+
 test('analysis retries one temporary Gemini 503 before changing models', async () => {
   const modelCalls = [];
   const response = await withFetch(async (url) => {
@@ -232,7 +252,9 @@ test('demo mode reports when it lacks enough distinct narration for a long durat
 });
 
 test('analysis returns a bounded timeout message and does not invent a fallback script', async () => {
-  const response = await withFetch(async () => {
+  const modelCalls = [];
+  const response = await withFetch(async (url) => {
+    modelCalls.push(String(url).match(/models\/([^:]+):generateContent/)?.[1] || '');
     const error = new Error('deadline');
     error.name = 'TimeoutError';
     throw error;
@@ -241,8 +263,9 @@ test('analysis returns a bounded timeout message and does not invent a fallback 
   assert.equal(response.status, 504);
   assert.equal(body.analysis.anime, 'One Piece');
   assert.equal(body.analysis.script, '');
+  assert.deepEqual(modelCalls, ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash']);
   assert.match(body.error, /trop de temps/i);
-  assert.match(body.detail, /90 secondes/);
+  assert.match(body.detail, /45 secondes/);
 });
 
 test('voice uses Gemini Interactions and returns its WAV audio', async () => {
