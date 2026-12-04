@@ -1,9 +1,11 @@
 export const MAX_SCENE_VIDEO_BYTES = 100 * 1024 * 1024;
 // Leave half a second below the hard 19-second limit for frame-capture jitter.
 export const MAX_SCENE_VIDEO_SHOT_SECONDS = 18.5;
+export const SCENE_CUT_LEAD_FRAMES = 5;
+export const SCENE_VIDEO_FPS = 30;
 // Keep the scene order and timing intact, but never render an uploaded clip
 // below the requested accelerated speed.
-export const MIN_SCENE_VIDEO_PLAYBACK_RATE = 1.25;
+export const MIN_SCENE_VIDEO_PLAYBACK_RATE = 1.5;
 const VIDEO_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'm4v', 'ogv']);
 
 export function configureOneShotSceneVideo(media) {

@@ -32,7 +32,8 @@ jobs:
         run: |
           set -euo pipefail
           # Never render a video scene below the requested accelerated rate.
-          VIDEO_PLAYBACK_RATE=1.25
+          VIDEO_PLAYBACK_RATE=1.5
+          CUT_LEAD_SECONDS=$(awk 'BEGIN { printf "%.6f", 5 / 30 }')
           mkdir -p media
           : > concat.txt
           index=0
@@ -54,7 +55,8 @@ jobs:
             if [ "$ext" = jpg ]; then
               ffmpeg -y -loglevel error -loop 1 -t "$seconds" -i "$file" -vf "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=yuv420p" -r 30 "media/$index.mp4"
             else
-              ffmpeg -y -loglevel error -stream_loop -1 -t "$seconds" -i "$file" -vf "setpts=PTS/$VIDEO_PLAYBACK_RATE,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=yuv420p" -an -r 30 "media/$index.mp4"
+              cut_seconds=$(awk -v seconds="$seconds" -v lead="$CUT_LEAD_SECONDS" 'BEGIN { value = seconds - lead; if (value < 0.2) value = 0.2; printf "%.6f", value }')
+              ffmpeg -y -loglevel error -stream_loop -1 -t "$seconds" -i "$file" -vf "setpts=PTS/$VIDEO_PLAYBACK_RATE,trim=duration=$cut_seconds,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=$CUT_LEAD_SECONDS,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=yuv420p" -an -r 30 "media/$index.mp4"
             fi
             printf "file '%s/%s.mp4'\n" "$PWD/media" "$index" >> concat.txt
           done < scenes.tsv

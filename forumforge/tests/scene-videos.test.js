@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_BYTES, MAX_SCENE_VIDEO_SHOT_SECONDS, MIN_SCENE_VIDEO_PLAYBACK_RATE, serverRenderVideoUrl,
+  attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_BYTES, MAX_SCENE_VIDEO_SHOT_SECONDS, MIN_SCENE_VIDEO_PLAYBACK_RATE, SCENE_CUT_LEAD_FRAMES, SCENE_VIDEO_FPS, serverRenderVideoUrl,
   shouldDrawSceneVideoFrame,
   preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile,
 } from '../src/scene-videos.js';
 
 const baseScene = { id: 1, title: 'Phrase 1', imageUrl: 'https://cdn.example.test/frame.jpg', suggestions: [] };
 
-test('the absolute minimum video playback rate is 1.25x', () => {
-  assert.equal(MIN_SCENE_VIDEO_PLAYBACK_RATE, 1.25);
-  assert.ok(calculateSequentialVideoPlaybackRate(1, 20) >= 1.25);
+test('the fixed video playback rate is 1.5x and cuts lead by five frames', () => {
+  assert.equal(MIN_SCENE_VIDEO_PLAYBACK_RATE, 1.5);
+  assert.equal(SCENE_CUT_LEAD_FRAMES / SCENE_VIDEO_FPS, 5 / 30);
+  assert.equal(calculateSequentialVideoPlaybackRate(1, 20), 1.5);
 });
 
 test('automatically selected Sakugabooru clips become absolute HTTPS URLs for GitHub rendering', () => {
