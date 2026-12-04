@@ -49,27 +49,18 @@ export function buildSequentialSceneVideoPlaylist(visuals = [], targetDurationSe
     if (clipKey) seenClipKeys.add(clipKey);
     return [{ index, media: visual.media, duration, clipKey }];
   });
-  const primaryClips = sourceClips.filter((clip) => !visuals[clip.index]?.isFallbackScene);
-  const fallbackClips = sourceClips.filter((clip) => visuals[clip.index]?.isFallbackScene);
   const sourceDuration = sourceClips.reduce((total, clip) => total + clip.duration, 0);
   const targetDuration = Number(targetDurationSeconds);
   const requiredClipCount = Number.isFinite(targetDuration) && targetDuration > 0
     ? Math.ceil(targetDuration / MAX_SCENE_VIDEO_SHOT_SECONDS)
     : 0;
-  const primaryShotDuration = primaryClips.length && Number.isFinite(targetDuration) && targetDuration > 0
-    ? Math.min(MAX_SCENE_VIDEO_SHOT_SECONDS, targetDuration / primaryClips.length)
+  const shotDuration = sourceClips.length && Number.isFinite(targetDuration) && targetDuration > 0
+    ? Math.min(MAX_SCENE_VIDEO_SHOT_SECONDS, targetDuration / sourceClips.length)
     : 0;
-  const primaryCoverage = primaryClips.length * MAX_SCENE_VIDEO_SHOT_SECONDS;
-  const remainingDuration = Math.max(0, targetDuration - primaryCoverage);
-  const fallbackCount = remainingDuration > 0
-    ? Math.min(fallbackClips.length, Math.ceil(remainingDuration / MAX_SCENE_VIDEO_SHOT_SECONDS))
-    : 0;
-  const selectedClips = [...primaryClips, ...fallbackClips.slice(0, fallbackCount)];
-  const fallbackShotDuration = fallbackCount && remainingDuration > 0 ? remainingDuration / fallbackCount : 0;
-  const clips = selectedClips.map((clip, index) => ({
+  const clips = sourceClips.map((clip) => ({
     ...clip,
-    shotDuration: index < primaryClips.length ? primaryShotDuration : fallbackShotDuration,
-    playbackRate: calculateSequentialVideoPlaybackRate(clip.duration, index < primaryClips.length ? primaryShotDuration : fallbackShotDuration),
+    shotDuration,
+    playbackRate: calculateSequentialVideoPlaybackRate(clip.duration, shotDuration),
   }));
   const playbackRate = clips.length ? MIN_SCENE_VIDEO_PLAYBACK_RATE : 1;
   return {
@@ -219,7 +210,7 @@ export async function preloadSceneVisuals(scenes, loadImage, loadVideo, concurre
             const clipKey = scene.videoSource === 'sakugabooru' && scene.videoClipId
               ? `sakugabooru:${scene.videoClipId}`
               : `url:${scene.videoUrl}`;
-            visuals[index] = { kind: 'video', media: video, clipKey, isFallbackScene: Boolean(scene.isFallbackScene) };
+            visuals[index] = { kind: 'video', media: video, clipKey };
             continue;
           }
         } catch {

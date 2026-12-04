@@ -1,35 +1,9 @@
 import { restoreSceneImage, preserveSceneImages, sceneImageCandidates, selectSceneImage } from './scene-images.js';
 import { motionForShot } from './image-motion.js';
 
-export const FALLBACK_SCENE_COUNT = 5;
-
-export function ensureFallbackScenes(scenes = [], anime = '') {
-  const primaryScenes = scenes.filter((scene) => !scene?.isFallbackScene);
-  const previousFallbacks = scenes.filter((scene) => scene?.isFallbackScene);
-  const end = primaryScenes.at(-1)?.end || 0;
-  const extras = Array.from({ length: FALLBACK_SCENE_COUNT }, (_, index) => ({
-    ...(previousFallbacks[index] || {}),
-    id: primaryScenes.length + index + 1,
-    title: `Phase extra ${index + 1}`,
-    tag: `PHASE EXTRA ${index + 1}`,
-    narration: '',
-    description: `Clip vidéo de secours ${index + 1}`,
-    start: end,
-    end,
-    seconds: 0,
-    duration: 'SECours',
-    motion: motionForShot(primaryScenes.length + index),
-    animeContext: anime || previousFallbacks[index]?.animeContext || primaryScenes.at(-1)?.animeContext || '',
-    isFallbackScene: true,
-    imageUrl: '',
-    suggestions: [],
-  }));
-  return [...primaryScenes, ...extras];
-}
-
 export function buildNarrationScenes(timeline, previousScenes, anime, options = {}) {
   const excluded = new Set(options.excludeImageUrls || []);
-  const previous = previousScenes.filter((scene) => !scene?.isFallbackScene).map((scene) => restoreSceneImage(scene, anime)).map((scene) => {
+  const previous = previousScenes.map((scene) => restoreSceneImage(scene, anime)).map((scene) => {
     if (!scene.imageUrl || !excluded.has(scene.imageUrl)) return scene;
     return { ...scene, imageUrl: '', suggestions: (scene.suggestions || []).filter((url) => !excluded.has(url)) };
   });
@@ -63,8 +37,7 @@ export function buildNarrationScenes(timeline, previousScenes, anime, options = 
     seed: options.seed,
     requireTagMatch: true,
   }), anime);
-  const previousFallbacks = previousScenes.filter((scene) => scene?.isFallbackScene);
-  return ensureFallbackScenes([...narratedScenes, ...previousFallbacks], anime);
+  return narratedScenes;
 }
 
 export function avoidAdjacentDuplicates(scenes, anime) {
