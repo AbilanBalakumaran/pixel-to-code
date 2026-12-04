@@ -1,6 +1,15 @@
 export const MAX_SCENE_VIDEO_BYTES = 100 * 1024 * 1024;
 const VIDEO_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'm4v', 'ogv']);
 
+export function configureOneShotSceneVideo(media) {
+  if (media) media.loop = false;
+  return media;
+}
+
+export function shouldDrawSceneVideoFrame(media, playbackStarted) {
+  return !playbackStarted || !media?.ended;
+}
+
 export function validateSceneVideoFile(file) {
   if (!file || typeof file !== 'object') return { ok: false, reason: 'missing_file' };
   if (!Number.isFinite(Number(file.size)) || Number(file.size) <= 0) return { ok: false, reason: 'empty_file' };

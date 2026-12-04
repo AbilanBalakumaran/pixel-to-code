@@ -8,6 +8,7 @@ const formatBytes = (value) => {
 
 export default function SakugabooruClipPicker({ scene, candidates = [], selectedClipIds = [], onUseClip, onMoreSuggestions, moreAvailable = false, disabled = false }) {
   const [confirmed, setConfirmed] = useState(new Set());
+  const [finishedPreviews, setFinishedPreviews] = useState(new Set());
 
   if (!candidates.length) return <div className="sakuga-candidates" aria-label={`Candidats Sakugabooru calmes pour le plan ${scene.id}`}>
     <strong>Suggestions calmes pour {scene.title || `le plan ${scene.id}`}</strong>
@@ -24,10 +25,13 @@ export default function SakugabooruClipPicker({ scene, candidates = [], selected
       const isConfirmed = confirmed.has(key);
       const selected = String(scene.videoClipId || '') === String(clip.id);
       const alreadyUsed = selectedClipIds.some((id) => String(id) === String(clip.id)) && !selected;
+      const previewFinished = finishedPreviews.has(key);
       let previewUrl = '';
       try { previewUrl = sakugabooruMediaProxyUrl(clip.videoUrl); } catch { /* API data is validated again before assignment. */ }
       return <article className={`sakuga-candidate ${selected ? 'selected' : ''}`} key={clip.id}>
-        {previewUrl && <video controls muted playsInline preload="none" src={previewUrl} aria-label={`Aperçu muet Sakugabooru ${clip.id}`} />}
+        {previewUrl && (previewFinished
+          ? <div className="sakuga-preview-ended"><span>Extrait terminé</span><button type="button" onClick={() => setFinishedPreviews((current) => { const next = new Set(current); next.delete(key); return next; })}>Rejouer l’aperçu</button></div>
+          : <video controls muted playsInline preload="none" src={previewUrl} onEnded={() => setFinishedPreviews((current) => new Set(current).add(key))} aria-label={`Aperçu muet Sakugabooru ${clip.id}`} />)}
         <div className="sakuga-candidate-info">
           <b>{clip.name || `Cut Sakugabooru #${clip.id}`}</b>
           <small>{clip.source || 'Épisode non indiqué'} · {clip.width}×{clip.height} · {formatBytes(clip.fileSize)} · score {clip.score}</small>

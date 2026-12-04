@@ -4,7 +4,7 @@ import './styles.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, preserveSceneImages } from './scene-images.js';
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
-import { attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, clearDuplicateSakugabooruClips, clearSceneVideo, duplicateSakugabooruSceneIds, hasSceneVisual, preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile } from './scene-videos.js';
+import { attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, hasSceneVisual, preloadSceneVisuals, safeSceneVideo, shouldDrawSceneVideoFrame, validateSceneVideoFile } from './scene-videos.js';
 import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
 import { selectAnimeSources } from '../lib/source-selection.js';
@@ -204,6 +204,7 @@ function App() {
   const [toast, setToast] = useState('');
   const [activeScene, setActiveScene] = useState(2);
   const [scenes, setScenes] = useState(SCENES);
+  const [endedClipPreviews, setEndedClipPreviews] = useState({});
   const sceneVideoObjectUrls = useRef(new Set());
   const [view, setView] = useState('studio');
   const [section, setSection] = useState('subjects');
@@ -1110,10 +1111,10 @@ function App() {
       };
       const loadVideo = (url) => new Promise((resolve) => {
         const candidate = document.createElement('video');
+        configureOneShotSceneVideo(candidate);
         candidate.muted = true;
         candidate.defaultMuted = true;
         candidate.playsInline = true;
-        candidate.loop = true;
         candidate.preload = 'auto';
         const release = () => { candidate.pause(); candidate.removeAttribute('src'); candidate.load(); };
         const timer = setTimeout(() => { candidate.onloadeddata = null; candidate.onerror = null; release(); resolve(null); }, 15000);
@@ -1164,6 +1165,7 @@ function App() {
       recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 5000000 });
       const chunks = [];
       let activeClipIndex = -1;
+      const failedClipIndexes = new Set();
       const draw = (seconds, playClips = true) => {
         const { index, progress } = shotAtTime(voiceTimeline, seconds);
         const visual = loadedVisuals[index];
@@ -1176,10 +1178,14 @@ function App() {
             if (activeClipIndex >= 0) loadedVisuals[activeClipIndex].media.pause();
             try { media.currentTime = 0; } catch {}
             media.muted = true;
-            media.play().catch(() => {});
+            failedClipIndexes.delete(index);
+            media.play().catch(() => failedClipIndexes.add(index));
             activeClipIndex = index;
           }
-          context.drawImage(media, x, y, width, height);
+          if (failedClipIndexes.has(index) || !shouldDrawSceneVideoFrame(media, playClips)) {
+            context.fillStyle = '#000';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+          } else context.drawImage(media, x, y, width, height);
         } else {
           if (activeClipIndex >= 0) {
             loadedVisuals[activeClipIndex].media.pause();
@@ -1630,7 +1636,9 @@ function App() {
           <div className="visual-grid">{scenes.map((scene) => {
             const loading = imageSearchBusy || replacingSceneIds.has(scene.id);
             return <article className="visual-card" key={scene.id} aria-busy={loading}><div className="visual-preview">{scene.videoUrl
-              ? <video className="visual-clip-preview" src={scene.videoUrl} muted autoPlay loop playsInline aria-label={`Extrait muet du plan ${scene.id}`} />
+              ? endedClipPreviews[scene.id] === scene.videoUrl
+                ? <div className="visual-clip-ended"><span>Extrait terminé</span><button type="button" onClick={() => setEndedClipPreviews((current) => { const next = { ...current }; delete next[scene.id]; return next; })}>Rejouer l’aperçu</button></div>
+                : <video key={scene.videoUrl} className="visual-clip-preview" src={scene.videoUrl} muted autoPlay playsInline onEnded={() => setEndedClipPreviews((current) => ({ ...current, [scene.id]: scene.videoUrl }))} aria-label={`Extrait muet du plan ${scene.id}`} />
               : scene.imageUrl
                 ? <img className={`visual-image motion-${scene.motion}`} style={{ animationDuration: `${scene.seconds || 4}s` }} src={scene.imageUrl} alt={`${anime.title} — plan ${scene.id} : ${scene.title}`} onError={() => discardBrokenImage(scene.id, scene.imageUrl)} />
                 : <div className="visual-empty">{loading ? 'Recherche…' : `Importez un clip vidéo ou cherchez une image de secours pour le plan ${scene.id}.`}</div>}

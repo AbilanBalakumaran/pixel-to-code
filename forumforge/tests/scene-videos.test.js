@@ -1,11 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, clearDuplicateSakugabooruClips, clearSceneVideo, duplicateSakugabooruSceneIds, hasSceneVisual, MAX_SCENE_VIDEO_BYTES,
+  attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, hasSceneVisual, MAX_SCENE_VIDEO_BYTES,
+  shouldDrawSceneVideoFrame,
   preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile,
 } from '../src/scene-videos.js';
 
 const baseScene = { id: 1, title: 'Phrase 1', imageUrl: 'https://cdn.example.test/frame.jpg', suggestions: [] };
+
+test('scene clips play once and the final frame is not drawn after playback ends', () => {
+  const media = { loop: true, ended: false };
+  assert.equal(configureOneShotSceneVideo(media).loop, false);
+  assert.equal(shouldDrawSceneVideoFrame(media, false), true);
+  assert.equal(shouldDrawSceneVideoFrame(media, true), true);
+  media.ended = true;
+  assert.equal(shouldDrawSceneVideoFrame(media, true), false);
+});
 
 test('video uploads accept common video MIME types and extension fallback', () => {
   assert.deepEqual(validateSceneVideoFile({ name: 'clip.mp4', type: 'video/mp4', size: 100 }), { ok: true });
