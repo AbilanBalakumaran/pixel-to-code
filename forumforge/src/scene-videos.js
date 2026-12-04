@@ -10,6 +10,20 @@ export function shouldDrawSceneVideoFrame(media, playbackStarted) {
   return !playbackStarted || !media?.ended;
 }
 
+export function buildSequentialSceneVideoPlaylist(visuals = [], targetDurationSeconds = 0) {
+  const clips = visuals.flatMap((visual, index) => {
+    if (visual?.kind !== 'video' || !visual.media) return [];
+    const duration = Number(visual.media.duration);
+    return Number.isFinite(duration) && duration > 0 ? [{ index, media: visual.media, duration }] : [];
+  });
+  const sourceDuration = clips.reduce((total, clip) => total + clip.duration, 0);
+  const targetDuration = Number(targetDurationSeconds);
+  const playbackRate = clips.length && Number.isFinite(targetDuration) && targetDuration > 0
+    ? sourceDuration / targetDuration
+    : 1;
+  return { clips, sourceDuration, playbackRate };
+}
+
 export function validateSceneVideoFile(file) {
   if (!file || typeof file !== 'object') return { ok: false, reason: 'missing_file' };
   if (!Number.isFinite(Number(file.size)) || Number(file.size) <= 0) return { ok: false, reason: 'empty_file' };

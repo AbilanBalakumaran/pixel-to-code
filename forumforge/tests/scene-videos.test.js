@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, hasSceneVisual, MAX_SCENE_VIDEO_BYTES,
+  attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, hasSceneVisual, MAX_SCENE_VIDEO_BYTES,
   shouldDrawSceneVideoFrame,
   preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile,
 } from '../src/scene-videos.js';
@@ -15,6 +15,26 @@ test('scene clips play once and the final frame is not drawn after playback ends
   assert.equal(shouldDrawSceneVideoFrame(media, true), true);
   media.ended = true;
   assert.equal(shouldDrawSceneVideoFrame(media, true), false);
+});
+
+test('sequential playlist keeps only playable videos in scene order and fits the narration duration', () => {
+  const visuals = [
+    { kind: 'video', media: { duration: 3 } },
+    { kind: 'image', media: { naturalWidth: 640, naturalHeight: 360 } },
+    { kind: 'video', media: { duration: 5 } },
+    { kind: 'video', media: { duration: Number.NaN } },
+  ];
+  const playlist = buildSequentialSceneVideoPlaylist(visuals, 16);
+  assert.deepEqual(playlist.clips.map(({ index }) => index), [0, 2]);
+  assert.equal(playlist.sourceDuration, 8);
+  assert.equal(playlist.playbackRate, 0.5);
+});
+
+test('sequential playlist uses natural speed when no video clips are available', () => {
+  const playlist = buildSequentialSceneVideoPlaylist([{ kind: 'image', media: {} }], 20);
+  assert.deepEqual(playlist.clips, []);
+  assert.equal(playlist.sourceDuration, 0);
+  assert.equal(playlist.playbackRate, 1);
 });
 
 test('video uploads accept common video MIME types and extension fallback', () => {

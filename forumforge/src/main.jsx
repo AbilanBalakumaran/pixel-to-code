@@ -4,7 +4,7 @@ import './styles.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, preserveSceneImages } from './scene-images.js';
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
-import { attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, hasSceneVisual, preloadSceneVisuals, safeSceneVideo, shouldDrawSceneVideoFrame, validateSceneVideoFile } from './scene-videos.js';
+import { attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, hasSceneVisual, preloadSceneVisuals, safeSceneVideo, shouldDrawSceneVideoFrame, validateSceneVideoFile } from './scene-videos.js';
 import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
 import { selectAnimeSources } from '../lib/source-selection.js';
@@ -1164,30 +1164,71 @@ function App() {
       if (!mimeType) throw new Error('Ce navigateur ne prend pas en charge l’export WebM.');
       recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 5000000 });
       const chunks = [];
+      const videoPlaylist = buildSequentialSceneVideoPlaylist(loadedVisuals, renderDuration);
+      let clipQueuePosition = -1;
       let activeClipIndex = -1;
       const failedClipIndexes = new Set();
+      const startNextVideo = () => {
+        if (activeClipIndex >= 0) loadedVisuals[activeClipIndex].media.pause();
+        activeClipIndex = -1;
+        while (clipQueuePosition + 1 < videoPlaylist.clips.length) {
+          const clip = videoPlaylist.clips[++clipQueuePosition];
+          if (failedClipIndexes.has(clip.index)) continue;
+          const nextMedia = clip.media;
+          try { nextMedia.currentTime = 0; } catch {}
+          nextMedia.muted = true;
+          nextMedia.playbackRate = videoPlaylist.playbackRate;
+          activeClipIndex = clip.index;
+          nextMedia.play().catch(() => failedClipIndexes.add(clip.index));
+          return true;
+        }
+        return false;
+      };
       const draw = (seconds, playClips = true) => {
         const { index, progress } = shotAtTime(voiceTimeline, seconds);
-        const visual = loadedVisuals[index];
+        let visualIndex = index;
+        let visual = loadedVisuals[index];
+        if (videoPlaylist.clips.length) {
+          if (playClips) {
+            const activeMedia = activeClipIndex >= 0 ? loadedVisuals[activeClipIndex].media : null;
+            if (!activeMedia || activeMedia.ended || failedClipIndexes.has(activeClipIndex)) startNextVideo();
+          }
+          if (!playClips && activeClipIndex < 0) {
+            visualIndex = videoPlaylist.clips[0].index;
+            visual = loadedVisuals[visualIndex];
+          } else if (playClips && activeClipIndex >= 0 && !failedClipIndexes.has(activeClipIndex)) {
+            visualIndex = activeClipIndex;
+            visual = loadedVisuals[activeClipIndex];
+          }
+        }
         const media = visual.media;
         const sourceWidth = visual.kind === 'video' ? media.videoWidth : media.naturalWidth;
         const sourceHeight = visual.kind === 'video' ? media.videoHeight : media.naturalHeight;
-        const { x, y, width, height } = imageMotionRect(sourceWidth, sourceHeight, canvas.width, canvas.height, progress, index);
+        const { x, y, width, height } = imageMotionRect(sourceWidth, sourceHeight, canvas.width, canvas.height, progress, visualIndex);
         if (visual.kind === 'video') {
-          if (playClips && activeClipIndex !== index) {
-            if (activeClipIndex >= 0) loadedVisuals[activeClipIndex].media.pause();
-            try { media.currentTime = 0; } catch {}
-            media.muted = true;
-            failedClipIndexes.delete(index);
-            media.play().catch(() => failedClipIndexes.add(index));
-            activeClipIndex = index;
+          if (videoPlaylist.clips.length) {
+            const isActiveClip = activeClipIndex === visualIndex && !failedClipIndexes.has(visualIndex) && !media.ended;
+            if (!playClips || isActiveClip) context.drawImage(media, x, y, width, height);
+            else {
+              context.fillStyle = '#000';
+              context.fillRect(0, 0, canvas.width, canvas.height);
+            }
+          } else {
+            if (playClips && activeClipIndex !== index) {
+              if (activeClipIndex >= 0) loadedVisuals[activeClipIndex].media.pause();
+              try { media.currentTime = 0; } catch {}
+              media.muted = true;
+              failedClipIndexes.delete(index);
+              media.play().catch(() => failedClipIndexes.add(index));
+              activeClipIndex = index;
+            }
+            if (failedClipIndexes.has(index) || !shouldDrawSceneVideoFrame(media, playClips)) {
+              context.fillStyle = '#000';
+              context.fillRect(0, 0, canvas.width, canvas.height);
+            } else context.drawImage(media, x, y, width, height);
           }
-          if (failedClipIndexes.has(index) || !shouldDrawSceneVideoFrame(media, playClips)) {
-            context.fillStyle = '#000';
-            context.fillRect(0, 0, canvas.width, canvas.height);
-          } else context.drawImage(media, x, y, width, height);
         } else {
-          if (activeClipIndex >= 0) {
+          if (!videoPlaylist.clips.length && activeClipIndex >= 0) {
             loadedVisuals[activeClipIndex].media.pause();
             activeClipIndex = -1;
           }
@@ -1655,7 +1696,7 @@ function App() {
         </section>}
         {imagesValidated && <section id="production-step-done" className={`wizard-step ${wizardStep === 'done' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 04 / RENDU FINAL</span><h2>{videoUrl ? 'Votre vidéo est prête' : 'Rendu et ambiance sonore'}</h2>
-          <p className="step-intro">La musique entre doucement puis fond avant la fin de la narration. Son niveau démarre à 8 % ; ajustez-le ici avant le rendu vidéo.</p>
+          <p className="step-intro">Les clips vidéo sont enchaînés dans l’ordre des plans et leur vitesse s’adapte à la durée de narration pour éviter les écrans noirs, sans boucle ni image figée. La musique entre doucement puis fond avant la fin de la narration. Son niveau démarre à 8 % ; ajustez-le ici avant le rendu vidéo.</p>
           <label className="music-control">Niveau de la musique de fond <span>{Math.round(musicVolume * 100)} %</span><input type="range" min="0" max="20" step="1" value={Math.round(musicVolume * 100)} onChange={(event) => setMusicVolume(Number(event.target.value) / 100)} aria-label="Volume de la musique de fond" /></label>
           {!videoUrl && <button className="main-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || imageSearchBusy || clipSearchBusy || replacingSceneIds.size > 0 || !imagesReady}>{renderingVideo ? 'Rendu vidéo…' : 'Générer la vidéo finale'} <Icon name="play"/></button>}
           {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(musicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a>
