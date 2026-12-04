@@ -15,15 +15,15 @@ test('every narration group becomes a shot instead of stretching five fixed scen
     if (index && scenes[index].imageUrl && scenes[index - 1].imageUrl) assert.notEqual(scenes[index].imageUrl, scenes[index - 1].imageUrl);
   }
   assert.deepEqual(scenes.slice(0, 6).map((scene) => scene.motion), ['zoom-in', 'zoom-out', 'pan-left', 'pan-right', 'drift-up', 'drift-down']);
-  assert.deepEqual(scenes.slice(-3).map((scene) => scene.title), ['Phase extra 1', 'Phase extra 2', 'Phase extra 3']);
-  assert.ok(scenes.slice(-3).every((scene) => scene.isFallbackScene && scene.narration === ''));
+  assert.deepEqual(scenes.slice(-5).map((scene) => scene.title), ['Phase extra 1', 'Phase extra 2', 'Phase extra 3', 'Phase extra 4', 'Phase extra 5']);
+  assert.ok(scenes.slice(-5).every((scene) => scene.isFallbackScene && scene.narration === ''));
 });
 
 test('fallback scenes are always appended and preserve already assigned backup videos', () => {
   const scenes = ensureFallbackScenes([{ id: 1, narration: 'Main shot', end: 4 }, { id: 2, isFallbackScene: true, videoUrl: 'blob:backup-1' }]);
-  assert.equal(scenes.length, 4);
+  assert.equal(scenes.length, 6);
   assert.equal(scenes[1].videoUrl, 'blob:backup-1');
-  assert.deepEqual(scenes.slice(-3).map((scene) => scene.title), ['Phase extra 1', 'Phase extra 2', 'Phase extra 3']);
+  assert.deepEqual(scenes.slice(-5).map((scene) => scene.title), ['Phase extra 1', 'Phase extra 2', 'Phase extra 3', 'Phase extra 4', 'Phase extra 5']);
 });
 
 test('rebuilding a phrase without a matching local tag does not add a generic bundled image', () => {

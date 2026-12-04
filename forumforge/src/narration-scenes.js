@@ -1,7 +1,7 @@
 import { restoreSceneImage, preserveSceneImages, sceneImageCandidates, selectSceneImage } from './scene-images.js';
 import { motionForShot } from './image-motion.js';
 
-export const FALLBACK_SCENE_COUNT = 3;
+export const FALLBACK_SCENE_COUNT = 5;
 
 export function ensureFallbackScenes(scenes = [], anime = '') {
   const primaryScenes = scenes.filter((scene) => !scene?.isFallbackScene);
