@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { onRequestGet, searchAnimeClips } from '../functions/api/anime-clips.js';
-import { isChillSakugabooruClip, rankSakugabooruClips, sakugabooruMediaProxyUrl, sceneActionTags } from '../src/sakugabooru-clips.js';
+import { allocateUniqueSakugabooruSuggestions, isChillSakugabooruClip, rankSakugabooruClips, sakugabooruMediaProxyUrl, sceneActionTags } from '../src/sakugabooru-clips.js';
 
 const post = (overrides = {}) => ({
   id: 11,
@@ -128,6 +128,22 @@ test('rotation returns other calm clips and respects clips already used by anoth
   assert.deepEqual(next.map((candidate) => candidate.id), ['4']);
   const withoutUsed = rankSakugabooruClips(clips, scene, { excludeIds: ['1', '2'], limit: 3 });
   assert.ok(withoutUsed.every((candidate) => !['1', '2'].includes(candidate.id)));
+});
+
+test('suggestion allocation gives plans unique clips even when all calm candidates share one category', () => {
+  const scenes = [20, 21, 22].map((id) => ({ id, narration: 'A conversation continues.' }));
+  const clips = Array.from({ length: 9 }, (_, index) => clip(index + 1, 'character_acting', index + 1));
+  const allocated = allocateUniqueSakugabooruSuggestions(scenes, clips, { limit: 3 });
+  const allIds = Object.values(allocated).flatMap((suggestions) => suggestions.map((candidate) => candidate.id));
+  const firstIds = scenes.map((scene) => allocated[String(scene.id)][0]?.id);
+  assert.equal(new Set(firstIds).size, scenes.length);
+  assert.equal(new Set(allIds).size, allIds.length);
+  assert.ok(Object.values(allocated).every((suggestions) => suggestions.length === 3));
+
+  const rotated = allocateUniqueSakugabooruSuggestions(scenes, clips, { limit: 3, excludedByScene: { 20: ['9', '6', '3'] } });
+  assert.ok(rotated['20'].every((candidate) => !['9', '6', '3'].includes(candidate.id)));
+  const rotatedIds = Object.values(rotated).flatMap((suggestions) => suggestions.map((candidate) => candidate.id));
+  assert.equal(new Set(rotatedIds).size, rotatedIds.length);
 });
 
 test('scene action tags recognize French narrative cues without enabling action clips in chill ranking', () => {

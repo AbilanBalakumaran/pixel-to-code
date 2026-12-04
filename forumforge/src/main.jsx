@@ -1311,10 +1311,6 @@ function App() {
   function goToStep(id) {
     setWizardStep(id);
     requestAnimationFrame(() => document.getElementById(`production-step-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-    if (id === 'visuals' && voiceReady && !imageSearchDone) {
-      const usedBefore = imageUseHistory[animeIdentity(anime.title)] || [];
-      void searchOnlineImages({ diversify: usedBefore.length > 0 });
-    }
   }
 
   function jumpToStep(id) {
@@ -1617,8 +1613,8 @@ function App() {
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 03 / EXTRAITS VIDÉO</span><h2>Un clip muet par phrase</h2>
           <p className="step-intro">Importez vos clips ou cherchez des extraits calmes de la série sur Sakugabooru. Les suggestions évitent les tags de combat et sont diversifiées par ambiance, mais les tags ne garantissent pas le personnage. Prévisualisez les clips et vérifiez vous-même vos droits. Une suggestion ne remplace pas un clip déjà affecté sans votre confirmation.</p>
-          <div className="image-search-bar" role="status"><span>{imageSearchBusy ? `${imageSearchProgress || `Recherche d’images de secours pour ${anime.title}…`} · ${anime.title}` : `${anime.title || 'Anime à choisir'} · extraits locaux lus sans son`}</span><button type="button" onClick={() => searchOnlineImages({ diversify: true })} disabled={imageSearchBusy || replacingSceneIds.size > 0 || !voiceReady}>Rechercher des images de secours</button></div>
-          <SakugabooruClipSearch key={anime.title} anime={anime.title} scenes={scenes} onUseClip={useSakugabooruClip} onClearDuplicateClips={clearRepeatedSakugabooruClips} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
+          <div className="image-search-bar" role="status"><span>{imageSearchBusy ? `${imageSearchProgress || `Recherche d’images de secours pour ${anime.title}…`} · ${anime.title}` : `${anime.title || 'Anime à choisir'} · mode vidéo par défaut ; les images ne sont cherchées que sur demande`}</span><button type="button" onClick={() => searchOnlineImages({ diversify: true })} disabled={imageSearchBusy || replacingSceneIds.size > 0 || !voiceReady}>Rechercher des images de secours</button></div>
+          <SakugabooruClipSearch key={anime.title} anime={anime.title} scenes={scenes} onUseClip={useSakugabooruClip} onClearDuplicateClips={clearRepeatedSakugabooruClips} autoSearch={wizardStep === 'visuals'} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
           <div className="visual-grid">{scenes.map((scene) => {
             const loading = imageSearchBusy || replacingSceneIds.has(scene.id);
             return <article className="visual-card" key={scene.id} aria-busy={loading}><div className="visual-preview">{scene.videoUrl

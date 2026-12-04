@@ -91,9 +91,18 @@ export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], 
         || (Number(b.candidate.clip.score) || 0) - (Number(a.candidate.clip.score) || 0)
         || String(a.candidate.clip.id).localeCompare(String(b.candidate.clip.id)));
 
-    // Prefer a shorter list to three near-duplicates when Sakugabooru has too few calm categories.
-    if (!ranked.length) break;
-    const next = ranked[0];
+    // Prefer distinct categories first. If Sakugabooru only has one calm tag
+    // category, allow other clips from it only when their tags are not near-duplicates.
+    const fallback = ranked.length ? ranked : candidates.map((candidate) => {
+      const similarity = selected.reduce((maximum, previous) => Math.max(maximum, chillTagSimilarity(candidate.clip, previous)), 0);
+      return { candidate, category: candidate.options[0], similarity };
+    }).filter((entry) => entry.category && entry.similarity <= MAX_TAG_SIMILARITY)
+      .sort((a, b) => b.candidate.relevance - a.candidate.relevance
+        || a.similarity - b.similarity
+        || (Number(b.candidate.clip.score) || 0) - (Number(a.candidate.clip.score) || 0)
+        || String(a.candidate.clip.id).localeCompare(String(b.candidate.clip.id)));
+    if (!fallback.length) break;
+    const next = fallback[0];
     usedCategories.add(next.category.id);
     selected.push({
       ...next.candidate.clip,
@@ -104,6 +113,30 @@ export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], 
     candidates.splice(candidates.indexOf(next.candidate), 1);
   }
   return selected;
+}
+
+export function allocateUniqueSakugabooruSuggestions(scenes = [], clips = [], { excludeIds = [], excludedByScene = {}, limit = 3 } = {}) {
+  const blocked = new Set(excludeIds.map(String));
+  const allocations = Object.fromEntries(scenes.map((scene) => [String(scene.id), []]));
+  const orderedScenes = [...scenes];
+  const rankLimit = Math.min(clips.length, Math.max(1, scenes.length * Math.max(1, Number(limit) || 1) + 3));
+  const rankedByScene = orderedScenes.map((scene) => {
+    const rotatedIds = (excludedByScene[String(scene.id)] || []).map(String);
+    return {
+      scene,
+      candidates: rankSakugabooruClips(clips, scene, { excludeIds: [...blocked, ...rotatedIds], limit: rankLimit }),
+    };
+  });
+  const rounds = Number.isFinite(Number(limit)) ? Math.max(0, Math.floor(Number(limit))) : 3;
+  for (let round = 0; round < rounds; round += 1) {
+    for (const { scene, candidates } of rankedByScene) {
+      const next = candidates.find((candidate) => !blocked.has(String(candidate.id)));
+      if (!next) continue;
+      allocations[String(scene.id)].push(next);
+      blocked.add(String(next.id));
+    }
+  }
+  return allocations;
 }
 
 export function sakugabooruMediaProxyUrl(sourceUrl) {
