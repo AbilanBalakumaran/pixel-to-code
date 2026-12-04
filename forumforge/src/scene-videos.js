@@ -17,11 +17,42 @@ export function attachSceneVideo(scene, videoUrl, file = {}) {
     videoUrl,
     videoFilename: String(file.name || '').slice(0, 180),
     videoSource: 'upload',
+    videoClipId: '',
+    videoSourceUrl: '',
+    videoPageUrl: '',
+    videoRightsConfirmed: false,
+    videoRightsStatus: '',
+  };
+}
+
+export function attachSakugabooruClip(scene, clip, mediaUrl) {
+  return {
+    ...scene,
+    videoUrl: mediaUrl,
+    videoFilename: `Sakugabooru-${String(clip.id)}.${clip.fileExt || 'mp4'}`.slice(0, 180),
+    videoSource: 'sakugabooru',
+    videoClipId: String(clip.id),
+    videoSourceUrl: String(clip.videoUrl || ''),
+    videoPageUrl: String(clip.pageUrl || ''),
+    videoTags: Array.isArray(clip.tags) ? clip.tags.slice(0, 40) : [],
+    videoRightsConfirmed: true,
+    videoRightsStatus: 'non-vérifiés — confirmation utilisateur requise',
   };
 }
 
 export function clearSceneVideo(scene) {
-  return { ...scene, videoUrl: '', videoFilename: '', videoSource: '' };
+  return {
+    ...scene,
+    videoUrl: '',
+    videoFilename: '',
+    videoSource: '',
+    videoClipId: '',
+    videoSourceUrl: '',
+    videoPageUrl: '',
+    videoTags: [],
+    videoRightsConfirmed: false,
+    videoRightsStatus: '',
+  };
 }
 
 export function safeSceneVideo(scene) {

@@ -22,6 +22,7 @@ Ouvrir `http://localhost:3000`.
 - La voix off essaie Gemini TTS avec `GEMINI_API_KEY`, puis Cloudflare Workers AI Aura‑2, puis une voix Google Translate gratuite sans clé. Le dernier recours est best-effort et sa disponibilité dépend du service public ; le navigateur indique lorsqu’il a été utilisé.
 - L’analyse utilise `gemini-3.5-flash-lite` par défaut. `GEMINI_MODEL` peut être réglé sur `gemini-3.8-flash` ou `gemini-3.5-flash-lite`.
 - La route `/api/health` indique dans l’interface si Tavily, Gemini ou le fournisseur audio sont configurés.
+- Sakugabooru est une source facultative de cuts vidéo du même anime. Chaque candidat est prévisualisé puis confirmé manuellement ; les droits ne sont pas vérifiés. Voir [la documentation des clips](docs/anime-clips.md).
 
 Les secrets de production doivent être injectés via les variables secrètes du fournisseur d’hébergement, notamment Cloudflare. Ne jamais créer de variable `VITE_*` pour une clé privée.
 

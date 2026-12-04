@@ -4,7 +4,9 @@ import './styles.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, preserveSceneImages } from './scene-images.js';
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
-import { attachSceneVideo, clearSceneVideo, hasSceneVisual, preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile } from './scene-videos.js';
+import { attachSceneVideo, attachSakugabooruClip, clearSceneVideo, hasSceneVisual, preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile } from './scene-videos.js';
+import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
+import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
 import { selectAnimeSources } from '../lib/source-selection.js';
 import { containsGeminiRateLimit } from '../lib/gemini-rate-limit.js';
 import { narrationGroups } from '../lib/narration.js';
@@ -192,6 +194,7 @@ function App() {
   const [imageSearchBusy, setImageSearchBusy] = useState(false);
   const [imageSearchProgress, setImageSearchProgress] = useState('');
   const [imageSearchDone, setImageSearchDone] = useState(false);
+  const [clipSearchBusy, setClipSearchBusy] = useState(false);
   const [replacingSceneIds, setReplacingSceneIds] = useState(new Set());
   const imageEpoch = useRef(0);
   const imageSearchRotation = useRef(0);
@@ -1003,6 +1006,22 @@ function App() {
     notify(`Extrait ajouté à la scène ${id} · il sera lu sans son et bouclé si nécessaire.`);
   }
 
+  function useSakugabooruClip(id, clip) {
+    const currentScene = scenes.find((scene) => scene.id === id);
+    if (!currentScene) return;
+    if (currentScene.videoUrl?.startsWith('blob:')) {
+      URL.revokeObjectURL(currentScene.videoUrl);
+      sceneVideoObjectUrls.current.delete(currentScene.videoUrl);
+    }
+    let videoUrl;
+    try { videoUrl = sakugabooruMediaProxyUrl(clip.videoUrl); }
+    catch { return notify('Adresse de clip Sakugabooru invalide.'); }
+    setScenes((current) => current.map((scene) => scene.id === id ? attachSakugabooruClip(scene, clip, videoUrl) : scene));
+    setImagesValidated(false);
+    setVideoUrl('');
+    notify(`Clip Sakugabooru #${clip.id} ajouté au plan ${id} · la licence n’a pas été vérifiée par ForumForge.`);
+  }
+
   function removeSceneVideo(id) {
     const currentScene = scenes.find((scene) => scene.id === id);
     if (currentScene?.videoUrl?.startsWith('blob:')) {
@@ -1584,8 +1603,9 @@ function App() {
         </section>}
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 03 / EXTRAITS VIDÉO</span><h2>Un clip muet par phrase</h2>
-          <p className="step-intro">Importez un extrait vidéo pour chaque phrase : ForumForge coupe les sons du clip, le cale sur la narration et le boucle s’il est plus court que le plan. Les clips restent sur votre appareil ; utilisez uniquement des extraits que vous êtes autorisé à employer. Une image anime confirmée peut servir de secours.</p>
+          <p className="step-intro">Importez vos clips ou cherchez des cuts de la série sur Sakugabooru. Les suggestions sont classées par tags d’action, pas par personnage ; prévisualisez-les et vérifiez vous-même vos droits avant chaque utilisation. Les clips sont muets, synchronisés sur la phrase et bouclés si besoin.</p>
           <div className="image-search-bar" role="status"><span>{imageSearchBusy ? `${imageSearchProgress || `Recherche d’images de secours pour ${anime.title}…`} · ${anime.title}` : `${anime.title || 'Anime à choisir'} · extraits locaux lus sans son`}</span><button type="button" onClick={() => searchOnlineImages({ diversify: true })} disabled={imageSearchBusy || replacingSceneIds.size > 0 || !voiceReady}>Rechercher des images de secours</button></div>
+          <SakugabooruClipSearch key={anime.title} anime={anime.title} scenes={scenes} onUseClip={useSakugabooruClip} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
           <div className="visual-grid">{scenes.map((scene) => {
             const loading = imageSearchBusy || replacingSceneIds.has(scene.id);
             return <article className="visual-card" key={scene.id} aria-busy={loading}><div className="visual-preview">{scene.videoUrl
@@ -1595,19 +1615,19 @@ function App() {
                 : <div className="visual-empty">{loading ? 'Recherche…' : `Importez un clip vidéo ou cherchez une image de secours pour le plan ${scene.id}.`}</div>}
               <span className="scene-number">{String(scene.id).padStart(2, '0')}</span><button className="replace-image" type="button" aria-label={`Changer l’image du plan ${scene.id}`} title={`Autre image de ${anime.title}`} disabled={loading} onClick={() => replaceSceneImage(scene.id)}><Icon name="refresh" size={17}/></button>
               {(scene.videoUrl || scene.imageUrl) && <div className="scene-text-overlay"><span>PHRASE NARRÉE</span><p>{scene.narration || scene.description}</p></div>}</div>
-              <b>{scene.title}</b><small>{scene.videoUrl ? `Clip vidéo · ${scene.videoFilename || 'importé'}` : scene.imageUrl ? `Image de secours · ${anime.title}` : 'Visuel manquant'} · {Number(scene.seconds || 0).toFixed(2)} s</small>
+              <b>{scene.title}</b><small>{scene.videoUrl ? `${scene.videoSource === 'sakugabooru' ? 'Clip Sakugabooru · droits non vérifiés' : 'Clip vidéo · importé'} · ${scene.videoFilename || ''}` : scene.imageUrl ? `Image de secours · ${anime.title}` : 'Visuel manquant'} · {Number(scene.seconds || 0).toFixed(2)} s</small>
               <label className="upload-label">Importer un extrait vidéo (MP4, WebM, MOV, OGV · 100 Mo max)<input type="file" accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/ogg" disabled={busy || renderingVideo} onChange={(event) => uploadSceneVideo(scene.id, event)} /></label>
               {scene.videoUrl && <button type="button" className="remove-clip" onClick={() => removeSceneVideo(scene.id)} disabled={busy || renderingVideo}>Retirer le clip</button>}
               <label className="caption-label">Phrase de voix off<textarea value={scene.narration || ''} readOnly title="Modifiez le script puis régénérez la voix off pour changer cette phrase." /></label>
             </article>;
           })}</div>
-          <button className="main-action" onClick={validateImages} disabled={!imagesReady || renderingVideo || imageSearchBusy || replacingSceneIds.size > 0}>Valider les visuels et continuer <Icon name="arrow"/></button>
+          <button className="main-action" onClick={validateImages} disabled={!imagesReady || renderingVideo || imageSearchBusy || clipSearchBusy || replacingSceneIds.size > 0}>Valider les visuels et continuer <Icon name="arrow"/></button>
         </section>}
         {imagesValidated && <section id="production-step-done" className={`wizard-step ${wizardStep === 'done' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 04 / RENDU FINAL</span><h2>{videoUrl ? 'Votre vidéo est prête' : 'Rendu et ambiance sonore'}</h2>
           <p className="step-intro">La musique entre doucement puis fond avant la fin de la narration. Son niveau démarre à 8 % ; ajustez-le ici avant le rendu vidéo.</p>
           <label className="music-control">Niveau de la musique de fond <span>{Math.round(musicVolume * 100)} %</span><input type="range" min="0" max="20" step="1" value={Math.round(musicVolume * 100)} onChange={(event) => setMusicVolume(Number(event.target.value) / 100)} aria-label="Volume de la musique de fond" /></label>
-          {!videoUrl && <button className="main-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || imageSearchBusy || replacingSceneIds.size > 0 || !imagesReady}>{renderingVideo ? 'Rendu vidéo…' : 'Générer la vidéo finale'} <Icon name="play"/></button>}
+          {!videoUrl && <button className="main-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || imageSearchBusy || clipSearchBusy || replacingSceneIds.size > 0 || !imagesReady}>{renderingVideo ? 'Rendu vidéo…' : 'Générer la vidéo finale'} <Icon name="play"/></button>}
           {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(musicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a>
             <div className="thumbnail-section"><span className="kicker">MINIATURE · SVG EN CALQUES</span><h3>Une image à partager avec la vidéo</h3><label className="title-editor">Titre proposé en anglais<input value={videoTitle} onChange={(event) => setVideoTitle(event.target.value)} aria-label="Titre anglais de la miniature" /></label><div className="thumbnail-actions"><button type="button" className="secondary-action" onClick={copyVideoTitle}>Copier le titre</button>{thumbnailFiles.pngUrl && <a className="secondary-action" href={thumbnailFiles.pngUrl} download="forumforge-thumbnail.png">Télécharger PNG</a>}{thumbnailFiles.svgUrl && <a className="secondary-action" href={thumbnailFiles.svgUrl} download="forumforge-thumbnail.svg">Télécharger SVG</a>}</div>{thumbnailBusy && <p className="step-note">Assemblage des calques de la miniature…</p>}{thumbnailFiles.svgUrl && <img className="thumbnail-preview" src={thumbnailFiles.svgUrl} alt={`Miniature : ${videoTitle}`} />}{!thumbnailBusy && !thumbnailImages.length && <p className="step-note">La miniature n’a pas pu être assemblée. Le rendu vidéo reste disponible.</p>}</div>
           </> : <p className="step-note">La vidéo finale s’affichera ici après le rendu.</p>}

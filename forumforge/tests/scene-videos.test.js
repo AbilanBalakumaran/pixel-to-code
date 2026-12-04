@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  attachSceneVideo, clearSceneVideo, hasSceneVisual, MAX_SCENE_VIDEO_BYTES,
+  attachSceneVideo, attachSakugabooruClip, clearSceneVideo, hasSceneVisual, MAX_SCENE_VIDEO_BYTES,
   preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile,
 } from '../src/scene-videos.js';
 
@@ -34,6 +34,32 @@ test('snapshot sanitization drops session-scoped video blob URLs', () => {
   const safe = safeSceneVideo(attachSceneVideo(baseScene, 'blob:session-only', { name: 'clip.mp4' }));
   assert.equal(safe.videoUrl, '');
   assert.equal(safe.videoFilename, 'clip.mp4');
+});
+
+test('a selected Sakugabooru clip retains its proxied source and explicit rights confirmation', () => {
+  const selected = attachSakugabooruClip(baseScene, {
+    id: 123,
+    fileExt: 'mp4',
+    videoUrl: 'https://www.sakugabooru.com/data/0123456789abcdef0123456789abcdef.mp4',
+    pageUrl: 'https://www.sakugabooru.com/post/show/123',
+    tags: ['one_piece', 'fighting'],
+  }, '/api/anime-clip-media?url=proxy');
+  const safe = safeSceneVideo(selected);
+  assert.equal(safe.videoUrl, '/api/anime-clip-media?url=proxy');
+  assert.equal(safe.videoSource, 'sakugabooru');
+  assert.equal(safe.videoClipId, '123');
+  assert.equal(safe.videoPageUrl, 'https://www.sakugabooru.com/post/show/123');
+  assert.equal(safe.videoRightsConfirmed, true);
+  assert.deepEqual(safe.videoTags, ['one_piece', 'fighting']);
+});
+
+test('removing a clip clears Sakugabooru provenance and rights-confirmation state', () => {
+  const selected = attachSakugabooruClip(baseScene, { id: 123, fileExt: 'webm', tags: ['fighting'] }, '/api/anime-clip-media?url=proxy');
+  const cleared = clearSceneVideo(selected);
+  assert.equal(cleared.videoSource, '');
+  assert.equal(cleared.videoClipId, '');
+  assert.equal(cleared.videoRightsConfirmed, false);
+  assert.deepEqual(cleared.videoTags, []);
 });
 
 test('preloading prefers a valid uploaded video and falls back to the confirmed still on video failure', async () => {

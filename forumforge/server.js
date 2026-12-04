@@ -7,6 +7,8 @@ import { findStoryboardImages } from './lib/image-search.js';
 import { onRequestPost as analyzeRequest } from './functions/api/analyze.js';
 import { onRequestPost as voiceRequest } from './functions/api/voice.js';
 import { onRequestPost as articleImagesRequest } from './functions/api/article-images.js';
+import { onRequestGet as animeClipsRequest } from './functions/api/anime-clips.js';
+import { onRequestGet as animeClipMediaRequest } from './functions/api/anime-clip-media.js';
 import { searchAnimeArticles } from './functions/api/_lib.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -222,6 +224,21 @@ const forwardGeneration = (handler) => async (req, res) => {
 app.post('/api/analyze', forwardGeneration(analyzeRequest));
 app.post('/api/voice', forwardGeneration(voiceRequest));
 app.post('/api/article-images', forwardGeneration(articleImagesRequest));
+
+const forwardPageGet = (handler) => async (req, res) => {
+  try {
+    const headers = req.headers.range ? { Range: req.headers.range } : {};
+    const request = new Request(`http://localhost${req.originalUrl}`, { method: 'GET', headers });
+    const response = await handler({ request, env: process.env });
+    response.headers.forEach((value, name) => res.set(name, value));
+    return res.status(response.status).send(Buffer.from(await response.arrayBuffer()));
+  } catch (error) {
+    console.error('[anime clip]', error.message);
+    return res.status(502).send('Le service de clips anime a échoué.');
+  }
+};
+app.get('/api/anime-clips', forwardPageGet(animeClipsRequest));
+app.get('/api/anime-clip-media', forwardPageGet(animeClipMediaRequest));
 
 app.post('/api/render', (req, res) => {
   const scenes = Array.isArray(req.body?.scenes) ? req.body.scenes : [];

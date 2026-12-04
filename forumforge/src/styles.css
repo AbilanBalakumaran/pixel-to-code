@@ -128,3 +128,33 @@
 
 /* Uploaded source clips are previewed muted and cropped like the exported shot. */
 .visual-clip-preview{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}.remove-clip{width:100%;min-height:34px;margin-top:8px;border:1px solid var(--line);background:transparent;color:var(--muted);font-size:10px}.remove-clip:hover:not(:disabled){border-color:var(--yellow);color:var(--yellow)}
+
+
+/* Optional Sakugabooru candidates are previews only until the user confirms a clip. */
+.sakuga-search{margin:18px 0;padding:14px;background:#101012;border:1px solid var(--line)}
+.sakuga-search-toolbar{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.sakuga-search-toolbar>div{display:grid;gap:6px;min-width:0}
+.sakuga-search-toolbar strong{color:var(--yellow);font:600 11px var(--mono);letter-spacing:.04em}
+.sakuga-search-toolbar small{color:var(--muted);font-size:11px;line-height:1.45}
+.sakuga-search-toolbar button,.sakuga-use-clip{min-height:36px;padding:0 12px;border:1px solid var(--yellow);background:transparent;color:var(--yellow);font-size:10px;font-weight:600;white-space:nowrap}
+.sakuga-search-toolbar button:hover:not(:disabled),.sakuga-use-clip:hover:not(:disabled){background:var(--yellow);color:#09090b}
+.sakuga-rights-notice{margin:12px 0 0;padding:10px 11px;border-left:2px solid #ef4658;background:rgba(239,70,88,.08);color:#e4c9cc;font-size:11px;line-height:1.5}
+.sakuga-search-error{color:#ff8d98;font-size:11px}
+.sakuga-scene-results{display:grid;gap:7px;margin-top:12px}
+.sakuga-scene-result{border:1px solid var(--line);background:var(--bg)}
+.sakuga-scene-result summary{display:grid;gap:4px;padding:10px 12px;color:var(--text);cursor:pointer;font-size:11px;font-weight:600}
+.sakuga-scene-result summary small{color:var(--dim);font:10px/1.4 var(--body);font-weight:400}
+.sakuga-candidates{display:grid;gap:9px;padding:0 10px 11px}
+.sakuga-candidates-heading{display:grid;gap:4px;padding:8px 2px;color:var(--yellow);font-size:11px}
+.sakuga-candidates-heading small{color:var(--dim);font:10px/1.45 var(--body)}
+.sakuga-candidate{display:grid;grid-template-columns:minmax(160px,260px) minmax(0,1fr);gap:12px;padding:9px;border:1px solid var(--line);background:#141417}
+.sakuga-candidate.selected{border-color:#8d7510}
+.sakuga-candidate video{width:100%;aspect-ratio:16/9;object-fit:contain;background:#000}
+.sakuga-candidate-info{display:grid;align-content:start;gap:6px;min-width:0}
+.sakuga-candidate-info>b{font-size:11px}
+.sakuga-candidate-info>small{color:var(--muted);font:9px/1.4 var(--mono);overflow-wrap:anywhere}
+.sakuga-candidate-info>a{width:fit-content;color:var(--yellow);font-size:10px}
+.sakuga-rights-confirm{display:flex;align-items:flex-start;gap:7px;color:#e4c9cc;font-size:10px;line-height:1.4}
+.sakuga-rights-confirm input{margin:1px 0 0;accent-color:var(--yellow)}
+.sakuga-use-clip{justify-self:start;min-height:32px}
+@media(max-width:620px){.sakuga-search{padding:11px}.sakuga-search-toolbar{align-items:stretch;flex-direction:column}.sakuga-search-toolbar button{width:100%;white-space:normal}.sakuga-candidate{grid-template-columns:1fr}.sakuga-candidate video{max-height:220px}.sakuga-use-clip{width:100%}}
