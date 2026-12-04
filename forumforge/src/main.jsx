@@ -430,7 +430,7 @@ function App() {
       const title = videoTitle || analysis.suggestedTitle || fallbackVideoTitle(anime.title);
       const response = await fetch('/api/render/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, audioDataUrl: `data:audio/wav;base64,${btoa(binary)}`, scenes: renderScenes }) });
       const created = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(created.error || 'Création du job de rendu impossible.');
+      if (!response.ok) throw new Error([created.error || 'Création du job de rendu impossible.', created.detail].filter(Boolean).join(' '));
       const job = { id: created.jobId, token: created.token, status: created.status, progress: 0 };
       if (created.status === 'uploading') {
         for (let uploadIndex = 0; uploadIndex < (created.uploads || []).length; uploadIndex += 1) {
@@ -450,7 +450,7 @@ function App() {
         notify('Médias importés envoyés · lancement du rendu GitHub Actions…');
         const dispatchResponse = await fetch(`/api/render/jobs/${encodeURIComponent(job.id)}/dispatch?token=${encodeURIComponent(job.token)}`, { method: 'POST' });
         const dispatched = await dispatchResponse.json().catch(() => ({}));
-        if (!dispatchResponse.ok) throw new Error(dispatched.error || 'Le rendu GitHub Actions n’a pas pu démarrer.');
+        if (!dispatchResponse.ok) throw new Error([dispatched.error || 'Le rendu GitHub Actions n’a pas pu démarrer.', dispatched.detail].filter(Boolean).join(' '));
         created.status = dispatched.status || 'dispatched';
       }
       job.status = created.status || job.status;
