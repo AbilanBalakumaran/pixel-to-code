@@ -1,0 +1,31 @@
+import { dispatchRenderWorkflow } from '../github-app.js';
+import { enforceQuota, randomToken, normalizeManifest, writeJob, audioKey } from '../render-job-lib.js';
+import { json } from '../_lib.js';
+
+export async function onRequestPost({ request, env }) {
+  if (!env.RENDER_BUCKET) return json({ error: 'Le stockage R2 du rendu n’est pas configuré.' }, 503);
+  const body = await request.json().catch(() => ({}));
+  const id = `${Date.now().toString(36)}-${randomToken().slice(0, 20)}`;
+  const token = randomToken();
+  try {
+    await enforceQuota(env);
+    const { manifest, audio } = normalizeManifest(body, request, id, token);
+    if (!audio) return json({ error: 'La piste audio WAV est requise pour un rendu serveur.' }, 400);
+    await env.RENDER_BUCKET.put(audioKey(id), audio, { httpMetadata: { contentType: 'audio/wav' } });
+    const job = { id, token, status: 'queued', progress: 0, manifest, createdAt: manifest.createdAt, updatedAt: manifest.createdAt };
+    await writeJob(env, job);
+    try {
+      job.dispatch = await dispatchRenderWorkflow(env, id);
+      job.status = 'dispatched';
+      job.updatedAt = new Date().toISOString();
+      await writeJob(env, job);
+    } catch (error) {
+      job.status = 'failed'; job.error = String(error?.message || error).slice(0, 300); job.updatedAt = new Date().toISOString();
+      await writeJob(env, job);
+      return json({ error: 'Le job a été créé mais GitHub Actions n’a pas pu être déclenché.', jobId: id, detail: job.error }, 502);
+    }
+    return json({ jobId: id, token, status: job.status, progress: 0, pollAfterMs: 3000 });
+  } catch (error) {
+    return json({ error: String(error?.message || 'Création du rendu impossible.') }, /quota|quota|stockage/i.test(String(error?.message)) ? 429 : 400);
+  }
+}

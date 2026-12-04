@@ -1,0 +1,61 @@
+name: ForumForge async render
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Job id returned by Cloudflare Pages
+        required: true
+        type: string
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      JOB_ID: ${{ inputs.job_id }}
+      APP_URL: ${{ secrets.FORUMFORGE_APP_URL }}
+      CALLBACK_SECRET: ${{ secrets.FORUMFORGE_CALLBACK_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install FFmpeg and jq
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg jq
+      - name: Download job manifest and audio
+        run: |
+          set -euo pipefail
+          test -n "$APP_URL" && test -n "$CALLBACK_SECRET"
+          curl --fail --retry 3 -H "X-Render-Callback: $CALLBACK_SECRET" "$APP_URL/api/render/jobs/$JOB_ID" -o job.json
+          curl --fail --retry 3 -H "X-Render-Callback: $CALLBACK_SECRET" "$APP_URL/api/render/jobs/$JOB_ID/input" -o audio.wav
+          jq -e '.manifest.scenes | length > 0' job.json >/dev/null
+          jq -r '.manifest.scenes[] | [.seconds, .imageUrl, .videoUrl] | @tsv' job.json > scenes.tsv
+      - name: Render scenes with FFmpeg
+        run: |
+          set -euo pipefail
+          mkdir -p media
+          : > concat.txt
+          index=0
+          while IFS=$'\t' read -r seconds image_url video_url; do
+            index=$((index + 1))
+            url="$image_url"
+            if [ -n "$video_url" ]; then url="$video_url"; fi
+            test -n "$url"
+            ext=jpg
+            case "$url" in *.webm) ext=webm;; *.mp4|*.m4v) ext=mp4;; esac
+            file="media/$index.$ext"
+            curl --fail --location --retry 3 --max-time 60 "$url" -o "$file"
+            if [ "$ext" = jpg ]; then
+              ffmpeg -y -loglevel error -loop 1 -t "$seconds" -i "$file" -vf "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=yuv420p" -r 30 "media/$index.mp4"
+            else
+              ffmpeg -y -loglevel error -stream_loop -1 -t "$seconds" -i "$file" -vf "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=yuv420p" -an -r 30 "media/$index.mp4"
+            fi
+            printf "file '%s/%s.mp4'\n" "$PWD/media" "$index" >> concat.txt
+          done < scenes.tsv
+          ffmpeg -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -map 0:v:0 -map 1:a:0 -c:v libx264 -preset veryfast -crf 22 -pix_fmt yuv420p -c:a aac -b:a 160k -shortest render.mp4
+      - name: Upload result and mark complete
+        run: |
+          set -euo pipefail
+          curl --fail --retry 3 -X POST -H "X-Render-Callback: $CALLBACK_SECRET" -H "Content-Type: video/mp4" --data-binary @render.mp4 "$APP_URL/api/render/jobs/$JOB_ID/result"
+      - name: Mark failed when a step fails
+        if: failure()
+        run: |
+          curl -sS -X PATCH -H "X-Render-Callback: $CALLBACK_SECRET" -H "Content-Type: application/json" --data '{"status":"failed","error":"GitHub Actions FFmpeg a échoué."}' "$APP_URL/api/render/jobs/$JOB_ID" || true
