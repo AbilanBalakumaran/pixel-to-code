@@ -539,7 +539,9 @@ function App() {
       updateProviderState(data);
       setTab('analysis');
       setStage('analyze');
-      notify(data.mode === 'gemini' ? 'Analyse Gemini terminée · angle éditorial trouvé' : 'Analyse démo terminée · angle éditorial trouvé');
+      notify(data.mode === 'gemini'
+        ? data.modelFallback ? `Gemini a répondu via le modèle alternatif ${data.model} · angle éditorial trouvé` : 'Analyse Gemini terminée · angle éditorial trouvé'
+        : 'Analyse démo terminée · angle éditorial trouvé');
     } catch (error) {
       notify(`Analyse impossible : ${error.message || 'connexion au serveur échouée.'}`);
     } finally {

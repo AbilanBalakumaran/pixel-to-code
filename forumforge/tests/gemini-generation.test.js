@@ -59,6 +59,39 @@ test('analysis honors the new 20-second and five-minute target durations', async
   }
 });
 
+test('analysis switches to the alternate Gemini text model after a temporary 503', async () => {
+  const modelCalls = [];
+  const response = await withFetch(async (url) => {
+    const match = String(url).match(/models\/([^:]+):generateContent/);
+    const model = match?.[1] || '';
+    modelCalls.push(model);
+    if (model === 'gemini-3.5-flash-lite') {
+      return Response.json({ error: { message: 'This model is currently experiencing high demand.' } }, { status: 503 });
+    }
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ anime: 'Naruto', angle: 'A debate', ideas: [], tensions: [], script: uniqueScript(minimumNarrationWords(45)), suggestedTitle: 'A Naruto Debate' }) }] } }] });
+  }, () => analyze({ request: request('/api/analyze', { anime: 'Naruto', durationSeconds: 45, sources: [{ title: 'Naruto debate', excerpt: 'A source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key' } }));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(modelCalls, ['gemini-3.5-flash-lite', 'gemini-3.8-flash']);
+  assert.equal(body.model, 'gemini-3.8-flash');
+  assert.equal(body.modelFallback, true);
+  assert.ok(countScriptWords(body.analysis.script) >= minimumNarrationWords(45));
+});
+
+test('analysis returns a temporary-unavailable response without a fallback script if both Gemini models return 503', async () => {
+  const modelCalls = [];
+  const response = await withFetch(async (url) => {
+    modelCalls.push(String(url).match(/models\/([^:]+):generateContent/)?.[1] || '');
+    return Response.json({ error: { message: 'This model is currently experiencing high demand.' } }, { status: 503 });
+  }, () => analyze({ request: request('/api/analyze', { anime: 'One Piece', sources: [{ title: 'One Piece debate', excerpt: 'Source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key' } }));
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.deepEqual(modelCalls, ['gemini-3.5-flash-lite', 'gemini-3.8-flash']);
+  assert.equal(body.analysis.script, '');
+  assert.match(body.error, /temporairement saturés ou indisponibles/i);
+  assert.match(body.detail, /high demand/i);
+});
+
 test('analysis asks Gemini to develop a short draft with genuinely distinct content', async () => {
   let callCount = 0;
   let revisionPrompt = '';

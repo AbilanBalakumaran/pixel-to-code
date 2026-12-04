@@ -108,7 +108,10 @@ export async function geminiGenerate(prompt, apiKey, model = 'gemini-3.5-flash-l
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
     const detail = String(payload?.error?.message || '').replace(/[\r\n]+/g, ' ').slice(0, 300);
-    throw new Error(`Gemini ${response.status}${detail ? ` : ${detail}` : ''}`);
+    const error = new Error(`Gemini ${response.status}${detail ? ` : ${detail}` : ''}`);
+    error.status = response.status;
+    error.model = model;
+    throw error;
   }
   const data = await response.json();
   return data.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('') || '';
