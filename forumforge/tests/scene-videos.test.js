@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoFrameStalled, MAX_SCENE_VIDEO_BYTES,
+  attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_BYTES,
   shouldDrawSceneVideoFrame,
   preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile,
 } from '../src/scene-videos.js';
@@ -48,10 +48,17 @@ test('sequential playlist uses natural speed when no video clips are available',
   assert.equal(playlist.playbackRate, 1);
 });
 
-test('a clip is skipped only after its sampled frame remains unchanged beyond the threshold', () => {
-  assert.equal(isSceneVideoFrameStalled('frame-a', 'frame-a', 1000, 1999), false);
-  assert.equal(isSceneVideoFrameStalled('frame-a', 'frame-a', 1000, 2000), true);
-  assert.equal(isSceneVideoFrameStalled('frame-a', 'frame-b', 1000, 5000), false);
+test('playback-rate calculations can retime remaining distinct clips after a skip', () => {
+  assert.equal(calculateSequentialVideoPlaybackRate(2.9, 14), 2.9 / 14);
+  assert.equal(calculateSequentialVideoPlaybackRate(0, 14), 1);
+  assert.ok(calculateSequentialVideoPlaybackRate(2.9, 14) < 0.25);
+});
+
+test('a video is marked stalled by its media clock, not by an intentionally static frame', () => {
+  assert.equal(isSceneVideoTimeStalled(Number.NaN, 0.1), false);
+  assert.equal(isSceneVideoTimeStalled(1, 1.005), true);
+  assert.equal(isSceneVideoTimeStalled(1, 1.02), false);
+  assert.equal(isSceneVideoTimeStalled(1, 1.005, 0.001), false);
 });
 
 test('an exhausted sequential video playlist never falls back to a static scene image', () => {

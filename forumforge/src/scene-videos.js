@@ -10,8 +10,17 @@ export function shouldDrawSceneVideoFrame(media, playbackStarted) {
   return !playbackStarted || !media?.ended;
 }
 
-export function isSceneVideoFrameStalled(previousSignature, nextSignature, lastChangedAt, now, thresholdMs = 1000) {
-  return previousSignature === nextSignature && now - lastChangedAt >= thresholdMs;
+export function isSceneVideoTimeStalled(previousTime, nextTime, thresholdSeconds = 0.01) {
+  return Number.isFinite(previousTime) && Number.isFinite(nextTime)
+    && nextTime <= previousTime + Math.max(0, Number(thresholdSeconds) || 0);
+}
+
+export function calculateSequentialVideoPlaybackRate(sourceDuration, targetDuration) {
+  const source = Number(sourceDuration);
+  const target = Number(targetDuration);
+  return Number.isFinite(source) && source > 0 && Number.isFinite(target) && target > 0
+    ? source / target
+    : 1;
 }
 
 export function getSequentialPlaylistVisualIndex(videoPlaylist, activeClipIndex, playClips) {
@@ -31,9 +40,7 @@ export function buildSequentialSceneVideoPlaylist(visuals = [], targetDurationSe
   });
   const sourceDuration = clips.reduce((total, clip) => total + clip.duration, 0);
   const targetDuration = Number(targetDurationSeconds);
-  const playbackRate = clips.length && Number.isFinite(targetDuration) && targetDuration > 0
-    ? sourceDuration / targetDuration
-    : 1;
+  const playbackRate = clips.length ? calculateSequentialVideoPlaybackRate(sourceDuration, targetDuration) : 1;
   return { clips, sourceDuration, playbackRate };
 }
 

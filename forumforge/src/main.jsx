@@ -4,7 +4,7 @@ import './styles.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, preserveSceneImages } from './scene-images.js';
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
-import { attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoFrameStalled, preloadSceneVisuals, safeSceneVideo, shouldDrawSceneVideoFrame, validateSceneVideoFile } from './scene-videos.js';
+import { attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, preloadSceneVisuals, safeSceneVideo, shouldDrawSceneVideoFrame, validateSceneVideoFile } from './scene-videos.js';
 import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
 import { selectAnimeSources } from '../lib/source-selection.js';
@@ -949,7 +949,7 @@ function App() {
     setScenes((current) => current.map((scene) => scene.id === id ? attachSceneVideo(scene, videoUrl, file) : scene));
     setImagesValidated(false);
     setVideoUrl('');
-    notify(`Extrait ajouté à la scène ${id} · il sera lu sans son et bouclé si nécessaire.`);
+    notify(`Extrait ajouté à la scène ${id} · il sera lu sans son et une seule fois.`);
   }
 
   function useSakugabooruClip(id, clip) {
@@ -1114,61 +1114,51 @@ function App() {
       let clipQueuePosition = -1;
       let activeClipIndex = -1;
       const failedClipIndexes = new Set();
-      const freezeProbe = document.createElement('canvas');
-      freezeProbe.width = 16;
-      freezeProbe.height = 9;
-      const freezeProbeContext = freezeProbe.getContext('2d', { willReadFrequently: true });
-      let activeFrameSignature = '';
-      let activeFrameChangedAt = performance.now();
-      let lastFrameProbeAt = 0;
+      let renderFailure = null;
+      let slowestPlaybackRate = videoPlaylist.playbackRate;
       let lastFrameMediaTime = Number.NaN;
+      let lastFrameProbeAt = 0;
+      let activeClipStartedAt = 0;
       let unchangedMediaTimeSamples = 0;
-      const visualFreezeThresholdMs = Math.max(1000, 250 / Math.max(0.01, videoPlaylist.playbackRate));
-      const activeVideoIsFrozen = (media, now) => {
-        if (!freezeProbeContext) return false;
-        if (now - lastFrameProbeAt < 250) return isSceneVideoFrameStalled(activeFrameSignature, activeFrameSignature, activeFrameChangedAt, now, visualFreezeThresholdMs);
-        lastFrameProbeAt = now;
-        if (!media.paused && !media.ended && Number.isFinite(media.currentTime)) {
-          if (Number.isFinite(lastFrameMediaTime) && media.currentTime <= lastFrameMediaTime + 0.01) unchangedMediaTimeSamples += 1;
-          else unchangedMediaTimeSamples = 0;
-          lastFrameMediaTime = media.currentTime;
-          if (unchangedMediaTimeSamples >= 2) return true;
-        } else {
-          lastFrameMediaTime = Number.NaN;
-          unchangedMediaTimeSamples = 0;
-        }
-        try {
-          freezeProbeContext.drawImage(media, 0, 0, freezeProbe.width, freezeProbe.height);
-          const pixels = freezeProbeContext.getImageData(0, 0, freezeProbe.width, freezeProbe.height).data;
-          let signature = 2166136261;
-          for (let offset = 0; offset < pixels.length; offset += 4) {
-            signature = Math.imul(signature ^ (pixels[offset] >> 4), 16777619);
-            signature = Math.imul(signature ^ (pixels[offset + 1] >> 4), 16777619);
-            signature = Math.imul(signature ^ (pixels[offset + 2] >> 4), 16777619);
-          }
-          const nextSignature = String(signature);
-          if (nextSignature !== activeFrameSignature) {
-            activeFrameSignature = nextSignature;
-            activeFrameChangedAt = now;
-            return false;
-          }
-          return isSceneVideoFrameStalled(activeFrameSignature, nextSignature, activeFrameChangedAt, now, visualFreezeThresholdMs);
-        } catch { return false; }
+      const failRender = (error) => {
+        if (renderFailure) return;
+        renderFailure = error;
+        if (recorder && recorder.state !== 'inactive') recorder.stop();
       };
-      const startNextVideo = () => {
+      const activeVideoIsFrozen = (media, now) => {
+        if (media.ended) return false;
+        if (now - lastFrameProbeAt < 250) return false;
+        lastFrameProbeAt = now;
+        if (media.paused && now - activeClipStartedAt < 1000) {
+          lastFrameMediaTime = Number.isFinite(media.currentTime) ? media.currentTime : lastFrameMediaTime;
+          unchangedMediaTimeSamples = 0;
+          return false;
+        }
+        const stallThreshold = Math.max(0.001, Math.min(0.01, Number(media.playbackRate || 1) * 0.05));
+        if (!Number.isFinite(media.currentTime) || media.paused || isSceneVideoTimeStalled(lastFrameMediaTime, media.currentTime, stallThreshold)) unchangedMediaTimeSamples++;
+        else unchangedMediaTimeSamples = 0;
+        if (Number.isFinite(media.currentTime)) lastFrameMediaTime = media.currentTime;
+        return unchangedMediaTimeSamples >= 4;
+      };
+      const startNextVideo = (seconds = 0) => {
         if (activeClipIndex >= 0) loadedVisuals[activeClipIndex].media.pause();
         activeClipIndex = -1;
         while (clipQueuePosition + 1 < videoPlaylist.clips.length) {
           const clip = videoPlaylist.clips[++clipQueuePosition];
           if (failedClipIndexes.has(clip.index)) continue;
           const nextMedia = clip.media;
+          const remainingSourceDuration = videoPlaylist.clips.slice(clipQueuePosition)
+            .filter((remaining) => !failedClipIndexes.has(remaining.index))
+            .reduce((total, remaining) => total + remaining.duration, 0);
+          const remainingTargetDuration = Math.max(0.05, renderDuration - seconds + 0.25);
+          const adjustedPlaybackRate = calculateSequentialVideoPlaybackRate(remainingSourceDuration, remainingTargetDuration);
+          slowestPlaybackRate = Math.min(slowestPlaybackRate, adjustedPlaybackRate);
           try { nextMedia.currentTime = 0; } catch {}
           nextMedia.muted = true;
-          nextMedia.playbackRate = videoPlaylist.playbackRate;
-          activeFrameSignature = '';
-          activeFrameChangedAt = performance.now();
-          lastFrameProbeAt = 0;
+          nextMedia.playbackRate = adjustedPlaybackRate;
           lastFrameMediaTime = Number.NaN;
+          lastFrameProbeAt = 0;
+          activeClipStartedAt = performance.now();
           unchangedMediaTimeSamples = 0;
           activeClipIndex = clip.index;
           nextMedia.play().catch(() => failedClipIndexes.add(clip.index));
@@ -1183,18 +1173,20 @@ function App() {
         if (videoPlaylist.clips.length) {
           if (playClips) {
             let activeMedia = activeClipIndex >= 0 ? loadedVisuals[activeClipIndex].media : null;
-            if (!activeMedia || activeMedia.ended || failedClipIndexes.has(activeClipIndex)) startNextVideo();
+            if (!activeMedia || activeMedia.ended || failedClipIndexes.has(activeClipIndex)) startNextVideo(seconds);
             activeMedia = activeClipIndex >= 0 ? loadedVisuals[activeClipIndex].media : null;
             if (activeMedia && activeVideoIsFrozen(activeMedia, performance.now())) {
               failedClipIndexes.add(activeClipIndex);
-              startNextVideo();
+              startNextVideo(seconds);
             }
           }
           const playlistVisualIndex = getSequentialPlaylistVisualIndex(videoPlaylist, activeClipIndex, playClips);
           if (playlistVisualIndex === null) {
-            context.fillStyle = '#000';
-            context.fillRect(0, 0, canvas.width, canvas.height);
-            drawSukiWatermark(context, canvas.width, canvas.height);
+            if (playClips && seconds < renderDuration - 0.03) {
+              const elapsed = Math.max(0, Math.floor(seconds));
+              const elapsedLabel = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`;
+              failRender(new Error(`Les clips distincts se sont épuisés à ${elapsedLabel}, avant la fin de la vidéo. Ajoutez un extrait vidéo unique à une scène puis relancez le rendu ; aucun fichier noir ne sera exporté.`));
+            }
             return;
           }
           visualIndex = playlistVisualIndex;
@@ -1240,6 +1232,7 @@ function App() {
       const videoReady = new Promise((resolve, reject) => {
         recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
         recorder.onstop = () => {
+          if (renderFailure) return reject(renderFailure);
           if (renderInterruptedError) return reject(renderInterruptedError);
           const blob = new Blob(chunks, { type: mimeType });
           if (blob.size) resolve(blob);
@@ -1335,15 +1328,9 @@ function App() {
       }));
       setWizardStep('done');
       setStage('montage');
-      const skippedClipDuration = videoPlaylist.clips
-        .filter((clip) => failedClipIndexes.has(clip.index))
-        .reduce((total, clip) => total + clip.duration, 0);
-      const estimatedVideoCoverage = Math.max(0, videoPlaylist.sourceDuration - skippedClipDuration) / videoPlaylist.playbackRate;
-      const uncoveredVideoSeconds = videoPlaylist.clips.length ? Math.max(0, renderDuration - estimatedVideoCoverage) : 0;
       const renderWarnings = [];
       if (failedClipIndexes.size) renderWarnings.push(`${failedClipIndexes.size} rush(s) figé(s) ou illisible(s) ont été ignorés.`);
-      if (videoPlaylist.clips.length && videoPlaylist.playbackRate < 0.25) renderWarnings.push(`Les rushs couvrent la vidéo à ${videoPlaylist.playbackRate.toFixed(2)}× pour atteindre toute la durée demandée, sans boucle.`);
-      if (uncoveredVideoSeconds > 0.5) renderWarnings.push(`Les rushs utilisables ne couvrent pas les ${uncoveredVideoSeconds.toFixed(1)} dernières secondes : aucun clip ni image ne sera bouclé ou figé. Ajoutez des extraits pour couvrir toute la narration.`);
+      if (videoPlaylist.clips.length && slowestPlaybackRate < 0.25) renderWarnings.push(`La vitesse a été réajustée jusqu’à ${slowestPlaybackRate.toFixed(2)}× pour couvrir la fin sans boucler les clips.`);
       const readyMessage = musicUnavailable
         ? 'Vidéo prête ; la piste musicale n’a pas pu être chargée, la voix est conservée.'
         : 'Vidéo prête · voix, visuels et ambiance sonore mixés.';
