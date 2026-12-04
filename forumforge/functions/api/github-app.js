@@ -3,8 +3,16 @@ function base64Url(bytes) {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
+function normalizePem(value) {
+  return String(value || '')
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .replaceAll('\\r\\n', '\n')
+    .replaceAll('\\n', '\n');
+}
+
 function pemToBytes(pem) {
-  const body = String(pem).replace(/-----BEGIN [^-]+-----|-----END [^-]+-----|\s/g, '');
+  const body = normalizePem(pem).replace(/-----BEGIN [^-]+-----|-----END [^-]+-----|\s/g, '');
   const raw = atob(body);
   return Uint8Array.from(raw, (character) => character.charCodeAt(0));
 }
@@ -38,10 +46,10 @@ function pkcs1ToPkcs8(pkcs1) {
 
 async function appJwt(env) {
   if (!env.GITHUB_APP_ID || !env.GITHUB_APP_PRIVATE_KEY) throw new Error('GITHUB_APP_ID et GITHUB_APP_PRIVATE_KEY sont requis.');
-  const pem = String(env.GITHUB_APP_PRIVATE_KEY);
+  const pem = normalizePem(env.GITHUB_APP_PRIVATE_KEY);
+  if (!/-----BEGIN (?:RSA )?PRIVATE KEY-----/.test(pem)) throw new Error('GITHUB_APP_PRIVATE_KEY doit être une clé privée RSA PEM (PKCS#1 ou PKCS#8).');
   let keyBytes = pemToBytes(pem);
   if (/-----BEGIN RSA PRIVATE KEY-----/.test(pem)) keyBytes = pkcs1ToPkcs8(keyBytes);
-  if (!/-----BEGIN (?:RSA )?PRIVATE KEY-----/.test(pem)) throw new Error('GITHUB_APP_PRIVATE_KEY doit être une clé privée RSA PEM (PKCS#1 ou PKCS#8).');
   const header = base64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
   const now = Math.floor(Date.now() / 1000);
   const payload = base64Url(JSON.stringify({ iat: now - 30, exp: now + 540, iss: String(env.GITHUB_APP_ID) }));

@@ -1190,10 +1190,6 @@ function App() {
       // when the narration is longer than the requested target.
       const renderDuration = Math.max(audioBuffer.duration, targetDurationSeconds);
       const videoPlaylist = buildSequentialSceneVideoPlaylist(loadedVisuals, renderDuration);
-      if (videoPlaylist.clips.length && !videoPlaylist.coveragePossible) {
-        const missingClips = videoPlaylist.requiredClipCount - videoPlaylist.clips.length;
-        throw new Error(`Pour couvrir ${Math.ceil(renderDuration)} s avec des plans vidéo de moins de 19 s, sans boucle, il faut au moins ${videoPlaylist.requiredClipCount} clips distincts. ${videoPlaylist.clips.length} clip${videoPlaylist.clips.length > 1 ? 's' : ''} utilisable${videoPlaylist.clips.length > 1 ? 's' : ''} détecté${videoPlaylist.clips.length > 1 ? 's' : ''} : ajoutez ${missingClips} clip${missingClips > 1 ? 's' : ''} vidéo distinct${missingClips > 1 ? 's' : ''} avant de lancer le rendu.`);
-      }
       const renderAudioBuffer = renderDuration > audioBuffer.duration + 0.001
         ? audioContext.createBuffer(audioBuffer.numberOfChannels, Math.ceil(renderDuration * audioBuffer.sampleRate), audioBuffer.sampleRate)
         : audioBuffer;
@@ -1267,13 +1263,7 @@ function App() {
           const remainingClips = videoPlaylist.clips.slice(clipQueuePosition)
             .filter((remaining) => !failedClipIndexes.has(remaining.index));
           const remainingTargetDuration = Math.max(0, renderDuration - seconds);
-          const shotDuration = remainingTargetDuration / remainingClips.length;
-          if (shotDuration > MAX_SCENE_VIDEO_SHOT_SECONDS + 0.000001) {
-            const requiredClips = Math.ceil(remainingTargetDuration / MAX_SCENE_VIDEO_SHOT_SECONDS);
-            const missingClips = requiredClips - remainingClips.length;
-            failRender(new Error(`Le rendu est arrêté : il ne reste que ${remainingClips.length} clip${remainingClips.length > 1 ? 's' : ''} distinct${remainingClips.length > 1 ? 's' : ''} pour ${Math.ceil(remainingTargetDuration)} s, alors qu’il en faut ${requiredClips} pour garder chaque plan sous 19 s. Ajoutez ${missingClips} clip${missingClips > 1 ? 's' : ''} vidéo distinct${missingClips > 1 ? 's' : ''} ; aucun export noir ne sera produit.`));
-            return false;
-          }
+          const shotDuration = Math.min(MAX_SCENE_VIDEO_SHOT_SECONDS, remainingTargetDuration / remainingClips.length);
           if (shotDuration <= 0) return false;
           const adjustedPlaybackRate = calculateSequentialVideoPlaybackRate(clip.duration, shotDuration);
           clip.shotDuration = shotDuration;
@@ -1309,15 +1299,17 @@ function App() {
           }
           const playlistVisualIndex = getSequentialPlaylistVisualIndex(videoPlaylist, activeClipIndex, playClips);
           if (playlistVisualIndex === null) {
-            if (playClips && seconds < renderDuration - 0.03) {
-              const elapsed = Math.max(0, Math.floor(seconds));
-              const elapsedLabel = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`;
-              failRender(new Error(`Les clips distincts se sont épuisés à ${elapsedLabel}, avant la fin de la vidéo. Ajoutez un extrait vidéo unique à une scène puis relancez le rendu ; aucun fichier noir ne sera exporté.`));
-            }
-            return;
+            const imageIndexes = loadedVisuals
+              .map((candidate, candidateIndex) => candidate?.kind === 'image' ? candidateIndex : -1)
+              .filter((candidateIndex) => candidateIndex >= 0);
+            const fallbackIndex = imageIndexes.sort((left, right) => Math.abs(left - index) - Math.abs(right - index))[0];
+            if (fallbackIndex === undefined) return;
+            visualIndex = fallbackIndex;
+            visual = loadedVisuals[visualIndex];
+          } else {
+            visualIndex = playlistVisualIndex;
+            visual = loadedVisuals[visualIndex];
           }
-          visualIndex = playlistVisualIndex;
-          visual = loadedVisuals[visualIndex];
         }
         const media = visual.media;
         const sourceWidth = visual.kind === 'video' ? media.videoWidth : media.naturalWidth;
@@ -1829,7 +1821,7 @@ function App() {
         </section>}
         {imagesValidated && <section id="production-step-done" className={`wizard-step ${wizardStep === 'done' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 04 / RENDU FINAL</span><h2>{videoUrl ? 'Votre vidéo est prête' : 'Rendu et ambiance sonore'}</h2>
-          <p className="step-intro">Les clips valides sont enchaînés dans l’ordre des plans, une seule fois. La vitesse ne descend pas sous 0,25× ; si un rush cesse de changer, il est ignoré au profit du suivant. Ajoutez assez d’extraits pour couvrir toute la narration. La musique entre doucement puis fond avant la fin de la narration. Son niveau démarre à 8 % ; ajustez-le ici avant le rendu vidéo.</p>
+          <p className="step-intro">Les clips valides sont enchaînés dans l’ordre des plans, une seule fois, à vitesse accélérée. Si un rush cesse de changer ou si les clips disponibles sont épuisés, les images de secours prennent le relais pour terminer la narration. La musique entre doucement puis fond avant la fin de la narration. Son niveau démarre à 8 % ; ajustez-le ici avant le rendu vidéo.</p>
           <label className="music-control">Niveau de la musique de fond <span>{Math.round(musicVolume * 100)} %</span><input type="range" min="0" max="20" step="1" value={Math.round(musicVolume * 100)} onChange={(event) => setMusicVolume(Number(event.target.value) / 100)} aria-label="Volume de la musique de fond" /></label>
           {!videoUrl && <><button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || imageSearchBusy || clipSearchBusy || replacingSceneIds.size > 0 || !imagesReady}>{renderingVideo ? `Rendu serveur${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : '…'}` : 'Rendre sur GitHub Actions'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || imageSearchBusy || clipSearchBusy || replacingSceneIds.size > 0 || !imagesReady}>Rendu local dans cet onglet</button></>}
           {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(musicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a>
