@@ -6,23 +6,25 @@ const REFERENCE_WIDTH = 1080;
 
 export function getSukiWatermarkLayout(width, height, textWidth) {
   const scale = Number(width) / REFERENCE_WIDTH;
-  const badgeHeight = 88 * scale;
+  const badgeHeight = 44 * scale;
   const barHeight = 24 * scale;
-  const x = 104 * scale;
-  const y = 208 * scale;
-  const padding = 32 * scale;
+  const margin = 36 * scale;
+  const padding = 16 * scale;
+  const badgeWidth = Number(textWidth) + 2 * padding;
+  const x = Number(width) - margin - badgeWidth;
+  const y = 36 * scale;
   return {
     scale,
     x,
     y,
     badgeHeight,
-    badgeRadius: 24 * scale,
-    badgeWidth: Number(textWidth) + 2 * padding,
+    badgeRadius: 12 * scale,
+    badgeWidth,
     textX: x + padding,
-    textY: y + badgeHeight / 2 + 4 * scale,
-    textSize: 48 * scale,
-    shadowBlur: 20 * scale,
-    shadowOffsetY: 8 * scale,
+    textY: y + badgeHeight / 2 + 2 * scale,
+    textSize: 24 * scale,
+    shadowBlur: 10 * scale,
+    shadowOffsetY: 4 * scale,
     barHeight,
     barY: Number(height) - barHeight,
   };
@@ -47,7 +49,7 @@ export function drawSukiWatermark(context, width, height) {
   if (!context || !Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
   context.save();
   const scale = width / REFERENCE_WIDTH;
-  const textSize = 48 * scale;
+  const textSize = 24 * scale;
   context.font = `700 ${textSize}px ${SUKI_FONT_FAMILY}`;
   const textWidth = context.measureText(SUKI_LABEL).width;
   const layout = getSukiWatermarkLayout(width, height, textWidth);
@@ -94,7 +96,7 @@ function fmt(value) {
 
 export function buildSukiWatermarkSvg(width, height) {
   const scale = Number(width) / REFERENCE_WIDTH;
-  const textSize = 48 * scale;
+  const textSize = 24 * scale;
   const layout = getSukiWatermarkLayout(width, height, measureSukiText(textSize));
   const filterX = -Math.max(64, layout.shadowBlur * 4);
   const filterY = -Math.max(64, layout.shadowBlur * 4);
