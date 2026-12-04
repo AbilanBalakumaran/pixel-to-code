@@ -4,7 +4,7 @@ import './styles.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, preserveSceneImages } from './scene-images.js';
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
-import { attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_SHOT_SECONDS, preloadSceneVisuals, safeSceneVideo, shouldDrawSceneVideoFrame, validateSceneVideoFile } from './scene-videos.js';
+import { attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_SHOT_SECONDS, preloadSceneVisuals, safeSceneVideo, serverRenderVideoUrl, shouldDrawSceneVideoFrame, validateSceneVideoFile } from './scene-videos.js';
 import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
 import { selectAnimeSources } from '../lib/source-selection.js';
@@ -417,7 +417,7 @@ function App() {
         : localImage ? (scene.imageUrl.match(/^data:(image\/[a-z0-9.+-]+)/i)?.[1]?.toLowerCase() || 'image/png') : '';
       if (uploadKind) sceneUploads[index] = { source: localVideo ? scene.videoUrl : scene.imageUrl, contentType: uploadContentType };
       const imageUrl = scene.imageUrl?.startsWith('https://') ? scene.imageUrl : '';
-      const videoUrl = scene.videoUrl?.startsWith('https://') ? scene.videoUrl : '';
+      const videoUrl = serverRenderVideoUrl(scene, window.location.origin);
       return { id: scene.id || index + 1, seconds: scene.seconds || voiceTimeline[index]?.duration || 4, motion: scene.motion, narration: scene.narration, imageUrl, videoUrl, uploadKind, uploadContentType };
     });
     if (renderScenes.some((scene, index) => !scene.imageUrl && !scene.videoUrl && !scene.uploadKind)) return notify('Chaque scène doit avoir une image, un clip public HTTPS ou un média importé.');

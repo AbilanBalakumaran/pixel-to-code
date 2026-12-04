@@ -1,12 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_BYTES, MAX_SCENE_VIDEO_SHOT_SECONDS,
+  attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_BYTES, MAX_SCENE_VIDEO_SHOT_SECONDS, serverRenderVideoUrl,
   shouldDrawSceneVideoFrame,
   preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile,
 } from '../src/scene-videos.js';
 
 const baseScene = { id: 1, title: 'Phrase 1', imageUrl: 'https://cdn.example.test/frame.jpg', suggestions: [] };
+
+test('automatically selected Sakugabooru clips become absolute HTTPS URLs for GitHub rendering', () => {
+  const sourceUrl = 'https://www.sakugabooru.com/data/0123456789abcdef0123456789abcdef.webm';
+  const proxyUrl = `/api/anime-clip-media?url=${encodeURIComponent(sourceUrl)}`;
+  const scene = attachSakugabooruClip({ ...baseScene, imageUrl: '' }, { id: 'default-clip', videoUrl: sourceUrl, fileExt: 'webm' }, proxyUrl);
+
+  assert.equal(serverRenderVideoUrl(scene, 'https://forumforge.pages.dev'), `https://forumforge.pages.dev${proxyUrl}`);
+  assert.equal(serverRenderVideoUrl({ ...scene, videoUrl: 'blob:https://forumforge.pages.dev/local' }, 'https://forumforge.pages.dev'), '');
+  assert.equal(serverRenderVideoUrl({ ...scene, videoUrl: '/api/anime-clip-media?url=https%3A%2F%2Fevil.example%2Fx.mp4' }, 'https://forumforge.pages.dev'), '');
+});
 
 test('scene clips play once and the final frame is not drawn after playback ends', () => {
   const media = { loop: true, ended: false };
