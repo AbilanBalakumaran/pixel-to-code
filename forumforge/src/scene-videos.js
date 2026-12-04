@@ -110,6 +110,23 @@ export function attachSakugabooruClip(scene, clip, mediaUrl, { rightsConfirmed =
   };
 }
 
+export function serverRenderVideoUrl(scene, appOrigin) {
+  const value = String(scene?.videoUrl || '');
+  try {
+    const direct = new URL(value);
+    if (direct.protocol === 'https:' && !direct.username && !direct.password && !direct.hash) return direct.href;
+  } catch { /* resolve only the known same-origin proxy below */ }
+  if (scene?.videoSource !== 'sakugabooru') return '';
+  try {
+    const app = new URL(appOrigin);
+    const proxy = new URL(value, app);
+    if (app.protocol !== 'https:' || proxy.origin !== app.origin || proxy.pathname !== '/api/anime-clip-media' || proxy.hash) return '';
+    const source = new URL(proxy.searchParams.get('url') || '');
+    if (source.protocol !== 'https:' || source.hostname !== 'www.sakugabooru.com' || source.port || source.username || source.password || source.search || source.hash || !/^\/data\/[a-f0-9]{32}\.(?:mp4|webm)$/i.test(source.pathname)) return '';
+    return proxy.href;
+  } catch { return ''; }
+}
+
 export function autoAttachSakugabooruClips(scenes = [], assignments = [], mediaUrlForClip = () => '') {
   const bySceneId = new Map(assignments.map((assignment) => [String(assignment.sceneId), assignment.clip]));
   const usedClipIds = new Set(scenes.filter((scene) => scene?.videoSource === 'sakugabooru' && scene.videoClipId).map((scene) => String(scene.videoClipId)));
