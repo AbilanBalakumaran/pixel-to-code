@@ -159,6 +159,7 @@ test('analysis returns a bounded timeout message and does not invent a fallback 
   assert.equal(body.analysis.anime, 'One Piece');
   assert.equal(body.analysis.script, '');
   assert.match(body.error, /trop de temps/i);
+  assert.match(body.detail, /90 secondes/);
 });
 
 test('voice uses Gemini Interactions and returns its WAV audio', async () => {

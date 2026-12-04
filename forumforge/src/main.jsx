@@ -598,7 +598,7 @@ function App() {
     setBusy(true);
     notify('Analyse éditoriale · extraction des tensions et raisonnements');
     try {
-      const response = await fetch('/api/analyze', { method: 'POST', signal: AbortSignal.timeout(70_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: selectedSources, anime: anime.title.trim(), durationSeconds: targetDurationSeconds }) });
+      const response = await fetch('/api/analyze', { method: 'POST', signal: AbortSignal.timeout(200_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: selectedSources, anime: anime.title.trim(), durationSeconds: targetDurationSeconds }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error([data.error, data.detail].filter(Boolean).join(' — ') || `Erreur d’analyse (${response.status}).`);
       setAnalysis(data.analysis || DEMO_ANALYSIS);
@@ -1643,7 +1643,7 @@ function App() {
     setBusy(true);
     try {
       const [analysisResponse, articleImagesResponse] = await Promise.all([
-        fetch('/api/analyze', { method: 'POST', signal: AbortSignal.timeout(70_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: [source], anime: anime.title, durationSeconds: targetDurationSeconds }) }),
+        fetch('/api/analyze', { method: 'POST', signal: AbortSignal.timeout(200_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: [source], anime: anime.title, durationSeconds: targetDurationSeconds }) }),
         fetch('/api/article-images', { method: 'POST', signal: AbortSignal.timeout(15_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: source.url }) }).catch(() => null),
       ]);
       if (!analysisResponse.ok) {
