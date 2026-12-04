@@ -10,12 +10,22 @@ function pemToBytes(pem) {
 }
 
 function normalizePrivateKeyPem(value) {
-  return String(value || '')
+  let pem = String(value || '')
     .trim()
     .replace(/^['"]|['"]$/g, '')
-    .replace(/\\r\\n/g, '\n')
-    .replace(/\\n/g, '\n')
-    .replace(/\\r/g, '\r');
+    .replace(/^\uFEFF/, '');
+  // Cloudflare dashboard/API exports can contain one or several literal
+  // backslashes before n/r instead of real PEM line breaks.
+  pem = pem.replace(/\\+r\\+n/g, '\n').replace(/\\+n/g, '\n').replace(/\\+r/g, '\r');
+  // Accept a secret that was accidentally stored as base64(text PEM), while
+  // still keeping the private key entirely server-side.
+  if (!/-----BEGIN (?:RSA )?PRIVATE KEY-----/.test(pem)) {
+    try {
+      const decoded = atob(pem.replace(/\s/g, ''));
+      if (/-----BEGIN (?:RSA )?PRIVATE KEY-----/.test(decoded)) pem = decoded;
+    } catch { /* the normal PEM path below will report a useful error */ }
+  }
+  return pem;
 }
 
 function derLength(length) {

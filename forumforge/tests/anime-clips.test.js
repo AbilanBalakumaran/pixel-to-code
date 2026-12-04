@@ -102,6 +102,15 @@ test('scene ranking returns calm candidates from distinct categories, never comb
   assert.ok(ranked.every((candidate) => candidate.matchedTags.length > 0 || candidate.category !== 'Personnages'));
 });
 
+test('random order changes the default choice even when another clip has a higher score', () => {
+  const scene = { narration: 'Luffy parle face à l’océan.' };
+  const ranked = rankSakugabooruClips([
+    { ...clip(31, 'character_acting dialogue', 9999), randomOrder: 0.9 },
+    { ...clip(32, 'background_animation wind', 1), randomOrder: 0.1 },
+  ], scene, { limit: 1 });
+  assert.equal(ranked[0].id, '32');
+});
+
 test('ranking omits a near-duplicate rather than forcing three similar suggestions', () => {
   const scene = { narration: 'Luffy parle face à l’océan.' };
   const ranked = rankSakugabooruClips([
