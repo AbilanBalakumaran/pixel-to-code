@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  attachSceneVideo, attachSakugabooruClip, clearSceneVideo, hasSceneVisual, MAX_SCENE_VIDEO_BYTES,
+  attachSceneVideo, attachSakugabooruClip, clearDuplicateSakugabooruClips, clearSceneVideo, duplicateSakugabooruSceneIds, hasSceneVisual, MAX_SCENE_VIDEO_BYTES,
   preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile,
 } from '../src/scene-videos.js';
 
@@ -60,6 +60,25 @@ test('removing a clip clears Sakugabooru provenance and rights-confirmation stat
   assert.equal(cleared.videoClipId, '');
   assert.equal(cleared.videoRightsConfirmed, false);
   assert.deepEqual(cleared.videoTags, []);
+});
+
+test('duplicate Sakugabooru assignments are detectable and can be cleared without touching the first use or other scenes', () => {
+  const makeClip = (sceneId, clipId) => attachSakugabooruClip({ ...baseScene, id: sceneId }, {
+    id: clipId,
+    fileExt: 'mp4',
+    videoUrl: `https://www.sakugabooru.com/data/${String(clipId).padStart(32, '0')}.mp4`,
+    tags: ['one_piece', 'character_acting'],
+  }, `/api/anime-clip-media?clip=${clipId}`);
+  const scenes = [makeClip(1, 123), makeClip(2, 123), makeClip(3, 456), attachSceneVideo({ ...baseScene, id: 4 }, 'blob:upload', { name: 'upload.mp4' })];
+  assert.deepEqual(duplicateSakugabooruSceneIds(scenes), [2]);
+  const result = clearDuplicateSakugabooruClips(scenes);
+  assert.deepEqual(result.removedSceneIds, [2]);
+  assert.equal(result.scenes[0].videoClipId, '123');
+  assert.equal(result.scenes[1].videoClipId, '');
+  assert.equal(result.scenes[1].videoUrl, '');
+  assert.equal(result.scenes[1].imageUrl, baseScene.imageUrl);
+  assert.equal(result.scenes[2].videoClipId, '456');
+  assert.equal(result.scenes[3].videoUrl, 'blob:upload');
 });
 
 test('preloading prefers a valid uploaded video and falls back to the confirmed still on video failure', async () => {

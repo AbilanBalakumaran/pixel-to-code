@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import SakugabooruClipPicker from './sakugabooru-clip-picker.jsx';
+import { duplicateSakugabooruSceneIds } from './scene-videos.js';
 
-export default function SakugabooruClipSearch({ anime, scenes, onUseClip, disabled = false, onBusyChange = () => {} }) {
+export default function SakugabooruClipSearch({ anime, scenes, onUseClip, onClearDuplicateClips = () => {}, disabled = false, onBusyChange = () => {} }) {
   const [clips, setClips] = useState([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -55,12 +56,17 @@ export default function SakugabooruClipSearch({ anime, scenes, onUseClip, disabl
   }
 
   const selectedClipIds = scenes.map((scene) => scene.videoClipId).filter(Boolean);
+  const duplicateSceneIds = duplicateSakugabooruSceneIds(scenes);
   return <section className="sakuga-search" aria-label="Recherche d’extraits Sakugabooru">
     <div className="sakuga-search-toolbar">
       <div><strong>Recherche par série · Sakugabooru</strong><small>{message || 'Cherche des extraits du même anime. Le mode calme est privilégié et les tags de combat ou d’action intense sont écartés.'}</small></div>
       <button type="button" onClick={() => void search()} disabled={busy || disabled}>{busy ? 'Recherche…' : 'Rechercher des extraits de cet anime'}</button>
     </div>
-    <p className="sakuga-rights-notice"><b>Important :</b> Sakugabooru ne vérifie pas les droits de réutilisation. Prévisualisez chaque cut et confirmez séparément que vous pouvez l’utiliser. Les tags n’identifient pas sûrement les personnages ; les scènes sans candidat adéquat restent sans clip.</p>
+    <p className="sakuga-rights-notice"><b>Important :</b> Sakugabooru ne vérifie pas les droits de réutilisation. Prévisualisez chaque cut et confirmez séparément que vous pouvez l’utiliser. Les tags n’identifient pas sûrement les personnages ; les scènes sans candidat adéquat restent sans clip. « Autres suggestions » ne remplace pas un clip déjà affecté : confirmez un autre candidat ou retirez le clip dans son plan.</p>
+    {duplicateSceneIds.length > 0 && <div className="sakuga-duplicate-warning" role="status">
+      <p>Le même extrait Sakugabooru est encore affecté à plusieurs plans, probablement depuis une ancienne sélection. Le nettoyage conserve la première affectation et ne touche pas aux autres clips.</p>
+      <button type="button" className="sakuga-use-clip" onClick={onClearDuplicateClips} disabled={disabled}>Retirer {duplicateSceneIds.length} doublon{duplicateSceneIds.length > 1 ? 's' : ''} (plans {duplicateSceneIds.join(', ')})</button>
+    </div>}
     {error && <p className="sakuga-search-error" role="alert">{error}</p>}
     {clips.length > 0 && <div className="sakuga-scene-results">
       {scenes.map((scene) => <details key={scene.id} className="sakuga-scene-result">

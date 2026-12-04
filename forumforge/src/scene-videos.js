@@ -55,6 +55,27 @@ export function clearSceneVideo(scene) {
   };
 }
 
+export function duplicateSakugabooruSceneIds(scenes = []) {
+  const seenClipIds = new Set();
+  const duplicateSceneIds = [];
+  for (const scene of scenes) {
+    if (scene?.videoSource !== 'sakugabooru' || !scene.videoClipId) continue;
+    const clipId = String(scene.videoClipId);
+    if (seenClipIds.has(clipId)) duplicateSceneIds.push(scene.id);
+    else seenClipIds.add(clipId);
+  }
+  return duplicateSceneIds;
+}
+
+export function clearDuplicateSakugabooruClips(scenes = []) {
+  const removedSceneIds = duplicateSakugabooruSceneIds(scenes);
+  const duplicateIds = new Set(removedSceneIds);
+  return {
+    removedSceneIds,
+    scenes: duplicateIds.size ? scenes.map((scene) => duplicateIds.has(scene.id) ? clearSceneVideo(scene) : scene) : scenes,
+  };
+}
+
 export function safeSceneVideo(scene) {
   const videoUrl = String(scene?.videoUrl || '');
   return { ...scene, videoUrl: videoUrl.startsWith('blob:') || videoUrl.startsWith('data:') ? '' : videoUrl };

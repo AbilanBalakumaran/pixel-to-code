@@ -4,7 +4,7 @@ import './styles.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, preserveSceneImages } from './scene-images.js';
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
-import { attachSceneVideo, attachSakugabooruClip, clearSceneVideo, hasSceneVisual, preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile } from './scene-videos.js';
+import { attachSceneVideo, attachSakugabooruClip, clearDuplicateSakugabooruClips, clearSceneVideo, duplicateSakugabooruSceneIds, hasSceneVisual, preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile } from './scene-videos.js';
 import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
 import { selectAnimeSources } from '../lib/source-selection.js';
@@ -1009,6 +1009,8 @@ function App() {
   function useSakugabooruClip(id, clip) {
     const currentScene = scenes.find((scene) => scene.id === id);
     if (!currentScene) return;
+    const alreadyAssignedScene = scenes.find((scene) => scene.id !== id && scene.videoSource === 'sakugabooru' && String(scene.videoClipId || '') === String(clip.id));
+    if (alreadyAssignedScene) return notify(`Ce clip est déjà affecté au plan ${alreadyAssignedScene.id}. Retirez d’abord le doublon ou choisissez un autre extrait.`);
     if (currentScene.videoUrl?.startsWith('blob:')) {
       URL.revokeObjectURL(currentScene.videoUrl);
       sceneVideoObjectUrls.current.delete(currentScene.videoUrl);
@@ -1020,6 +1022,17 @@ function App() {
     setImagesValidated(false);
     setVideoUrl('');
     notify(`Clip Sakugabooru #${clip.id} ajouté au plan ${id} · la licence n’a pas été vérifiée par ForumForge.`);
+  }
+
+  function clearRepeatedSakugabooruClips() {
+    const duplicateSceneIds = duplicateSakugabooruSceneIds(scenes);
+    if (!duplicateSceneIds.length) return;
+    const sceneList = duplicateSceneIds.join(', ');
+    if (!window.confirm(`Retirer les clips Sakugabooru répétés des plans ${sceneList} ? La première affectation de chaque clip sera conservée.`)) return;
+    setScenes((current) => clearDuplicateSakugabooruClips(current).scenes);
+    setImagesValidated(false);
+    setVideoUrl('');
+    notify(`Clips répétés retirés des plans ${sceneList}. Ils restent disponibles pour une nouvelle sélection manuelle.`);
   }
 
   function removeSceneVideo(id) {
@@ -1603,9 +1616,9 @@ function App() {
         </section>}
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 03 / EXTRAITS VIDÉO</span><h2>Un clip muet par phrase</h2>
-          <p className="step-intro">Importez vos clips ou cherchez des cuts de la série sur Sakugabooru. Les suggestions sont classées par tags d’action, pas par personnage ; prévisualisez-les et vérifiez vous-même vos droits avant chaque utilisation. Les clips sont muets, synchronisés sur la phrase et bouclés si besoin.</p>
+          <p className="step-intro">Importez vos clips ou cherchez des extraits calmes de la série sur Sakugabooru. Les suggestions évitent les tags de combat et sont diversifiées par ambiance, mais les tags ne garantissent pas le personnage. Prévisualisez les clips et vérifiez vous-même vos droits. Une suggestion ne remplace pas un clip déjà affecté sans votre confirmation.</p>
           <div className="image-search-bar" role="status"><span>{imageSearchBusy ? `${imageSearchProgress || `Recherche d’images de secours pour ${anime.title}…`} · ${anime.title}` : `${anime.title || 'Anime à choisir'} · extraits locaux lus sans son`}</span><button type="button" onClick={() => searchOnlineImages({ diversify: true })} disabled={imageSearchBusy || replacingSceneIds.size > 0 || !voiceReady}>Rechercher des images de secours</button></div>
-          <SakugabooruClipSearch key={anime.title} anime={anime.title} scenes={scenes} onUseClip={useSakugabooruClip} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
+          <SakugabooruClipSearch key={anime.title} anime={anime.title} scenes={scenes} onUseClip={useSakugabooruClip} onClearDuplicateClips={clearRepeatedSakugabooruClips} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
           <div className="visual-grid">{scenes.map((scene) => {
             const loading = imageSearchBusy || replacingSceneIds.has(scene.id);
             return <article className="visual-card" key={scene.id} aria-busy={loading}><div className="visual-preview">{scene.videoUrl

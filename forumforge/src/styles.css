@@ -140,6 +140,8 @@
 .sakuga-search-toolbar button:hover:not(:disabled),.sakuga-use-clip:hover:not(:disabled){background:var(--yellow);color:#09090b}
 .sakuga-rights-notice{margin:12px 0 0;padding:10px 11px;border-left:2px solid #ef4658;background:rgba(239,70,88,.08);color:#e4c9cc;font-size:11px;line-height:1.5}
 .sakuga-search-error{color:#ff8d98;font-size:11px}
+.sakuga-duplicate-warning{display:grid;justify-items:start;gap:8px;margin-top:10px;padding:11px;border:1px solid #8d7510;background:#1a1914;color:var(--text);font-size:11px;line-height:1.5}
+.sakuga-duplicate-warning p{margin:0}
 .sakuga-scene-results{display:grid;gap:7px;margin-top:12px}
 .sakuga-scene-result{border:1px solid var(--line);background:var(--bg)}
 .sakuga-scene-result summary{display:grid;gap:4px;padding:10px 12px;color:var(--text);cursor:pointer;font-size:11px;font-weight:600}
