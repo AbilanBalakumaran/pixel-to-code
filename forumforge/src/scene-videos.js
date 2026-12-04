@@ -1,6 +1,10 @@
 export const MAX_SCENE_VIDEO_BYTES = 100 * 1024 * 1024;
 // Leave half a second below the hard 19-second limit for frame-capture jitter.
 export const MAX_SCENE_VIDEO_SHOT_SECONDS = 18.5;
+// Natural-speed playback made the montage feel sluggish, especially when a
+// short source clip had to fill a longer narration shot. Keep the scene order
+// and timing intact, but never render an uploaded clip below this speed.
+export const MIN_SCENE_VIDEO_PLAYBACK_RATE = 1.5;
 const VIDEO_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'm4v', 'ogv']);
 
 export function configureOneShotSceneVideo(media) {
@@ -21,8 +25,8 @@ export function calculateSequentialVideoPlaybackRate(sourceDuration, targetDurat
   const source = Number(sourceDuration);
   const target = Number(targetDuration);
   return Number.isFinite(source) && source > 0 && Number.isFinite(target) && target > 0
-    ? Math.min(1, source / target)
-    : 1;
+    ? Math.max(MIN_SCENE_VIDEO_PLAYBACK_RATE, source / target)
+    : MIN_SCENE_VIDEO_PLAYBACK_RATE;
 }
 
 export function getSequentialPlaylistVisualIndex(videoPlaylist, activeClipIndex, playClips) {
@@ -58,7 +62,9 @@ export function buildSequentialSceneVideoPlaylist(visuals = [], targetDurationSe
     shotDuration,
     playbackRate: calculateSequentialVideoPlaybackRate(clip.duration, shotDuration),
   }));
-  const playbackRate = clips.length ? sourceDuration / targetDuration : 1;
+  const playbackRate = clips.length
+    ? Math.max(MIN_SCENE_VIDEO_PLAYBACK_RATE, sourceDuration / targetDuration)
+    : 1;
   return {
     clips,
     sourceDuration,
