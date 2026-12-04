@@ -4,17 +4,48 @@ function base64Url(bytes) {
 }
 
 function pemToBytes(pem) {
-  const body = String(pem).replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, '');
+  const body = String(pem).replace(/-----BEGIN [^-]+-----|-----END [^-]+-----|\s/g, '');
   const raw = atob(body);
   return Uint8Array.from(raw, (character) => character.charCodeAt(0));
 }
 
+function derLength(length) {
+  if (length < 0x80) return Uint8Array.of(length);
+  const bytes = [];
+  for (let value = length; value > 0; value >>>= 8) bytes.unshift(value & 0xff);
+  return Uint8Array.of(0x80 | bytes.length, ...bytes);
+}
+
+function der(tag, value) {
+  const length = derLength(value.length);
+  const result = new Uint8Array(1 + length.length + value.length);
+  result[0] = tag;
+  result.set(length, 1);
+  result.set(value, 1 + length.length);
+  return result;
+}
+
+function pkcs1ToPkcs8(pkcs1) {
+  // PKCS#8 PrivateKeyInfo ::= SEQUENCE(version, rsaEncryption, OCTET STRING(RSAPrivateKey)).
+  const algorithmIdentifier = Uint8Array.of(0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00);
+  const privateKey = der(0x04, pkcs1);
+  const contents = new Uint8Array(3 + algorithmIdentifier.length + privateKey.length);
+  contents.set(Uint8Array.of(0x02, 0x01, 0x00));
+  contents.set(algorithmIdentifier, 3);
+  contents.set(privateKey, 3 + algorithmIdentifier.length);
+  return der(0x30, contents);
+}
+
 async function appJwt(env) {
   if (!env.GITHUB_APP_ID || !env.GITHUB_APP_PRIVATE_KEY) throw new Error('GITHUB_APP_ID et GITHUB_APP_PRIVATE_KEY sont requis.');
+  const pem = String(env.GITHUB_APP_PRIVATE_KEY);
+  let keyBytes = pemToBytes(pem);
+  if (/-----BEGIN RSA PRIVATE KEY-----/.test(pem)) keyBytes = pkcs1ToPkcs8(keyBytes);
+  if (!/-----BEGIN (?:RSA )?PRIVATE KEY-----/.test(pem)) throw new Error('GITHUB_APP_PRIVATE_KEY doit être une clé privée RSA PEM (PKCS#1 ou PKCS#8).');
   const header = base64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
   const now = Math.floor(Date.now() / 1000);
   const payload = base64Url(JSON.stringify({ iat: now - 30, exp: now + 540, iss: String(env.GITHUB_APP_ID) }));
-  const key = await crypto.subtle.importKey('pkcs8', pemToBytes(env.GITHUB_APP_PRIVATE_KEY), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+  const key = await crypto.subtle.importKey('pkcs8', keyBytes, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
   const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(`${header}.${payload}`));
   return `${header}.${payload}.${base64Url(signature)}`;
 }
@@ -24,8 +55,20 @@ export async function installationToken(env) {
   const response = await fetch(`https://api.github.com/app/installations/${encodeURIComponent(env.GITHUB_APP_INSTALLATION_ID)}/access_tokens`, {
     method: 'POST', headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${await appJwt(env)}`, 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'ForumForge-renderer' },
   });
-  if (!response.ok) throw new Error(`GitHub App token ${response.status}`);
+  if (!response.ok) throw new Error(`GitHub App token ${response.status}${await responseDetail(response)}`);
   return (await response.json()).token;
+}
+
+async function responseDetail(response) {
+  const text = await response.text().catch(() => '');
+  if (!text) return '';
+  try {
+    const data = JSON.parse(text);
+    const message = [data.message, ...(data.errors || []).map((error) => typeof error === 'string' ? error : error.message || JSON.stringify(error))].filter(Boolean).join(': ');
+    return message ? `: ${message}` : '';
+  } catch {
+    return `: ${text.replace(/\s+/g, ' ').slice(0, 240)}`;
+  }
 }
 
 export async function dispatchRenderWorkflow(env, jobId) {
@@ -38,6 +81,6 @@ export async function dispatchRenderWorkflow(env, jobId) {
     method: 'POST', headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json', 'User-Agent': 'ForumForge-renderer' },
     body: JSON.stringify({ ref, inputs: { job_id: jobId } }),
   });
-  if (!response.ok) throw new Error(`Déclenchement GitHub Actions ${response.status}`);
+  if (!response.ok) throw new Error(`Déclenchement GitHub Actions ${response.status}${await responseDetail(response)}`);
   return { repository, workflow, ref };
 }
