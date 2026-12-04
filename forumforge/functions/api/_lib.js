@@ -100,9 +100,14 @@ export async function geminiGenerate(prompt, apiKey, model = 'gemini-3.5-flash-l
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
   let response;
   try {
-    response = await fetch(endpoint, { method: 'POST', signal: AbortSignal.timeout(90_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.35, responseMimeType: 'application/json', maxOutputTokens: 8192 } }) });
+    response = await fetch(endpoint, { method: 'POST', signal: AbortSignal.timeout(45_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.35, responseMimeType: 'application/json', maxOutputTokens: 8192 } }) });
   } catch (error) {
-    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') throw new Error('Délai maximal de 90 secondes dépassé.', { cause: error });
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+      const timeoutError = new Error('Délai maximal de 45 secondes dépassé.', { cause: error });
+      timeoutError.name = 'TimeoutError';
+      timeoutError.model = model;
+      throw timeoutError;
+    }
     throw new Error('Connexion à Gemini impossible.', { cause: error });
   }
   if (!response.ok) {
