@@ -8,9 +8,9 @@ La référence fournie est [Give Me 7 minutes and I'll Force You to Lock In Now]
 
 Le script reste en anglais, conformément à la langue de narration existante de ForumForge. Les consignes s’appliquent aussi aux révisions destinées à atteindre la durée demandée. Le texte est oral, direct et original, sans titre d’étape prononcé, sans promesse de résultat garanti ni incitation à l’épuisement.
 
-## Voix grave et absence de musique
+## Voix et absence de musique
 
-Le profil `philosophy-deep` demande un timbre masculin grave. Les quatre choix sont conservés dans le menu ; Google TTS gratuit est sélectionné par défaut à l’entrée du mode philosophie, tandis que l’utilisateur peut choisir Gemini, Cloudflare Aura-2 ou Automatique. Google TTS n’offre pas de sélecteur de voix et ne garantit donc pas le timbre grave ou masculin. Le mode Automatique utilise Gemini (Charon), puis Cloudflare Aura-2 (Zeus) si configuré ; il s’arrête si aucun moteur compatible n’est disponible, plutôt que de basculer silencieusement vers une voix générique. Le fournisseur explicitement choisi reste identique pour les phrases suivantes. Le cache inclut le profil pour ne pas récupérer une ancienne voix générique.
+Le profil `philosophy-deep` conserve les quatre choix de moteur ; Google TTS gratuit reste sélectionné par défaut à l’entrée du mode philosophie, tandis que l’utilisateur peut choisir Gemini, Cloudflare Aura-2 ou Automatique. Google TTS n’offre pas de sélecteur de voix. Le mode Automatique utilise Gemini (Puck), puis Cloudflare Aura-2 (Zeus) si configuré ; il s’arrête si aucun moteur compatible n’est disponible, plutôt que de basculer silencieusement vers une voix générique. Puck est une voix préconstruite décrite comme « Upbeat » ; son style demande une voix masculine, chaleureuse et de registre médian, sans basses exagérées. C’est l’alternative prise en charge retenue pour se rapprocher de l’énergie demandée par l’utilisateur, sans prétendre reproduire Orbit. Les autres modes conservent Charon. Orbit est mentionné dans un [fil de la communauté d’aide Gemini au sujet de Gemini Live](https://support.google.com/gemini/thread/383886492/gemini-live-chat-orbit-voice-different?hl=en), mais n’apparaît pas parmi les 30 voix préconstruites documentées pour l’API Gemini TTS ; la présence d’un identifiant Orbit dans la bibliothèque étendue n’a pas été vérifiée pour le projet. Le fournisseur explicitement choisi reste identique pour les phrases suivantes. Le cache inclut le profil pour ne pas récupérer une ancienne voix générique.
 
 Le volume musical effectif est forcé à zéro, y compris lorsque des préférences ou archives indiquent un autre volume. Le rendu local ne charge, ne décode et ne connecte aucune piste d’ambiance. Les extraits sont muets. Le workflow GitHub Actions utilise déjà uniquement la voix off et ignore les pistes sonores des clips.
 
@@ -18,20 +18,18 @@ Les anciens projets dépourvus du profil vocal sont restaurés sans réutiliser 
 
 ## Correspondance phrase et plan
 
-Chaque groupe de narration devient un plan synchronisé avec sa durée audio mesurée. En philosophie, les recherches restent attachées à la phrase, sans recours au titre global de la vidéo pour remplacer une recherche infructueuse. Un plan doit illustrer une action, un objet ou une situation identifiable liés au texte ; une simple ressemblance d’ambiance ou de thème n’est pas suffisante.
+Chaque groupe de narration devient un plan synchronisé avec sa durée audio mesurée. Chaque clip est associé à la phrase de son plan. Les résultats Sakugabooru reposent sur des tags et ne prouvent pas à eux seuls un lien direct avec le texte ; vérifiez donc chaque extrait dans son contexte avant de le garder.
 
-L’absence de passage acceptable laisse le plan sans proposition. Un timecode déduit uniquement de miniatures publiques n’est pas présenté comme un passage vérifié. Le sélecteur Sakugabooru fondé sur des tags généraux est masqué dans ce parcours. Un utilisateur peut toujours importer un extrait de son choix ; sa pertinence et ses droits restent alors à vérifier manuellement.
+Le sélecteur Sakugabooru reste disponible dans tous les modes, y compris les parcours philosophie et général. Ses tags ne constituent ni une validation de pertinence exacte ni une vérification des droits. Les clips importés manuellement doivent également être contrôlés.
 
-La recherche requiert `YOUTUBE_API_KEY`. En mode strict, l’analyse directe de la vidéo requiert Gemini (`GEMINI_API_KEY`) : les fournisseurs de secours qui ne reçoivent que des images échantillonnées ne sont pas utilisés pour prétendre vérifier un passage et son minutage. L’évaluation reste celle d’un modèle, pas une validation humaine ni une garantie indépendante.
+Le repérage YouTube assisté par IA a été retiré de l’interface. La sélection Sakugabooru et l’import manuel restent les options de clips ; aucune validation automatique de pertinence ou de droits n’est revendiquée.
 
 Les clips ne sont pas transférés automatiquement à une phrase différente lorsque la voix est régénérée. Le rendu conserve la correspondance scène par scène et attend un clip pour chaque phrase.
 
 ## Vérifications
 
-Les tests utilisent des réponses réseau et audio simulées : ils ne dépensent pas de crédit de synthèse ou d’analyse. Ils vérifient les consignes de narration, le choix du profil, l’absence de repli automatique vers une voix générique, la disponibilité explicite de Google TTS sans fausse garantie de timbre, l’absence de requête musicale quand le volume est nul, les filtres de pertinence, la restauration des projets et la non-réutilisation d’un clip sur une autre phrase.
+Les tests utilisent des réponses réseau et audio simulées : ils ne dépensent pas de crédit de synthèse ou d’analyse. Les tests ciblés voix, politique de production, Gemini TTS, Sakugabooru et vidéos passent (81 tests). `npm run build` passe également.
 
-La compilation `npm run build` passe. Les groupes ciblés voix/script/musique/archives et vidéo passent respectivement 72 et 63 tests. La suite complète donne 278 tests réussis et 13 échecs ; ces 13 échecs étaient tous présents avant les modifications et concernent les anciens modules et tests d’images. Aucun nouvel échec n’a été constaté.
+La suite complète compte 291 tests : 278 passent et 13 échouent dans les tests préexistants de bibliothèque et de recherche/proxy d’images (`anilist-images.test.js`, `anime-library.test.js`, `image-proxy.test.js`, `image-search.test.js` et `scene-images.test.js`). Aucun échec ciblé lié aux changements de voix ou de clips vidéo n’a été observé.
 
-Le test navigateur simulé confirme le profil grave sur 14 requêtes de phrases, le choix automatique du premier fournisseur puis sa conservation, l’exclusion d’un candidat seulement thématique et d’un candidat au minutage approximatif, ainsi que la correspondance entre chaque requête d’analyse et la phrase affichée.
-
-La qualité acoustique d’une voix et la pertinence des sélections restent à contrôler sur une génération réelle avec les fournisseurs configurés dans le déploiement.
+Aucune génération audio réelle n’a été lancée ; le timbre réel de Puck reste donc à évaluer avec le modèle configuré. Orbit est mentionné dans un [fil de la communauté d’aide Gemini sur Gemini Live](https://support.google.com/gemini/thread/383886492/gemini-live-chat-orbit-voice-different?hl=en). L’[aide officielle sur le changement de voix Gemini](https://support.google.com/gemini/answer/15277943?hl=en) décrit le réglage des Gemini Apps, tandis que l’[API Gemini TTS](https://ai.google.dev/gemini-api/docs/speech-generation) documente un catalogue préconstruit distinct où Orbit n’apparaît pas. La bibliothèque étendue de l’API n’a pas été vérifiée pour le projet.

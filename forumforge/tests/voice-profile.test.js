@@ -21,7 +21,7 @@ async function withFetch(implementation, run) {
 
 const noFetch = () => { throw new Error('Unexpected network call: all providers must be mocked'); };
 
-function assertDeepHeaders(response, provider, speaker) {
+function assertPhilosophyHeaders(response, provider, speaker) {
   assert.equal(response.headers.get('x-voice-profile'), PHILOSOPHY_VOICE_PROFILE);
   assert.equal(response.headers.get('x-voice-provider'), provider);
   assert.equal(response.headers.get('x-voice-speaker'), speaker);
@@ -30,23 +30,25 @@ function assertDeepHeaders(response, provider, speaker) {
   assert.equal(response.headers.get('cache-control'), 'no-store');
 }
 
-test('explicit philosophy-deep selects Gemini Charon with a low masculine, composed style and verbatim transcript', async () => {
+test('explicit philosophy profile selects Gemini Puck with an upbeat, moderate masculine style and verbatim transcript', async () => {
   const response = await withFetch(async (url, options) => {
     assert.match(String(url), /\/v1beta\/interactions\?key=mock-key$/);
     const payload = JSON.parse(options.body);
-    assert.equal(payload.generation_config.speech_config[0].voice, 'Charon');
+    assert.equal(payload.generation_config.speech_config[0].voice, 'Puck');
     assert.equal(payload.input[0].content[0].text, expectedText);
     const style = payload.input[0].content[0].annotations[0].style;
     assert.equal(style, PHILOSOPHY_VOICE_STYLE);
-    assert.match(style, /deep, low-pitched masculine baritone/);
-    assert.match(style, /calm, grounded/);
+    assert.match(style, /warm, clear, energetic masculine mid-range voice/);
+    assert.match(style, /not a deep baritone/);
+    assert.match(style, /avoid bass-heavy resonance/);
+    assert.match(style, /lightly upbeat and natural/);
     assert.match(style, /varied sentence rhythm/);
     assert.match(style, /never imitate or clone/);
     assert.match(style, /transcript verbatim/);
     return geminiAudio();
   }, () => voice({ request: request({ voiceProfile: PHILOSOPHY_VOICE_PROFILE, provider: 'gemini' }), env: { GEMINI_API_KEY: 'mock-key' } }));
   assert.equal(response.status, 200);
-  assertDeepHeaders(response, 'gemini', 'Charon');
+  assertPhilosophyHeaders(response, 'gemini', 'Puck');
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), audioBytes);
 });
 
@@ -64,7 +66,7 @@ test('general and every nonempty editorial theme infer the deep profile even wit
       return geminiAudio();
     }, () => voice({ request: request(body), env: { GEMINI_API_KEY: 'mock-key' } }));
     assert.equal(response.status, 200);
-    assertDeepHeaders(response, 'gemini', 'Charon');
+    assertPhilosophyHeaders(response, 'gemini', 'Puck');
   }
 });
 
@@ -82,7 +84,7 @@ test('Cloudflare deep profile uses the officially supported English masculine de
   assert.equal(calls, 1);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('content-type'), 'audio/mpeg');
-  assertDeepHeaders(response, 'cloudflare-aura-2', 'zeus');
+  assertPhilosophyHeaders(response, 'cloudflare-aura-2', 'zeus');
 });
 
 test('auto deep voice can fall back from Gemini to compatible Cloudflare only and exposes the actual provider', async () => {
@@ -103,7 +105,7 @@ test('auto deep voice can fall back from Gemini to compatible Cloudflare only an
   assert.equal(response.status, 200);
   assert.equal(fetches, 1);
   assert.equal(auraCalls, 1);
-  assertDeepHeaders(response, 'cloudflare-aura-2', 'zeus');
+  assertPhilosophyHeaders(response, 'cloudflare-aura-2', 'zeus');
 });
 
 test('auto deep voice uses compatible Cloudflare directly when Gemini is not configured', async () => {
@@ -115,7 +117,7 @@ test('auto deep voice uses compatible Cloudflare directly when Gemini is not con
     } } },
   }));
   assert.equal(response.status, 200);
-  assertDeepHeaders(response, 'cloudflare-aura-2', 'zeus');
+  assertPhilosophyHeaders(response, 'cloudflare-aura-2', 'zeus');
 });
 
 test('an explicit Gemini deep voice failure never switches to Cloudflare or Google', async () => {

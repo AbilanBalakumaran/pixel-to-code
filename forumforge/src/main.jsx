@@ -21,12 +21,11 @@ import { paginateArticleResults, sortArticleResults } from './article-results.js
 import { findPersonalGrowthTheme, PERSONAL_GROWTH_THEMES } from '../lib/personal-growth-themes.js';
 import { effectiveMusicVolume, effectiveVoiceProvider, isPhilosophyProject, PHILOSOPHY_VOICE_PROFILE, requiresPhilosophyMediaRefresh } from '../lib/production-policy.js';
 import { prepareBackgroundMusic } from './background-music.js';
-import { selectVideoMatches } from '../lib/video-clip-selection.js';
 
 const VIDEO_DURATION_OPTIONS = [20, 30, 45, 60, 90, 120, 180, 240, 300];
 const VOICE_PROVIDER_OPTIONS = [
   { id: 'auto', label: 'Automatique (Gemini puis Aura-2)' },
-  { id: 'google-translate-free', label: 'Google TTS (gratuit · timbre grave non garanti)' },
+  { id: 'google-translate-free', label: 'Google TTS (gratuit · timbre non réglable)' },
   { id: 'gemini', label: 'Gemini TTS' },
   { id: 'cloudflare-aura-2', label: 'Cloudflare Aura-2' },
 ];
@@ -35,31 +34,6 @@ const ARTICLE_RESULT_LIMIT = 30;
 const formatVideoDuration = (seconds) => seconds < 60 ? `${seconds} secondes`
   : seconds % 60 === 0 ? `${seconds / 60} ${seconds === 60 ? 'minute' : 'minutes'}`
     : `${Math.floor(seconds / 60)} min ${seconds % 60}`;
-const formatClipTime = (seconds) => {
-  const total = Math.max(0, Math.round(Number(seconds) || 0));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const secs = total % 60;
-  return hours ? `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}` : `${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-};
-const youtubeSuggestionData = (candidate, match) => {
-  const videoId = String(candidate?.id || '');
-  const start = Math.max(0, Math.round(Number(match?.start) || 0));
-  const end = Math.max(start + 1, Math.round(Number(match?.end) || start + 1));
-  const sourceUrl = videoId ? `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&t=${start}s` : String(candidate?.url || '');
-  return {
-    videoId, title: String(candidate?.title || ''), channelTitle: String(candidate?.channelTitle || candidate?.channel || ''),
-    thumbnail: String(candidate?.thumbnail || ''), score: Number(match?.score || 0), description: String(match?.description || ''), reason: String(match?.reason || ''),
-    strictlyEligible: match?.strictlyEligible === true, verification: match?.verification || 'unverified',
-    evidenceSource: match?.evidenceSource || '', timestampAccuracy: match?.timestampAccuracy || '', timestampVerified: match?.timestampVerified === true,
-    matchType: match?.matchType || '', directnessScore: match?.directnessScore, narrationCoverage: match?.narrationCoverage,
-    evidence: match?.evidence || null,
-    startSec: start, endSec: end, timecodeFormatted: `${formatClipTime(start)} → ${formatClipTime(end)}`,
-    youtubeUrl: sourceUrl, previewUrl: videoId ? `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?start=${start}&end=${end}&autoplay=1` : '',
-    command: videoId ? `yt-dlp --download-sections "*${formatClipTime(start)}-${formatClipTime(end)}" -f "bestvideo+bestaudio/best" "https://www.youtube.com/watch?v=${videoId}"` : '',
-  };
-};
-
 const DEMO_SOURCES = [];
 
 const DEMO_ANALYSIS = {
@@ -202,8 +176,6 @@ function App() {
   const [imageSearchProgress, setImageSearchProgress] = useState('');
   const [imageSearchDone, setImageSearchDone] = useState(false);
   const [clipSearchBusy, setClipSearchBusy] = useState(false);
-  const [youtubeClipJobs, setYoutubeClipJobs] = useState({});
-  const [youtubeAutoProgress, setYoutubeAutoProgress] = useState('');
   const [autoRenderReady, setAutoRenderReady] = useState(false);
   const [replacingSceneIds, setReplacingSceneIds] = useState(new Set());
   const imageEpoch = useRef(0);
@@ -464,21 +436,11 @@ function App() {
     setToast(message);
   }
 
-  async function copyYoutubeSuggestion(suggestion) {
-    const text = [suggestion.youtubeUrl, suggestion.timecodeFormatted, suggestion.command].filter(Boolean).join('\n');
-    try {
-      await navigator.clipboard.writeText(text);
-      notify('Lien, timecodes et commande copiés.');
-    } catch {
-      notify('Copie impossible. Sélectionnez les informations affichées manuellement.');
-    }
-  }
-
   async function startAsyncRender() {
     if (renderingVideo) return;
     if (!voiceReady || !voiceAudioUrl || !voiceTimeline.length) return notify('Régénérez la voix off avant le rendu serveur.');
     if (cleanNarration(script) !== voicedScript || scenes.length !== voiceTimeline.length || scenes.some((scene, index) => scene.narration !== voiceTimeline[index].text)) return notify('Le script a changé. Régénérez la voix off avant le rendu.');
-    if (philosophyMode && generatedVoiceProfile !== PHILOSOPHY_VOICE_PROFILE) return notify('Régénérez la voix masculine grave avant le rendu philosophie.');
+    if (philosophyMode && generatedVoiceProfile !== PHILOSOPHY_VOICE_PROFILE) return notify('Régénérez la voix du profil philosophie avant le rendu.');
     const sceneUploads = [];
     // Server rendering follows the narrated timeline. Extra scenes are local
     // safety clips and must not add duration to a server render by default.
@@ -830,7 +792,7 @@ function App() {
         }
         if (philosophyMode && response.headers.get('x-voice-profile') !== PHILOSOPHY_VOICE_PROFILE) {
           await response.body?.cancel();
-          throw new Error('Le fournisseur n’a pas confirmé le profil masculin grave. Aucun remplacement par une voix générique n’a été accepté.');
+          throw new Error('Le fournisseur n’a pas confirmé le profil philosophie. Aucun remplacement par une voix générique n’a été accepté.');
         }
         const blob = await response.blob();
         if (!blob.type.startsWith('audio/') || !blob.size) throw new Error('Le serveur n’a pas renvoyé de piste audio valide.');
@@ -845,7 +807,7 @@ function App() {
         voiceCache.current.set(cacheKey, track);
         return track;
       };
-      // Resolve the compatible deep voice once, then keep that provider for every phrase.
+      // Resolve the compatible philosophy voice once, then keep that provider for every phrase.
       // Generic Google TTS is never used for philosophy, including cached phrases.
       tracks[0] = await requestTrack(groups[0], selectedVoiceProvider);
       generationProvider = tracks[0].provider;
@@ -910,7 +872,7 @@ function App() {
       setVoicePlaying(false);
       setVoicePaused(false);
       const providerLabel = VOICE_PROVIDER_OPTIONS.find((option) => option.id === generationProvider)?.label || generationProvider;
-      notify(`Voix off ${philosophyMode ? 'masculine grave ' : ''}prête avec ${providerLabel} · ${Math.round(assembled.duration)} s de narration pour ${requiredVoiceSeconds} s minimum · ${groups.length} plans calés sur les phrases.`);
+      notify(`Voix off ${philosophyMode ? 'du profil philosophie ' : ''}prête avec ${providerLabel} · ${Math.round(assembled.duration)} s de narration pour ${requiredVoiceSeconds} s minimum · ${groups.length} plans calés sur les phrases.`);
     } catch (error) {
       setVoiceReady(false);
       const message = error.message || 'connexion au serveur échouée.';
@@ -1175,107 +1137,6 @@ function App() {
     notify(`Extrait ajouté à la scène ${id} · il sera lu sans son et une seule fois.`);
   }
 
-  async function autoBuildYoutubeClip(scene) {
-    setYoutubeClipJobs((current) => ({ ...current, [scene.id]: 'recherche' }));
-    const sentence = String(scene.narration || scene.description || scene.title || '').trim();
-    const searchEpoch = imageEpoch.current;
-    const searchPolicy = { contentMode, editorialTheme, strictNarrationMatch: philosophyMode };
-    const ensureCurrentSearch = () => {
-      if (searchEpoch !== imageEpoch.current) throw new Error('Le projet a changé pendant la recherche. Relancez le repérage pour la nouvelle narration.');
-    };
-    let candidates = [];
-    const articleTitle = selectedArticle?.title || articleContext || '';
-    const searchAnime = isGeneralMode ? 'anime' : anime.title;
-    const searchVariants = (philosophyMode ? [
-      { anime: searchAnime, articleTitle: '' },
-      { anime: '', articleTitle: '' },
-    ] : [
-      { anime: searchAnime, articleTitle: '' },
-      { anime: '', articleTitle: '' },
-      { anime: searchAnime, articleTitle },
-      { anime: '', articleTitle },
-    ]).filter((variant, index, all) => variant.anime !== all[index - 1]?.anime || variant.articleTitle !== all[index - 1]?.articleTitle);
-    for (const [searchIndex, variant] of searchVariants.entries()) {
-      ensureCurrentSearch();
-      setYoutubeClipJobs((current) => ({ ...current, [scene.id]: `recherche YouTube ${searchIndex + 1}/${searchVariants.length}` }));
-      const searchResponse = await fetch('/api/video-clip-search', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sentence, ...searchPolicy, anime: variant.anime, articleTitle: variant.articleTitle, creativeCommonsOnly: true }),
-      });
-      const search = await searchResponse.json().catch(() => ({}));
-      ensureCurrentSearch();
-      if (!searchResponse.ok) throw new Error(search.error || 'Recherche YouTube impossible.');
-      if (philosophyMode && search.sentence !== sentence) continue;
-      if (search.status === 'unavailable') throw new Error(search.error || 'La recherche YouTube n’est pas configurée.');
-      const licensed = (search.videos || []).filter((video) => video.license === 'creativeCommon');
-      candidates = [...new Map([...candidates, ...licensed].map((video) => [video.id, video])).values()];
-      if (candidates.length >= 6) break;
-    }
-    candidates = candidates.slice(0, 6);
-    if (!candidates.length) throw new Error(philosophyMode
-      ? 'Aucune source Creative Commons directement liée à cette phrase. Le plan reste vide, sans compilation ni ambiance de remplacement.'
-      : 'Aucun résultat YouTube Creative Commons. La recherche a essayé la phrase seule, le titre de l’anime et le thème de l’article.');
-    let best = null;
-    const suggestions = [];
-    for (let index = 0; index < candidates.length; index += 1) {
-      ensureCurrentSearch();
-      const candidate = candidates[index];
-      setYoutubeClipJobs((current) => ({ ...current, [scene.id]: `analyse IA ${index + 1}/${candidates.length}` }));
-      const analysisResponse = await fetch('/api/video-clips/analyze', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          videoUrl: candidate.url,
-          sentence,
-          ...searchPolicy,
-          articleTitle: philosophyMode ? '' : selectedArticle?.title || videoTitle || '',
-          articleContext: philosophyMode ? '' : articleContext,
-          animeTitle: isGeneralMode ? '' : anime.title,
-        }),
-      });
-      const analysis = await analysisResponse.json().catch(() => ({}));
-      ensureCurrentSearch();
-      if (!analysisResponse.ok || (philosophyMode && analysis.sentence !== sentence)) continue;
-      const match = selectVideoMatches(analysis.matches, { sentence, ...searchPolicy })[0];
-      if (match) {
-        const suggestion = youtubeSuggestionData(candidate, match);
-        suggestions.push(suggestion);
-        if (!best || suggestion.score > best.score) best = suggestion;
-      }
-      if (best?.score >= (philosophyMode ? 0.9 : 0.8)) break;
-    }
-    if (!best) throw new Error(philosophyMode
-      ? 'Aucun passage directement lié à la phrase n’a été confirmé par l’analyse vidéo. Une simple ambiance ou des miniatures ne suffisent pas ; le plan reste vide.'
-      : 'L’IA n’a pas trouvé de passage dans les vidéos licenciées.');
-    suggestions.sort((left, right) => right.score - left.score);
-    setScenes((current) => current.map((item) => item.id === scene.id && !item.videoLocked && String(item.narration || item.description || item.title || '').trim() === sentence ? { ...item, youtubeSuggestions: suggestions.slice(0, 3), youtubeSearchStatus: 'ready' } : item));
-    setYoutubeClipJobs((current) => ({ ...current, [scene.id]: 'passage repéré' }));
-  }
-
-  async function autoBuildMissingYoutubeClips() {
-    const targets = scenes.filter((scene) => !scene.videoLocked && (!scene.videoUrl || scene.videoSource === 'sakugabooru'));
-    if (!targets.length) return notify('Aucun plan déverrouillé ne nécessite un repérage YouTube.');
-    const searchEpoch = imageEpoch.current;
-    setClipSearchBusy(true);
-    setAutoRenderReady(false);
-    let completed = 0;
-    const failures = [];
-    for (let index = 0; index < targets.length; index += 1) {
-      if (searchEpoch !== imageEpoch.current) break;
-      const scene = targets[index];
-      setYoutubeAutoProgress(`IA : plan ${index + 1}/${targets.length} · ${scene.narration || scene.title}`);
-      try { await autoBuildYoutubeClip(scene); completed += 1; }
-      catch (error) { failures.push(`plan ${scene.id}: ${error.message}`); }
-      finally { setYoutubeClipJobs((current) => { const next = { ...current }; delete next[scene.id]; return next; }); }
-    }
-    setYoutubeAutoProgress('');
-    setClipSearchBusy(false);
-    if (searchEpoch !== imageEpoch.current) return notify('Repérage interrompu : la narration a changé. Aucun résultat de l’ancien texte ne sera réutilisé.');
-    setImagesValidated(false);
-    setVideoUrl('');
-    setAutoRenderReady(false);
-    notify(`Recherche terminée : ${completed}/${targets.length} plans avec un passage repéré. Ouvrez le lien précis puis importez le clip téléchargé dans chaque scène.${failures.length ? ` ${failures.slice(0, 2).join(' · ')}` : ''}`);
-  }
-
   function useSakugabooruClip(id, clip) {
     const currentScene = scenes.find((scene) => scene.id === id);
     if (!currentScene) return;
@@ -1332,7 +1193,7 @@ function App() {
     if (renderingVideo) return;
     if (!voiceReady || !voiceAudioUrl || !voiceTimeline.length) return notify('Régénérez la voix off pour synchroniser chaque phrase avec son image.');
     if (cleanNarration(script) !== voicedScript || scenes.length !== voiceTimeline.length || scenes.some((scene, index) => scene.narration !== voiceTimeline[index].text)) return notify('Le script a changé. Régénérez la voix off avant le rendu.');
-    if (philosophyMode && generatedVoiceProfile !== PHILOSOPHY_VOICE_PROFILE) return notify('Régénérez la voix masculine grave avant le rendu philosophie.');
+    if (philosophyMode && generatedVoiceProfile !== PHILOSOPHY_VOICE_PROFILE) return notify('Régénérez la voix du profil philosophie avant le rendu.');
     if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) return notify('Ce navigateur ne peut pas exporter la vidéo. Utilisez Chrome ou Edge.');
     let audioContext;
     let audioSource;
@@ -1751,8 +1612,10 @@ function App() {
     releaseSceneVideoUrls();
     const scenesToRestore = snapshot.scenes.length ? snapshot.scenes : SCENES.map(resetSceneImage);
     const restoredScenes = preserveSceneImages(scenesToRestore.map((scene) => {
-      const safe = restoreSceneImage(safeSceneVideo(scene), animeTitle);
-      return refreshPhilosophyMedia ? { ...clearSceneVideo(safe), youtubeSuggestions: [], youtubeSearchStatus: '' } : safe;
+      const legacySafe = restoreSceneImage(safeSceneVideo(scene), animeTitle);
+      delete legacySafe.youtubeSuggestions;
+      delete legacySafe.youtubeSearchStatus;
+      return refreshPhilosophyMedia ? clearSceneVideo(legacySafe) : legacySafe;
     }), animeTitle, { requireTagMatch: true });
     setScenes(restoredScenes);
     setImagesValidated(Boolean(snapshot.imagesValidated && restoredScenes.length && restoredScenes.every((scene) => Boolean(scene.videoUrl))));
@@ -1778,7 +1641,7 @@ function App() {
     setWizardStep(restoredStep);
     setView('studio');
     requestAnimationFrame(() => document.getElementById(`production-step-${restoredStep}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-    if (refreshPhilosophyMedia) notify('Ancien projet philosophie restauré. Régénérez la voix grave et les plans liés au texte ; les anciennes pistes restent dans l’archive mais ne sont pas réutilisées.');
+    if (refreshPhilosophyMedia) notify('Ancien projet philosophie restauré. Régénérez la voix du profil philosophie et les plans liés au texte ; les anciennes pistes restent dans l’archive mais ne sont pas réutilisées.');
     else if (!snapshot.version) notify('Ancien projet restauré · les étapes non archivées peuvent être reprises depuis la fiche.');
     else if (snapshot.voiceReady && !voiceBlob?.size) notify('Fiche restaurée. La piste audio n’est plus disponible localement; vous pouvez régénérer la voix.');
     else if (snapshot.scenes.some((scene) => scene.videoFilename || scene.videoUrl)) notify('Projet restauré. Les clips sources ne sont pas archivés : réimportez-les pour retrouver le montage animé.');
@@ -1954,7 +1817,7 @@ function App() {
       };
       activeGenerationId.current = entry.id;
       setGenerationHistory((current) => [entry, ...current].slice(0, 15));
-      notify('Réflexion générée · voix grave, sans musique et plans vérifiés phrase par phrase.');
+      notify('Réflexion générée · sans musique et plans associés phrase par phrase.');
     } catch (error) {
       if (epoch === imageEpoch.current) {
         setScriptReady(false);
@@ -2056,27 +1919,25 @@ function App() {
           <span className="kicker">ÉTAPE 02 / VOIX OFF</span><h2>Préparer et lisser la voix off</h2>
           <p className="step-intro">La durée audio réelle est mesurée. Si le débit vocal est rapide, le texte est complété et resynthétisé ; le rendu reste bloqué tant que la voix ne couvre pas au moins {targetDurationSeconds - 10} secondes. Les petits blancs sont raccourcis prudemment sans couper les mots.</p>
           {!scriptReady && <p className="step-note">Générez d’abord le script à l’étape 1.</p>}
-          <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={selectedVoiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{VOICE_PROVIDER_OPTIONS.map((option) => <option value={option.id} key={option.id}>{option.label}</option>)}</select></label><button className="voice-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying ? 'pause' : 'play'}/> {voicePlaying ? 'Pause' : voicePaused ? 'Reprendre' : 'Écouter'}</button><span>Anglais · {wordCount} mots</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); }} preload="auto" /></div>
-          {philosophyMode && <p className="step-note">Google TTS est sélectionné par défaut en philosophie. Les quatre options restent disponibles ; vous pouvez choisir Gemini ou Aura-2 à la place. Google TTS ne permet pas de choisir ni de garantir un timbre grave ou masculin. Le mode Automatique choisit Gemini puis Aura-2. Le script reste original, sans imitation de la voix de référence.</p>}
+          <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={selectedVoiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{VOICE_PROVIDER_OPTIONS.map((option) => <option value={option.id} key={option.id}>{option.id === 'gemini' && philosophyMode ? 'Gemini TTS (Puck · upbeat)' : option.label}</option>)}</select></label><button className="voice-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying ? 'pause' : 'play'}/> {voicePlaying ? 'Pause' : voicePaused ? 'Reprendre' : 'Écouter'}</button><span>Anglais · {wordCount} mots</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); }} preload="auto" /></div>
+          {philosophyMode && <p className="step-note">Google TTS est sélectionné par défaut en philosophie. Les quatre options restent disponibles ; vous pouvez choisir Gemini TTS (Puck) ou Aura-2 à la place. Puck est une voix TTS préconstruite décrite comme « upbeat » ; le style lui demande un registre médian, moins grave. Orbit n’étant pas une voix préconstruite de l’API TTS, Puck est utilisé comme alternative disponible. Le mode Automatique choisit Gemini puis Aura-2. Le script reste original, sans imitation de la voix de référence.</p>}
           {voiceReady && <button className="main-action" onClick={validateVoice} disabled={busy}>Valider la voix et continuer <Icon name="arrow"/></button>}
         </section>}
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 03 / EXTRAITS VIDÉO</span><h2>Un clip muet par phrase</h2>
-          <p className="step-intro">{philosophyMode ? 'Chaque passage proposé doit montrer une action, un objet ou une situation directement liés à la phrase prononcée. Une simple ambiance, un thème général ou une miniature ne suffisent pas. Sans preuve vidéo suffisante, le plan reste vide. Les imports manuels sont à vérifier par vos soins.' : 'ForumForge cherche des vidéos Creative Commons et repère les passages pertinents avec l’IA. Les résultats fondés seulement sur des miniatures ont des timecodes approximatifs, à contrôler.'} Téléchargez uniquement le passage voulu puis importez-le : aucun téléchargement YouTube n’est lancé sur GitHub.</p>
+          <p className="step-intro">Choisissez un extrait Sakugabooru ou importez un clip pour chaque phrase. Vérifiez vous-même la correspondance entre l’image et la narration ainsi que les droits de réutilisation.</p>
           <div className="image-search-bar video-only-status" role="status"><span>{scenes.filter((scene) => scene.videoUrl).length}/{scenes.length} clips vidéo prêts · aucun rendu image</span></div>
-          <div className="youtube-auto-panel"><div><b>Repérage YouTube assisté par IA</b><small>{philosophyMode ? 'Recherche par phrase et analyse directe de la vidéo avec Gemini. Sans Gemini disponible ou sans lien visuel suffisamment fort, aucune proposition n’est retenue.' : 'Recherche de sources Creative Commons et analyse IA ; certains fournisseurs utilisent des images échantillonnées avec un minutage approximatif.'} Vous gardez le contrôle du téléchargement et des droits ; le rendu final utilise les clips importés.</small>{youtubeAutoProgress && <small role="status">{youtubeAutoProgress}</small>}</div><button type="button" className="main-action" onClick={() => void autoBuildMissingYoutubeClips()} disabled={busy || renderingVideo || clipSearchBusy}>{clipSearchBusy ? 'Recherche des passages…' : 'Repérer les passages YouTube'}</button></div>
-          {!philosophyMode && <SakugabooruClipSearch key={`${contentMode}:${anime.title}`} anime={isGeneralMode ? '' : anime.title} mode={isGeneralMode ? 'mixed' : 'series'} scenes={scenes} onUseClip={useSakugabooruClip} onAutoSelectClips={autoSelectSakugabooruClips} onClearDuplicateClips={clearRepeatedSakugabooruClips} autoSearch={false} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />}
+          <SakugabooruClipSearch key={`${contentMode}:${anime.title}`} anime={isGeneralMode ? '' : anime.title} mode={isGeneralMode ? 'mixed' : 'series'} scenes={scenes} onUseClip={useSakugabooruClip} onAutoSelectClips={autoSelectSakugabooruClips} onClearDuplicateClips={clearRepeatedSakugabooruClips} autoSearch={false} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
           <div className="visual-grid">{scenes.map((scene) => {
             const loading = false;
             return <article className="visual-card" key={scene.id} aria-busy={loading}><div className="visual-preview">{scene.videoUrl
               ? endedClipPreviews[scene.id] === scene.videoUrl
                 ? <div className="visual-clip-ended"><span>Extrait terminé</span><button type="button" onClick={() => setEndedClipPreviews((current) => { const next = { ...current }; delete next[scene.id]; return next; })}>Rejouer l’aperçu</button></div>
                 : <video key={scene.videoUrl} className="visual-clip-preview" src={scene.videoUrl} muted autoPlay playsInline onEnded={() => setEndedClipPreviews((current) => ({ ...current, [scene.id]: scene.videoUrl }))} aria-label={`Extrait muet du plan ${scene.id}`} />
-              : <div className="visual-empty">{philosophyMode ? 'Repérez un passage directement lié à la phrase ou importez votre propre extrait.' : `Importez un clip vidéo ou choisissez-en un dans la recherche Sakugabooru pour le plan ${scene.id}.`}</div>}
+              : <div className="visual-empty">Choisissez un extrait Sakugabooru ou importez un clip pour ce plan.</div>}
               <span className="scene-number">{String(scene.id).padStart(2, '0')}</span>
               {scene.videoUrl && <div className="scene-text-overlay"><span>PHRASE NARRÉE</span><p>{scene.narration || scene.description}</p></div>}</div>
-              <div className="scene-card-heading"><b>{scene.title}</b><button type="button" className={`scene-lock ${scene.videoLocked ? 'is-locked' : ''}`} aria-pressed={Boolean(scene.videoLocked)} aria-label={`${scene.videoLocked ? 'Déverrouiller' : 'Verrouiller'} le plan ${scene.id}`} title={scene.videoLocked ? 'Ce plan est protégé contre les actions globales. Cliquer pour déverrouiller.' : 'Protéger ce plan contre les actions globales.'} onClick={() => toggleSceneVideoLock(scene.id)}><Icon name={scene.videoLocked ? 'lock' : 'unlock'} size={14}/><span>{scene.videoLocked ? 'Verrouillé' : 'Verrouiller'}</span></button></div><small>{scene.videoUrl ? `${scene.videoSource === 'sakugabooru' ? `Clip Sakugabooru${scene.videoRightsConfirmed ? '' : ' · présélection automatique'} · droits non vérifiés` : scene.videoSource?.startsWith('youtube') ? `Clip YouTube extrait · ${scene.videoLicense === 'creativeCommon' ? 'Creative Commons' : 'source choisie'}` : 'Clip vidéo · importé'} · ${scene.videoFilename || ''}` : youtubeClipJobs[scene.id] ? `Recherche YouTube · ${youtubeClipJobs[scene.id]}` : 'Clip vidéo manquant'} · {Number(scene.seconds || 0).toFixed(2)} s {scene.videoLocked ? '· protégé des actions globales' : ''}</small>
-              {scene.youtubeSuggestions?.length > 0 && <div className="youtube-suggestion-list" aria-label={`Passages YouTube repérés pour le plan ${scene.id}`}><strong>Passage{scene.youtubeSuggestions.length > 1 ? 's' : ''} repéré{scene.youtubeSuggestions.length > 1 ? 's' : ''} par l’IA</strong>{scene.youtubeSuggestions.map((suggestion, suggestionIndex) => <article className="youtube-suggestion-card" key={`${suggestion.videoId}-${suggestion.startSec}-${suggestionIndex}`}><img src={suggestion.thumbnail} alt="" /><div><b>{suggestion.title || 'Vidéo YouTube'}</b><small>{suggestion.channelTitle || 'Chaîne inconnue'} · score {Math.round(suggestion.score * 100)} % · {suggestion.timecodeFormatted}</small><small>{suggestion.verification === 'model-verified' ? 'Lien direct évalué par modèle sur la vidéo · à contrôler avant import' : 'Passage non vérifié · minutage à contrôler'}</small>{suggestion.description && <small>À l’image : {suggestion.description}</small>}{suggestion.reason && <small>Lien avec la phrase : {suggestion.reason}</small>}<div className="youtube-suggestion-actions"><a href={suggestion.youtubeUrl} target="_blank" rel="noreferrer">Ouvrir à ce moment</a><a href={suggestion.previewUrl} target="_blank" rel="noreferrer">Voir uniquement l’extrait</a><button type="button" onClick={() => void copyYoutubeSuggestion(suggestion)}>Copier les timecodes / la commande</button></div><code>{suggestion.command}</code></div></article>)}</div>}
+              <div className="scene-card-heading"><b>{scene.title}</b><button type="button" className={`scene-lock ${scene.videoLocked ? 'is-locked' : ''}`} aria-pressed={Boolean(scene.videoLocked)} aria-label={`${scene.videoLocked ? 'Déverrouiller' : 'Verrouiller'} le plan ${scene.id}`} title={scene.videoLocked ? 'Ce plan est protégé contre les actions globales. Cliquer pour déverrouiller.' : 'Protéger ce plan contre les actions globales.'} onClick={() => toggleSceneVideoLock(scene.id)}><Icon name={scene.videoLocked ? 'lock' : 'unlock'} size={14}/><span>{scene.videoLocked ? 'Verrouillé' : 'Verrouiller'}</span></button></div><small>{scene.videoUrl ? `${scene.videoSource === 'sakugabooru' ? `Clip Sakugabooru${scene.videoRightsConfirmed ? '' : ' · présélection automatique'} · droits non vérifiés` : scene.videoSource?.startsWith('youtube') ? `Clip YouTube extrait · ${scene.videoLicense === 'creativeCommon' ? 'Creative Commons' : 'source choisie'}` : 'Clip vidéo · importé'} · ${scene.videoFilename || ''}` : 'Clip vidéo manquant'} · {Number(scene.seconds || 0).toFixed(2)} s {scene.videoLocked ? '· protégé des actions globales' : ''}</small>
               {scene.videoSource?.startsWith('youtube') && scene.videoSourceUrl && <a className="secondary-action youtube-source-link" href={scene.videoSourceUrl} target="_blank" rel="noreferrer">Voir la vidéo YouTube source · {Number(scene.videoStartSeconds || 0).toFixed(1)}–{Number(scene.videoEndSeconds || 0).toFixed(1)} s</a>}
               {scene.videoSource === 'sakugabooru' && scene.videoPageUrl && <a className="secondary-action" href={scene.videoPageUrl} target="_blank" rel="noreferrer">Voir la source Sakugabooru · droits non vérifiés</a>}
               <label className="upload-label">Importer un extrait vidéo (MP4, WebM, MOV, OGV · 100 Mo max)<input type="file" accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/ogg" disabled={busy || renderingVideo} onChange={(event) => uploadSceneVideo(scene.id, event)} /></label>
