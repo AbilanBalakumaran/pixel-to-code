@@ -162,3 +162,32 @@ test('falls through to xAI/Grok when OpenAI also fails', async () => {
     'https://api.x.ai/v1/responses',
   ]);
 });
+
+test('uses GROQ_API_KEY for Groq Vision storyboard analysis', async () => {
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    calls.push(String(url));
+    if (url === 'https://www.youtube.com/watch?v=abc123') return new Response(mockYoutubeStoryboardHtml(), { status: 200 });
+    if (url === 'https://api.groq.com/openai/v1/chat/completions') {
+      const request = JSON.parse(options.body);
+      assert.equal(request.model, 'qwen/qwen3.8-27b');
+      assert.equal(request.messages[0].content.filter((part) => part.type === 'image_url').length, 2);
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ matches: [{ page: 2, tile: 0, score: 0.9, description: 'A glacier in sunlight', reason: 'Matches the narration', visualQuality: 'high' }] }) } }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  };
+
+  const result = await analyzeYoutubeVideo({
+    videoUrl: 'https://www.youtube.com/watch?v=abc123', sentence: 'The glacier is melting.', durationSeconds: 24,
+    env: { GROQ_API_KEY: 'test' }, fetchImpl,
+  });
+
+  assert.equal(result.status, 'success');
+  assert.equal(result.provider, 'groq');
+  assert.equal(result.model, 'qwen/qwen3.8-27b');
+  assert.equal(result.matches[0].start, 11);
+  assert.deepEqual(calls, [
+    'https://www.youtube.com/watch?v=abc123',
+    'https://api.groq.com/openai/v1/chat/completions',
+  ]);
+});

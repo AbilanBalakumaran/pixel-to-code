@@ -1,6 +1,7 @@
 const DEFAULT_MIN_CLIP_SECONDS = 2;
 const DEFAULT_MAX_CLIP_SECONDS = 8;
 const MAX_STORYBOARD_PAGES = 8;
+const MAX_GROQ_VISION_PAGES = 3;
 const RETIRED_GEMINI_VIDEO_MODELS = new Set(['gemini-2.5-flash', 'gemini-2.0-flash']);
 
 export const VIDEO_MATCH_SCHEMA = {
@@ -267,7 +268,33 @@ async function providerError(response, label) {
 }
 
 async function requestVisionProvider({ provider, apiKey, model, sentence, storyboard, fetchImpl = fetch }) {
-  const endpoint = provider === 'openai' ? 'https://api.openai.com/v1/responses' : 'https://api.x.ai/v1/responses';
+  const pages = provider === 'groq' ? storyboard.pages.slice(0, MAX_GROQ_VISION_PAGES) : storyboard.pages;
+  const visionStoryboard = pages.length === storyboard.pages.length ? storyboard : { ...storyboard, pages };
+  const endpoint = provider === 'groq'
+    ? 'https://api.groq.com/openai/v1/chat/completions'
+    : provider === 'openai' ? 'https://api.openai.com/v1/responses' : 'https://api.x.ai/v1/responses';
+  if (provider === 'groq') {
+    const content = [{ type: 'text', text: buildStoryboardPrompt(sentence, visionStoryboard) }];
+    for (const [index, page] of visionStoryboard.pages.entries()) {
+      content.push({ type: 'text', text: `Image ${index + 1}: storyboard page ${page.pageNumber}, ${page.validTiles} valid tiles.` });
+      content.push({ type: 'image_url', image_url: { url: page.url } });
+    }
+    const response = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        messages: [{ role: 'user', content }],
+        temperature: 0.15,
+        max_completion_tokens: 600,
+        response_format: { type: 'json_object' },
+      }),
+      signal: AbortSignal.timeout(35_000),
+    });
+    if (!response.ok) throw await providerError(response, `${provider} ${model}`);
+    const data = await response.json();
+    return storyboardMatchesFromSelection(parseJson(data?.choices?.[0]?.message?.content), visionStoryboard);
+  }
   const content = [{ type: 'input_text', text: buildStoryboardPrompt(sentence, storyboard) }];
   for (const [index, page] of storyboard.pages.entries()) {
     content.push({ type: 'input_text', text: `Image ${index + 1}: storyboard page ${page.pageNumber}, ${page.validTiles} valid tiles.` });
@@ -337,6 +364,7 @@ export async function analyzeYoutubeVideo({ videoUrl, sentence, durationSeconds,
 
   const providers = [
     { provider: 'openai', apiKey: env.OPENAI_API_KEY, model: String(env.OPENAI_VIDEO_MODEL || 'gpt-6-luna').trim() },
+    { provider: 'groq', apiKey: env.GROQ_API_KEY, model: String(env.GROQ_VIDEO_MODEL || 'qwen/qwen3.8-27b').trim() },
     { provider: 'xai', apiKey: env.XAI_API_KEY, model: String(env.XAI_VIDEO_MODEL || 'grok-4.7').trim() },
   ].filter((provider) => provider.apiKey && provider.model);
 
