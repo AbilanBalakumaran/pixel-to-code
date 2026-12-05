@@ -31,6 +31,26 @@ const ARTICLE_RESULT_LIMIT = 30;
 const formatVideoDuration = (seconds) => seconds < 60 ? `${seconds} secondes`
   : seconds % 60 === 0 ? `${seconds / 60} ${seconds === 60 ? 'minute' : 'minutes'}`
     : `${Math.floor(seconds / 60)} min ${seconds % 60}`;
+const formatClipTime = (seconds) => {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  return hours ? `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}` : `${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+};
+const youtubeSuggestionData = (candidate, match) => {
+  const videoId = String(candidate?.id || '');
+  const start = Math.max(0, Math.round(Number(match?.start) || 0));
+  const end = Math.max(start + 1, Math.round(Number(match?.end) || start + 1));
+  const sourceUrl = videoId ? `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&t=${start}s` : String(candidate?.url || '');
+  return {
+    videoId, title: String(candidate?.title || ''), channelTitle: String(candidate?.channelTitle || candidate?.channel || ''),
+    thumbnail: String(candidate?.thumbnail || ''), score: Number(match?.score || 0), description: String(match?.description || ''), reason: String(match?.reason || ''),
+    startSec: start, endSec: end, timecodeFormatted: `${formatClipTime(start)} → ${formatClipTime(end)}`,
+    youtubeUrl: sourceUrl, previewUrl: videoId ? `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?start=${start}&end=${end}&autoplay=1` : '',
+    command: videoId ? `yt-dlp --download-sections "*${formatClipTime(start)}-${formatClipTime(end)}" -f "bestvideo+bestaudio/best" "https://www.youtube.com/watch?v=${videoId}"` : '',
+  };
+};
 
 const DEMO_SOURCES = [];
 
@@ -417,6 +437,16 @@ function App() {
 
   function notify(message) {
     setToast(message);
+  }
+
+  async function copyYoutubeSuggestion(suggestion) {
+    const text = [suggestion.youtubeUrl, suggestion.timecodeFormatted, suggestion.command].filter(Boolean).join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      notify('Lien, timecodes et commande copiés.');
+    } catch {
+      notify('Copie impossible. Sélectionnez les informations affichées manuellement.');
+    }
   }
 
   async function startAsyncRender() {
@@ -1106,6 +1136,7 @@ function App() {
     candidates = candidates.slice(0, 6);
     if (!candidates.length) throw new Error('Aucun résultat YouTube Creative Commons après recherche par mots-clés, avec puis sans le titre de l’anime.');
     let best = null;
+    const suggestions = [];
     for (let index = 0; index < candidates.length; index += 1) {
       const candidate = candidates[index];
       setYoutubeClipJobs((current) => ({ ...current, [scene.id]: `analyse IA ${index + 1}/${candidates.length}` }));
@@ -1115,32 +1146,18 @@ function App() {
       });
       const analysis = await analysisResponse.json().catch(() => ({}));
       if (!analysisResponse.ok) continue;
-      const match = (analysis.matches || []).find((item) => item.score >= 0.55);
-      if (match && (!best || match.score > best.match.score)) best = { candidate, match };
-      if (best?.match.score >= 0.8) break;
+      const match = (analysis.matches || [])[0];
+      if (match) {
+        const suggestion = youtubeSuggestionData(candidate, match);
+        suggestions.push(suggestion);
+        if (!best || suggestion.score > best.score) best = suggestion;
+      }
+      if (best?.score >= 0.8) break;
     }
-    if (!best) throw new Error('L’IA n’a pas trouvé de passage assez pertinent parmi les vidéos licenciées.');
-    setYoutubeClipJobs((current) => ({ ...current, [scene.id]: 'extraction du passage' }));
-    let result;
-    if (['localhost', '127.0.0.1'].includes(window.location.hostname)) {
-      const response = await fetch('/api/video-clips/download', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ videoUrl: best.candidate.url, start: best.match.start, end: best.match.end, license: 'creativeCommon', rightsConfirmed: true }) });
-      if (!response.ok) { const error = await response.json().catch(() => ({})); throw new Error(error.error || 'Extraction locale impossible.'); }
-      const localUrl = URL.createObjectURL(await response.blob());
-      sceneVideoObjectUrls.current.add(localUrl);
-      result = { id: '', videoUrl: localUrl };
-    } else {
-      result = await extractYoutubeClip({
-        sceneId: scene.id, youtubeUrl: best.candidate.url,
-        startSeconds: best.match.start, endSeconds: best.match.end,
-        license: 'creativeCommon', rightsConfirmed: false,
-        onProgress: (status) => setYoutubeClipJobs((current) => ({ ...current, [scene.id]: status.status })),
-      });
-    }
-    setScenes((current) => current.map((item) => item.id === scene.id ? attachYoutubeClip(item, result.videoUrl, {
-      jobId: result.id, youtubeUrl: best.candidate.url, startSeconds: best.match.start,
-      endSeconds: best.match.end, score: best.match.score, reason: best.match.reason,
-      license: 'creativeCommon',
-    }) : item));
+    if (!best) throw new Error('L’IA n’a pas trouvé de passage dans les vidéos licenciées.');
+    suggestions.sort((left, right) => right.score - left.score);
+    setScenes((current) => current.map((item) => item.id === scene.id ? { ...item, youtubeSuggestions: suggestions.slice(0, 3), youtubeSearchStatus: 'ready' } : item));
+    setYoutubeClipJobs((current) => ({ ...current, [scene.id]: 'passage repéré' }));
   }
 
   async function autoBuildMissingYoutubeClips() {
@@ -1161,8 +1178,8 @@ function App() {
     setClipSearchBusy(false);
     setImagesValidated(false);
     setVideoUrl('');
-    setAutoRenderReady(completed === targets.length);
-    notify(`Automatisation terminée : ${completed}/${targets.length} plans avec un extrait YouTube Creative Commons.${failures.length ? ` ${failures.slice(0, 2).join(' · ')}` : ''}`);
+    setAutoRenderReady(false);
+    notify(`Recherche terminée : ${completed}/${targets.length} plans avec un passage repéré. Ouvrez le lien précis puis importez le clip téléchargé dans chaque scène.${failures.length ? ` ${failures.slice(0, 2).join(' · ')}` : ''}`);
   }
 
   function useSakugabooruClip(id, clip) {
@@ -1864,9 +1881,9 @@ function App() {
         </section>}
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 03 / EXTRAITS VIDÉO</span><h2>Un clip muet par phrase</h2>
-          <p className="step-intro">Lancez l’automatisation : pour chaque phrase, ForumForge cherche des vidéos Creative Commons avec des mots-clés de l’anime et du récit, puis élargit la recherche au récit seul si nécessaire. L’IA sélectionne le passage le plus pertinent, l’extrait et l’associe automatiquement au plan ; la licence est contrôlée à nouveau avant le téléchargement.</p>
+          <p className="step-intro">ForumForge cherche des vidéos Creative Commons et repère les passages pertinents avec l’IA. Il affiche ensuite un lien YouTube exactement positionné et un aperçu limité au passage. Téléchargez uniquement le clip dont vous avez besoin, puis importez-le dans la scène : aucun téléchargement YouTube n’est lancé sur GitHub.</p>
           <div className="image-search-bar video-only-status" role="status"><span>{scenes.filter((scene) => scene.videoUrl).length}/{scenes.length} clips vidéo prêts · aucun rendu image</span></div>
-          <div className="youtube-auto-panel"><div><b>Montage YouTube assisté par IA</b><small>L’IA cherche des vidéos Creative Commons, analyse les passages pour chaque phrase, extrait le meilleur candidat, l’attache au storyboard puis lance le rendu final quand tous les plans sont prêts. Les licences sont revérifiées avant téléchargement. Cette opération consomme les quotas YouTube/Gemini et peut durer plusieurs minutes par plan ; le quota d’extraction cloud est limité à 20 jobs/jour par défaut.</small>{youtubeAutoProgress && <small role="status">{youtubeAutoProgress}</small>}</div><button type="button" className="main-action" onClick={() => void autoBuildMissingYoutubeClips()} disabled={busy || renderingVideo || clipSearchBusy}>{clipSearchBusy ? 'L’IA prépare les extraits…' : 'Automatiser les scènes et rendre la vidéo'}</button></div>
+          <div className="youtube-auto-panel"><div><b>Repérage YouTube assisté par IA</b><small>Recherche gratuite de sources Creative Commons, analyse des images et génération de timecodes précis. Vous gardez le contrôle du téléchargement et des droits ; le rendu final utilise ensuite les clips importés.</small>{youtubeAutoProgress && <small role="status">{youtubeAutoProgress}</small>}</div><button type="button" className="main-action" onClick={() => void autoBuildMissingYoutubeClips()} disabled={busy || renderingVideo || clipSearchBusy}>{clipSearchBusy ? 'Recherche des passages…' : 'Repérer les passages YouTube'}</button></div>
           <SakugabooruClipSearch key={anime.title} anime={anime.title} scenes={scenes} onUseClip={useSakugabooruClip} onAutoSelectClips={autoSelectSakugabooruClips} onClearDuplicateClips={clearRepeatedSakugabooruClips} autoSearch={false} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
           <div className="visual-grid">{scenes.map((scene) => {
             const loading = false;
@@ -1877,11 +1894,12 @@ function App() {
               : <div className="visual-empty">Importez un clip vidéo ou choisissez-en un dans la recherche Sakugabooru pour le plan {scene.id}.</div>}
               <span className="scene-number">{String(scene.id).padStart(2, '0')}</span>
               {scene.videoUrl && <div className="scene-text-overlay"><span>PHRASE NARRÉE</span><p>{scene.narration || scene.description}</p></div>}</div>
-              <b>{scene.title}</b><small>{scene.videoUrl ? `${scene.videoSource === 'sakugabooru' ? `Clip Sakugabooru${scene.videoRightsConfirmed ? '' : ' · présélection automatique'} · droits non vérifiés` : scene.videoSource?.startsWith('youtube') ? `Clip YouTube extrait · ${scene.videoLicense === 'creativeCommon' ? 'Creative Commons' : 'source choisie'}` : 'Clip vidéo · importé'} · ${scene.videoFilename || ''}` : youtubeClipJobs[scene.id] ? `Extraction YouTube en cours · ${youtubeClipJobs[scene.id]}` : 'Clip vidéo manquant'} · {Number(scene.seconds || 0).toFixed(2)} s</small>
+              <b>{scene.title}</b><small>{scene.videoUrl ? `${scene.videoSource === 'sakugabooru' ? `Clip Sakugabooru${scene.videoRightsConfirmed ? '' : ' · présélection automatique'} · droits non vérifiés` : scene.videoSource?.startsWith('youtube') ? `Clip YouTube extrait · ${scene.videoLicense === 'creativeCommon' ? 'Creative Commons' : 'source choisie'}` : 'Clip vidéo · importé'} · ${scene.videoFilename || ''}` : youtubeClipJobs[scene.id] ? `Recherche YouTube · ${youtubeClipJobs[scene.id]}` : 'Clip vidéo manquant'} · {Number(scene.seconds || 0).toFixed(2)} s</small>
+              {scene.youtubeSuggestions?.length > 0 && <div className="youtube-suggestion-list" aria-label={`Passages YouTube repérés pour le plan ${scene.id}`}><strong>Passage{scene.youtubeSuggestions.length > 1 ? 's' : ''} repéré{scene.youtubeSuggestions.length > 1 ? 's' : ''} par l’IA</strong>{scene.youtubeSuggestions.map((suggestion, suggestionIndex) => <article className="youtube-suggestion-card" key={`${suggestion.videoId}-${suggestion.startSec}-${suggestionIndex}`}><img src={suggestion.thumbnail} alt="" /><div><b>{suggestion.title || 'Vidéo YouTube'}</b><small>{suggestion.channelTitle || 'Chaîne inconnue'} · score {Math.round(suggestion.score * 100)} % · {suggestion.timecodeFormatted}</small>{suggestion.reason && <small>{suggestion.reason}</small>}<div className="youtube-suggestion-actions"><a href={suggestion.youtubeUrl} target="_blank" rel="noreferrer">Ouvrir à ce moment</a><a href={suggestion.previewUrl} target="_blank" rel="noreferrer">Voir uniquement l’extrait</a><button type="button" onClick={() => void copyYoutubeSuggestion(suggestion)}>Copier les timecodes / la commande</button></div><code>{suggestion.command}</code></div></article>)}</div>}
               {scene.videoSource?.startsWith('youtube') && scene.videoSourceUrl && <a className="secondary-action youtube-source-link" href={scene.videoSourceUrl} target="_blank" rel="noreferrer">Voir la vidéo YouTube source · {Number(scene.videoStartSeconds || 0).toFixed(1)}–{Number(scene.videoEndSeconds || 0).toFixed(1)} s</a>}
               {scene.videoSource === 'sakugabooru' && scene.videoPageUrl && <a className="secondary-action" href={scene.videoPageUrl} target="_blank" rel="noreferrer">Voir la source Sakugabooru · droits non vérifiés</a>}
               <label className="upload-label">Importer un extrait vidéo (MP4, WebM, MOV, OGV · 100 Mo max)<input type="file" accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/ogg" disabled={busy || renderingVideo} onChange={(event) => uploadSceneVideo(scene.id, event)} /></label>
-              <button type="button" className="secondary-action" onClick={() => void extractSceneYoutubeClip(scene.id)} disabled={busy || renderingVideo || Boolean(youtubeClipJobs[scene.id])}>Extraire un passage YouTube dans le cloud</button>
+              <button type="button" className="secondary-action" onClick={() => void extractSceneYoutubeClip(scene.id)} disabled={busy || renderingVideo || Boolean(youtubeClipJobs[scene.id])}>Extraction YouTube cloud (option avancée)</button>
               {scene.videoUrl && <button type="button" className="remove-clip" onClick={() => removeSceneVideo(scene.id)} disabled={busy || renderingVideo}>Retirer le clip</button>}
               <label className="caption-label">Phrase de voix off<textarea value={scene.narration || ''} readOnly title="Modifiez le script puis régénérez la voix off pour changer cette phrase." /></label>
             </article>;
