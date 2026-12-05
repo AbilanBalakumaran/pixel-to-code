@@ -172,6 +172,8 @@ function App() {
   const [imageSearchDone, setImageSearchDone] = useState(false);
   const [clipSearchBusy, setClipSearchBusy] = useState(false);
   const [youtubeClipJobs, setYoutubeClipJobs] = useState({});
+  const [youtubeAutoProgress, setYoutubeAutoProgress] = useState('');
+  const [autoRenderReady, setAutoRenderReady] = useState(false);
   const [replacingSceneIds, setReplacingSceneIds] = useState(new Set());
   const imageEpoch = useRef(0);
   const imageSearchRotation = useRef(0);
@@ -255,6 +257,16 @@ function App() {
     const timer = window.setTimeout(() => setToast(''), 4200);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  useEffect(() => {
+    if (!autoRenderReady || !voiceReady || !scenes.length || !scenes.every((scene) => Boolean(scene.videoUrl))) return;
+    setAutoRenderReady(false);
+    setImagesValidated(true);
+    setWizardStep('done');
+    notify('Tous les extraits sont prêts · lancement automatique du rendu final.');
+    if (scenes.some((scene) => String(scene.videoUrl || '').startsWith('blob:'))) void generateVideo();
+    else void startAsyncRender();
+  }, [autoRenderReady, scenes, voiceReady]);
 
   useEffect(() => () => { window.speechSynthesis?.cancel(); if (voiceAudioUrl) URL.revokeObjectURL(voiceAudioUrl); }, [voiceAudioUrl]);
 
@@ -1075,6 +1087,76 @@ function App() {
     }
   }
 
+  async function autoBuildYoutubeClip(scene) {
+    setYoutubeClipJobs((current) => ({ ...current, [scene.id]: 'recherche' }));
+    const searchResponse = await fetch('/api/video-clip-search', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sentence: scene.narration || scene.description, creativeCommonsOnly: true }),
+    });
+    const search = await searchResponse.json().catch(() => ({}));
+    if (!searchResponse.ok) throw new Error(search.error || 'Recherche YouTube impossible.');
+    const candidates = (search.videos || []).filter((video) => video.license === 'creativeCommon');
+    if (!candidates.length) throw new Error('Aucune vidéo YouTube Creative Commons trouvée pour cette phrase.');
+    let best = null;
+    for (let index = 0; index < candidates.length; index += 1) {
+      const candidate = candidates[index];
+      setYoutubeClipJobs((current) => ({ ...current, [scene.id]: `analyse IA ${index + 1}/${candidates.length}` }));
+      const analysisResponse = await fetch('/api/video-clips/analyze', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ videoUrl: candidate.url, sentence: scene.narration || scene.description }),
+      });
+      const analysis = await analysisResponse.json().catch(() => ({}));
+      if (!analysisResponse.ok) continue;
+      const match = (analysis.matches || []).find((item) => item.score >= 0.55);
+      if (match && (!best || match.score > best.match.score)) best = { candidate, match };
+      if (best?.match.score >= 0.8) break;
+    }
+    if (!best) throw new Error('L’IA n’a pas trouvé de passage assez pertinent parmi les vidéos licenciées.');
+    setYoutubeClipJobs((current) => ({ ...current, [scene.id]: 'extraction du passage' }));
+    let result;
+    if (['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+      const response = await fetch('/api/video-clips/download', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ videoUrl: best.candidate.url, start: best.match.start, end: best.match.end, license: 'creativeCommon', rightsConfirmed: true }) });
+      if (!response.ok) { const error = await response.json().catch(() => ({})); throw new Error(error.error || 'Extraction locale impossible.'); }
+      const localUrl = URL.createObjectURL(await response.blob());
+      sceneVideoObjectUrls.current.add(localUrl);
+      result = { id: '', videoUrl: localUrl };
+    } else {
+      result = await extractYoutubeClip({
+        sceneId: scene.id, youtubeUrl: best.candidate.url,
+        startSeconds: best.match.start, endSeconds: best.match.end,
+        license: 'creativeCommon', rightsConfirmed: false,
+        onProgress: (status) => setYoutubeClipJobs((current) => ({ ...current, [scene.id]: status.status })),
+      });
+    }
+    setScenes((current) => current.map((item) => item.id === scene.id ? attachYoutubeClip(item, result.videoUrl, {
+      jobId: result.id, youtubeUrl: best.candidate.url, startSeconds: best.match.start,
+      endSeconds: best.match.end, score: best.match.score, reason: best.match.reason,
+      license: 'creativeCommon',
+    }) : item));
+  }
+
+  async function autoBuildMissingYoutubeClips() {
+    const targets = scenes.filter((scene) => !scene.videoUrl || scene.videoSource === 'sakugabooru');
+    if (!targets.length) return notify('Tous les plans ont déjà un extrait vidéo.');
+    setClipSearchBusy(true);
+    setAutoRenderReady(false);
+    let completed = 0;
+    const failures = [];
+    for (let index = 0; index < targets.length; index += 1) {
+      const scene = targets[index];
+      setYoutubeAutoProgress(`IA : plan ${index + 1}/${targets.length} · ${scene.narration || scene.title}`);
+      try { await autoBuildYoutubeClip(scene); completed += 1; }
+      catch (error) { failures.push(`plan ${scene.id}: ${error.message}`); }
+      finally { setYoutubeClipJobs((current) => { const next = { ...current }; delete next[scene.id]; return next; }); }
+    }
+    setYoutubeAutoProgress('');
+    setClipSearchBusy(false);
+    setImagesValidated(false);
+    setVideoUrl('');
+    setAutoRenderReady(completed === targets.length);
+    notify(`Automatisation terminée : ${completed}/${targets.length} plans avec un extrait YouTube Creative Commons.${failures.length ? ` ${failures.slice(0, 2).join(' · ')}` : ''}`);
+  }
+
   function useSakugabooruClip(id, clip) {
     const currentScene = scenes.find((scene) => scene.id === id);
     if (!currentScene) return;
@@ -1774,8 +1856,9 @@ function App() {
         </section>}
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 03 / EXTRAITS VIDÉO</span><h2>Un clip muet par phrase</h2>
-          <p className="step-intro">Cherchez des images YouTube qui illustrent précisément chaque phrase de voix off (événement, lieu, personne ou action évoquée). Les clips d’anime sont une option de secours, pas le choix automatique. Vérifiez le passage et ses droits avant extraction ; le rendu conserve ensuite exactement l’association scène → clip.</p>
+          <p className="step-intro">Lancez l’automatisation pour chaque phrase : l’IA cherche sur YouTube des images liées au sujet narré, sélectionne un passage pertinent, l’extrait et l’associe au plan. Le mode automatique se limite aux vidéos dont la licence Creative Commons est vérifiée par YouTube ; les autres sources restent sélectionnables manuellement.</p>
           <div className="image-search-bar video-only-status" role="status"><span>{scenes.filter((scene) => scene.videoUrl).length}/{scenes.length} clips vidéo prêts · aucun rendu image</span></div>
+          <div className="youtube-auto-panel"><div><b>Montage YouTube assisté par IA</b><small>L’IA cherche des vidéos Creative Commons, analyse les passages pour chaque phrase, extrait le meilleur candidat, l’attache au storyboard puis lance le rendu final quand tous les plans sont prêts. Les licences sont revérifiées avant téléchargement. Cette opération consomme les quotas YouTube/Gemini et peut durer plusieurs minutes par plan ; le quota d’extraction cloud est limité à 20 jobs/jour par défaut.</small>{youtubeAutoProgress && <small role="status">{youtubeAutoProgress}</small>}</div><button type="button" className="main-action" onClick={() => void autoBuildMissingYoutubeClips()} disabled={busy || renderingVideo || clipSearchBusy}>{clipSearchBusy ? 'L’IA prépare les extraits…' : 'Automatiser les scènes et rendre la vidéo'}</button></div>
           <SakugabooruClipSearch key={anime.title} anime={anime.title} scenes={scenes} onUseClip={useSakugabooruClip} onAutoSelectClips={autoSelectSakugabooruClips} onClearDuplicateClips={clearRepeatedSakugabooruClips} autoSearch={false} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
           <div className="visual-grid">{scenes.map((scene) => {
             const loading = false;
@@ -1786,9 +1869,9 @@ function App() {
               : <div className="visual-empty">Importez un clip vidéo ou choisissez-en un dans la recherche Sakugabooru pour le plan {scene.id}.</div>}
               <span className="scene-number">{String(scene.id).padStart(2, '0')}</span>
               {scene.videoUrl && <div className="scene-text-overlay"><span>PHRASE NARRÉE</span><p>{scene.narration || scene.description}</p></div>}</div>
-              <b>{scene.title}</b><small>{scene.videoUrl ? `${scene.videoSource === 'sakugabooru' ? `Clip Sakugabooru${scene.videoRightsConfirmed ? '' : ' · présélection automatique'} · droits non vérifiés` : scene.videoSource === 'youtube-cloud' ? 'Clip YouTube extrait dans le cloud · droits confirmés' : 'Clip vidéo · importé'} · ${scene.videoFilename || ''}` : youtubeClipJobs[scene.id] ? `Extraction YouTube en cours · ${youtubeClipJobs[scene.id]}` : 'Clip vidéo manquant'} · {Number(scene.seconds || 0).toFixed(2)} s</small>
+              <b>{scene.title}</b><small>{scene.videoUrl ? `${scene.videoSource === 'sakugabooru' ? `Clip Sakugabooru${scene.videoRightsConfirmed ? '' : ' · présélection automatique'} · droits non vérifiés` : scene.videoSource?.startsWith('youtube') ? `Clip YouTube extrait · ${scene.videoLicense === 'creativeCommon' ? 'Creative Commons' : 'source choisie'}` : 'Clip vidéo · importé'} · ${scene.videoFilename || ''}` : youtubeClipJobs[scene.id] ? `Extraction YouTube en cours · ${youtubeClipJobs[scene.id]}` : 'Clip vidéo manquant'} · {Number(scene.seconds || 0).toFixed(2)} s</small>
               <YoutubeSceneSearch scene={scene} anime={anime.title} disabled={busy || renderingVideo || Boolean(youtubeClipJobs[scene.id])} onChoose={(url) => void extractSceneYoutubeClip(scene.id, url)} />
-              {scene.videoSource === 'youtube-cloud' && scene.videoSourceUrl && <a className="secondary-action youtube-source-link" href={scene.videoSourceUrl} target="_blank" rel="noreferrer">Voir la vidéo YouTube source · {Number(scene.videoStartSeconds || 0).toFixed(1)}–{Number(scene.videoEndSeconds || 0).toFixed(1)} s</a>}
+              {scene.videoSource?.startsWith('youtube') && scene.videoSourceUrl && <a className="secondary-action youtube-source-link" href={scene.videoSourceUrl} target="_blank" rel="noreferrer">Voir la vidéo YouTube source · {Number(scene.videoStartSeconds || 0).toFixed(1)}–{Number(scene.videoEndSeconds || 0).toFixed(1)} s</a>}
               {scene.videoSource === 'sakugabooru' && scene.videoPageUrl && <a className="secondary-action" href={scene.videoPageUrl} target="_blank" rel="noreferrer">Voir la source Sakugabooru · droits non vérifiés</a>}
               <label className="upload-label">Importer un extrait vidéo (MP4, WebM, MOV, OGV · 100 Mo max)<input type="file" accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/ogg" disabled={busy || renderingVideo} onChange={(event) => uploadSceneVideo(scene.id, event)} /></label>
               <button type="button" className="secondary-action" onClick={() => void extractSceneYoutubeClip(scene.id)} disabled={busy || renderingVideo || Boolean(youtubeClipJobs[scene.id])}>Extraire un passage YouTube dans le cloud</button>
@@ -1801,7 +1884,7 @@ function App() {
         {imagesValidated && <section id="production-step-done" className={`wizard-step ${wizardStep === 'done' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 04 / RENDU FINAL</span><h2>{videoUrl ? 'Votre vidéo est prête' : 'Rendu et ambiance sonore'}</h2>
           <p className="step-intro">Le rendu reprend le clip attaché à chaque scène dans l’ordre du storyboard, sans remplacer une scène par une autre et sans recycler un extrait. La liste ci-dessous garde la correspondance entre chaque phrase et sa source vidéo.</p>
-          <div className="render-source-list" aria-label="Correspondance entre la narration et les clips source">{scenes.map((scene) => <div className="render-source-row" key={scene.id}><b>{String(scene.id).padStart(2, '0')} · {scene.narration || scene.title}</b>{scene.videoSourceUrl && scene.videoSource === 'youtube-cloud' ? <a href={scene.videoSourceUrl} target="_blank" rel="noreferrer">YouTube · {Number(scene.videoStartSeconds || 0).toFixed(1)}–{Number(scene.videoEndSeconds || 0).toFixed(1)} s</a> : <small>{scene.videoSource === 'sakugabooru' ? 'Sakugabooru · droits non vérifiés' : scene.videoUrl ? 'Clip importé' : 'Aucun clip associé'}</small>}</div>)}</div>
+          <div className="render-source-list" aria-label="Correspondance entre la narration et les clips source">{scenes.map((scene) => <div className="render-source-row" key={scene.id}><b>{String(scene.id).padStart(2, '0')} · {scene.narration || scene.title}</b>{scene.videoSourceUrl && scene.videoSource?.startsWith('youtube') ? <a href={scene.videoSourceUrl} target="_blank" rel="noreferrer">YouTube{scene.videoLicense === 'creativeCommon' ? ' · Creative Commons' : ''} · {Number(scene.videoStartSeconds || 0).toFixed(1)}–{Number(scene.videoEndSeconds || 0).toFixed(1)} s</a> : <small>{scene.videoSource === 'sakugabooru' ? 'Sakugabooru · droits non vérifiés' : scene.videoUrl ? 'Clip importé' : 'Aucun clip associé'}</small>}</div>)}</div>
           <p className="step-intro">La musique entre doucement puis fond avant la fin de la narration. Son niveau démarre à 8 % ; ajustez-le ici avant le rendu vidéo.</p>
           <label className="music-control">Niveau de la musique de fond <span>{Math.round(musicVolume * 100)} %</span><input type="range" min="0" max="20" step="1" value={Math.round(musicVolume * 100)} onChange={(event) => setMusicVolume(Number(event.target.value) / 100)} aria-label="Volume de la musique de fond" /></label>
           {!videoUrl && <><button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? `Rendu serveur${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : '…'}` : 'Rendre sur GitHub Actions'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>Rendu local dans cet onglet</button></>}

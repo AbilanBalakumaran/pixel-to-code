@@ -1,14 +1,20 @@
 import { dispatchWorkflow } from '../github-app.js';
 import { clipWindow, enforceClipQuota, playbackUrl, randomToken, readJob, safeClipId, youtubeUrl, writeJob } from '../video-clip-job-lib.js';
+import { verifyYoutubeCreativeCommons } from '../../../lib/video-clip-search.js';
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
 
 export async function onRequestPost({ request, env }) {
   if (!env.RENDER_BUCKET) return json({ error: 'Le stockage R2 des clips n’est pas configuré.' }, 503);
   const body = await request.json().catch(() => ({}));
-  if (body.rightsConfirmed !== true) return json({ error: 'Confirmez que vous disposez des droits nécessaires pour télécharger ce passage.' }, 400);
   const sourceUrl = youtubeUrl(body.youtubeUrl);
   if (!sourceUrl) return json({ error: 'Seules les URL YouTube HTTPS valides sont acceptées.' }, 400);
+  if (body.license === 'creativeCommon') {
+    if (!env.YOUTUBE_API_KEY) return json({ error: 'YOUTUBE_API_KEY est nécessaire pour vérifier la licence.' }, 503);
+    try {
+      if (!await verifyYoutubeCreativeCommons(sourceUrl, env.YOUTUBE_API_KEY)) return json({ error: 'La vidéo n’est pas vérifiée Creative Commons ; aucune extraction automatique ne sera lancée.' }, 403);
+    } catch (error) { return json({ error: String(error?.message || 'Vérification de licence YouTube impossible.').slice(0, 240) }, 502); }
+  } else if (body.rightsConfirmed !== true) return json({ error: 'Confirmez que vous disposez des droits nécessaires pour télécharger ce passage.' }, 400);
   let window;
   try { window = clipWindow(body); } catch (error) { return json({ error: error.message }, 400); }
   const sceneId = String(body.sceneId || '').trim().slice(0, 80);

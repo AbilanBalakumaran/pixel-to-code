@@ -40,9 +40,9 @@ Le callback est accepté uniquement par l’en-tête `X-Render-Callback`; le tok
 
 ## Extraction de clips YouTube
 
-Depuis le storyboard, l’extraction cloud crée un job `video-clip-jobs/{jobId}/` et déclenche `.github/workflows/forumforge-video-clip.yml`. Le workflow installe `yt-dlp` et FFmpeg, télécharge uniquement la fenêtre sélectionnée (30 secondes maximum), encode un WebM VP9 avec audio Opus, puis envoie le fichier à `/api/video-clips/{jobId}/result`. Pages vérifie le secret, stocke le fichier dans `RENDER_BUCKET` et fournit au storyboard une URL `/media?token=...` protégée.
+Depuis le storyboard, le mode automatique recherche des résultats Creative Commons, fait sélectionner à Gemini une fenêtre courte puis crée un job `video-clip-jobs/{jobId}/` et déclenche `.github/workflows/forumforge-video-clip.yml`. Le serveur revalide la licence via YouTube Data API. Le workflow installe `yt-dlp` et FFmpeg, télécharge uniquement la fenêtre sélectionnée (30 secondes maximum), encode un WebM VP9, puis envoie le fichier à `/api/video-clips/{jobId}/result`. Pages vérifie le secret, stocke le fichier dans `RENDER_BUCKET` et fournit au storyboard une URL `/media?token=...` protégée.
 
-Le workflow vidéo doit être disponible sur la branche de référence et ses six inputs `jobId`, `sceneId`, `youtubeUrl`, `startSeconds`, `endSeconds` et `callbackUrl` doivent rester inchangés. L’utilisateur doit confirmer dans l’interface qu’il dispose des droits nécessaires avant la création du job ; cette confirmation est validée côté serveur et n’est jamais remplacée par un simple contrôle client.
+Le workflow vidéo doit être disponible sur la branche de référence et ses six inputs `jobId`, `sceneId`, `youtubeUrl`, `startSeconds`, `endSeconds` et `callbackUrl` doivent rester inchangés. Le mode automatique n’accepte que les vidéos dont YouTube renvoie `status.license=creativeCommon`; les vidéos sans ce statut exigent une action manuelle et ne sont pas téléchargées automatiquement. Une licence Creative Commons déclarée par YouTube ne garantit pas que l’uploader détenait tous les droits sur le contenu ; la source demeure affichée afin que l’utilisateur puisse la vérifier.
 
 ## Déploiement contrôlé
 
