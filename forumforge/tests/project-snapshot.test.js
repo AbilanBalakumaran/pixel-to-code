@@ -31,7 +31,7 @@ const sampleState = {
 
 test('project snapshot stores every validated production step and serializable scene assets', () => {
   const snapshot = createProjectSnapshot(sampleState);
-  assert.equal(snapshot.version, 1);
+  assert.equal(snapshot.version, 2);
   assert.equal(snapshot.anime.title, 'One Piece');
   assert.equal(snapshot.scriptValidated, true);
   assert.equal(snapshot.editorialTheme, 'resilience');
@@ -59,6 +59,17 @@ test('versioned project snapshot round-trips sources, analysis, scenes and timin
   assert.equal(restored.videoTitle, 'Titre vidéo');
   assert.equal(restored.editorialTheme, 'resilience');
   assert.equal(restored.contentMode, 'series');
+});
+
+test('legacy philosophy snapshots restore the new default music while new snapshots preserve an explicit mute', () => {
+  const legacy = { ...createProjectSnapshot({ ...sampleState, contentMode: 'general' }), version: 1, musicVolume: 0 };
+  const migrated = readProjectSnapshot({ id: 'gen-old-philosophy', snapshot: legacy });
+  assert.equal(migrated.version, 2);
+  assert.equal(migrated.musicVolume, 0.08);
+
+  const muted = createProjectSnapshot({ ...sampleState, contentMode: 'general', musicVolume: 0 });
+  const restored = readProjectSnapshot({ id: 'gen-muted-philosophy', snapshot: muted });
+  assert.equal(restored.musicVolume, 0);
 });
 
 test('general editorial mode survives snapshot round-trip without assigning one anime series', () => {

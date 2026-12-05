@@ -1,6 +1,6 @@
-import { effectiveMusicVolume, effectiveVoiceProvider } from '../lib/production-policy.js';
+import { effectiveMusicVolume, effectiveVoiceProvider, isPhilosophyProject } from '../lib/production-policy.js';
 
-const SNAPSHOT_VERSION = 1;
+const SNAPSHOT_VERSION = 2;
 
 function safeScene(scene) {
   if (!scene || typeof scene !== 'object') return scene;
@@ -50,9 +50,13 @@ export function createProjectSnapshot(state) {
 
 export function readProjectSnapshot(entry) {
   const snapshot = entry?.snapshot;
-  if (snapshot && snapshot.version === SNAPSHOT_VERSION) {
+  if (snapshot && [1, SNAPSHOT_VERSION].includes(snapshot.version)) {
+    const legacyMusicVolume = snapshot.version === 1 && isPhilosophyProject(snapshot) && Number(snapshot.musicVolume) === 0
+      ? 0.08
+      : snapshot.musicVolume;
     return {
       ...snapshot,
+      version: SNAPSHOT_VERSION,
       sources: Array.isArray(snapshot.sources) ? snapshot.sources : [],
       articleImages: Array.isArray(snapshot.articleImages) ? snapshot.articleImages : [],
       articleContext: String(snapshot.articleContext || '').slice(0, 900),
@@ -63,7 +67,7 @@ export function readProjectSnapshot(entry) {
       contentMode: snapshot.contentMode === 'general' ? 'general' : 'series',
       voiceProvider: effectiveVoiceProvider(snapshot, snapshot.voiceProvider),
       voiceProfile: snapshot.voiceProfile || '',
-      musicVolume: effectiveMusicVolume(snapshot, snapshot.musicVolume),
+      musicVolume: effectiveMusicVolume(snapshot, legacyMusicVolume),
       anime: snapshot.anime || { title: entry.anime || '' },
       analysis: snapshot.analysis || { angle: entry.angle || '', script: entry.script || '', suggestedTitle: entry.suggestedTitle || '' },
       script: snapshot.script ?? entry.script ?? '',

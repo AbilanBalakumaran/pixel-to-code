@@ -15,9 +15,16 @@ test('GitHub render bounds looped sources, pads each cut and writes exact contig
   assert.match(renderStep, /frame_count=.*int\(seconds \* fps \+ 0\.999999\)/);
   assert.match(renderStep, /-frames:v "\$frame_count"/);
   assert.match(workflow, /\.manifest\.scenes\[\] \| \[\.seconds, \.videoUrl, \.motion\] \| @tsv/);
+  assert.match(workflow, /music_volume=\$\(jq -r '\.manifest\.musicVolume \/\/ 0' job\.json\)/);
+  assert.match(workflow, /forumforge-ambient-bed\.mp3/);
   assert.match(renderStep, /while IFS=\$'\\t' read -r seconds video_url motion/);
   assert.match(renderStep, /source_seconds=.*cut \* rate \+ lead/);
   assert.match(renderStep, /tpad=stop_mode=clone:stop_duration=\$CUT_LEAD_SECONDS/);
+  assert.match(renderStep, /-stream_loop -1 -i ambient\.mp3/);
+  assert.match(renderStep, /amix=inputs=2:duration=first/);
+  assert.match(renderStep, /volume=\$music_volume,atrim=duration=\$render_duration/);
+  assert.match(renderStep, /atrim=duration=\$render_duration,afade=t=in:st=0:d=0\.65/);
+  assert.match(renderStep, /afade=t=out:st=\$fade_out_start:d=\$fade_out_duration/);
   assert.match(renderStep, /zoom_expression="1\.05\+0\.09\*\$motion_ease"/);
   assert.match(renderStep, /zoom-out\) zoom_expression="1\.14-0\.09\*\$motion_ease"/);
   assert.match(renderStep, /pan-left\) zoom_expression=1\.1/);
