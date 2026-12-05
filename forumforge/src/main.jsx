@@ -26,7 +26,7 @@ const VIDEO_DURATION_OPTIONS = [20, 30, 45, 60, 90, 120, 180, 240, 300];
 const VOICE_PROVIDER_OPTIONS = [
   { id: 'auto', label: 'Automatique (Gemini puis Aura-2)' },
   { id: 'google-translate-free', label: 'Google TTS (gratuit · timbre non réglable)' },
-  { id: 'gemini', label: 'Gemini TTS (Charon)' },
+  { id: 'gemini', label: 'Gemini TTS' },
   { id: 'cloudflare-aura-2', label: 'Cloudflare Aura-2' },
 ];
 const ARTICLE_PAGE_SIZE = 10;
@@ -792,7 +792,7 @@ function App() {
         }
         if (philosophyMode && response.headers.get('x-voice-profile') !== PHILOSOPHY_VOICE_PROFILE) {
           await response.body?.cancel();
-          throw new Error('Le fournisseur n’a pas confirmé le profil masculin grave. Aucun remplacement par une voix générique n’a été accepté.');
+          throw new Error('Le fournisseur n’a pas confirmé le profil philosophie. Aucun remplacement par une voix générique n’a été accepté.');
         }
         const blob = await response.blob();
         if (!blob.type.startsWith('audio/') || !blob.size) throw new Error('Le serveur n’a pas renvoyé de piste audio valide.');
@@ -807,7 +807,7 @@ function App() {
         voiceCache.current.set(cacheKey, track);
         return track;
       };
-      // Resolve the compatible deep voice once, then keep that provider for every phrase.
+      // Resolve the compatible philosophy voice once, then keep that provider for every phrase.
       // Generic Google TTS is never used for philosophy, including cached phrases.
       tracks[0] = await requestTrack(groups[0], selectedVoiceProvider);
       generationProvider = tracks[0].provider;
@@ -1919,8 +1919,8 @@ function App() {
           <span className="kicker">ÉTAPE 02 / VOIX OFF</span><h2>Préparer et lisser la voix off</h2>
           <p className="step-intro">La durée audio réelle est mesurée. Si le débit vocal est rapide, le texte est complété et resynthétisé ; le rendu reste bloqué tant que la voix ne couvre pas au moins {targetDurationSeconds - 10} secondes. Les petits blancs sont raccourcis prudemment sans couper les mots.</p>
           {!scriptReady && <p className="step-note">Générez d’abord le script à l’étape 1.</p>}
-          <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={selectedVoiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{VOICE_PROVIDER_OPTIONS.map((option) => <option value={option.id} key={option.id}>{option.label}</option>)}</select></label><button className="voice-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying ? 'pause' : 'play'}/> {voicePlaying ? 'Pause' : voicePaused ? 'Reprendre' : 'Écouter'}</button><span>Anglais · {wordCount} mots</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); }} preload="auto" /></div>
-          {philosophyMode && <p className="step-note">Google TTS est sélectionné par défaut en philosophie. Les quatre options restent disponibles ; vous pouvez choisir Gemini TTS (Charon) ou Aura-2 à la place. Le timbre Gemini est demandé moins grave. Le catalogue Gemini Live est distinct de celui de l’API Gemini TTS ; l’identifiant Orbit n’est pas confirmé dans la bibliothèque TTS de ce projet. Le mode Automatique choisit Gemini puis Aura-2. Le script reste original, sans imitation de la voix de référence.</p>}
+          <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={selectedVoiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{VOICE_PROVIDER_OPTIONS.map((option) => <option value={option.id} key={option.id}>{option.id === 'gemini' && philosophyMode ? 'Gemini TTS (Puck · upbeat)' : option.label}</option>)}</select></label><button className="voice-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying ? 'pause' : 'play'}/> {voicePlaying ? 'Pause' : voicePaused ? 'Reprendre' : 'Écouter'}</button><span>Anglais · {wordCount} mots</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); }} preload="auto" /></div>
+          {philosophyMode && <p className="step-note">Google TTS est sélectionné par défaut en philosophie. Les quatre options restent disponibles ; vous pouvez choisir Gemini TTS (Puck) ou Aura-2 à la place. Puck est une voix TTS préconstruite décrite comme « upbeat » ; le style lui demande un registre médian, moins grave. Orbit n’étant pas une voix préconstruite de l’API TTS, Puck est utilisé comme alternative disponible. Le mode Automatique choisit Gemini puis Aura-2. Le script reste original, sans imitation de la voix de référence.</p>}
           {voiceReady && <button className="main-action" onClick={validateVoice} disabled={busy}>Valider la voix et continuer <Icon name="arrow"/></button>}
         </section>}
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>

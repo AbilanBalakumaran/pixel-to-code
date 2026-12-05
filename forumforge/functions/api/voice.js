@@ -1,5 +1,5 @@
 import { spokenNarration as cleanNarration } from '../../lib/narration-text.js';
-import { PHILOSOPHY_CLOUDFLARE_SPEAKER, PHILOSOPHY_VOICE_PROFILE, PHILOSOPHY_VOICE_STYLE, resolveVoiceProfile } from '../../lib/philosophy-mode.js';
+import { PHILOSOPHY_CLOUDFLARE_SPEAKER, PHILOSOPHY_GEMINI_VOICE, PHILOSOPHY_VOICE_PROFILE, PHILOSOPHY_VOICE_STYLE, resolveVoiceProfile } from '../../lib/philosophy-mode.js';
 import { json } from './_lib.js';
 
 const DEFAULT_VOICE_STYLE = 'Conversational English addressed directly to anime fans, engaging and clear, as if speaking to an audience rather than reading a script. Consistent warm tone and lively but unhurried pace. Speak only the supplied transcript verbatim; never add stage labels or section titles.';
@@ -52,6 +52,7 @@ async function generateGemini(text, env, profile) {
   const requestedModel = String(env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts');
   const model = /^gemini-3\.8-flash(?:-lite)?-tts$/.test(requestedModel) ? requestedModel : 'gemini-3.8-flash-tts';
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
+  const speaker = profile === PHILOSOPHY_VOICE_PROFILE ? PHILOSOPHY_GEMINI_VOICE : 'Charon';
   const response = await fetch(endpoint, {
     method: 'POST',
     signal: AbortSignal.timeout(55_000),
@@ -60,7 +61,7 @@ async function generateGemini(text, env, profile) {
       model,
       input: [{ type: 'user_input', content: [{ type: 'text', text, annotations: [{ type: 'speech_metadata', style: profile === PHILOSOPHY_VOICE_PROFILE ? PHILOSOPHY_VOICE_STYLE : DEFAULT_VOICE_STYLE }] }] }],
       response_format: { type: 'audio' },
-      generation_config: { speech_config: [{ voice: 'Charon' }] },
+      generation_config: { speech_config: [{ voice: speaker }] },
     }),
   });
   if (!response.ok) throw await providerError(response, 'Gemini TTS');
@@ -68,7 +69,7 @@ async function generateGemini(text, env, profile) {
   const audio = data.steps?.flatMap((step) => Array.isArray(step.content) ? step.content : []).find((item) => item.type === 'audio' && item.data);
   if (!audio?.data) throw new Error('Gemini TTS a répondu sans piste audio.');
   const bytes = Uint8Array.from(atob(audio.data), (char) => char.charCodeAt(0));
-  return audioResponse(bytes, audio.mime_type || audio.mimeType || 'audio/wav', 'gemini', profile, 'Charon');
+  return audioResponse(bytes, audio.mime_type || audio.mimeType || 'audio/wav', 'gemini', profile, speaker);
 }
 
 async function generateCloudflare(text, env, profile) {
@@ -128,7 +129,7 @@ export async function onRequestPost({ request, env }) {
   const profile = resolveVoiceProfile(body);
   const text = cleanNarration(body.text);
   const requestedProvider = String(body.provider || '').trim();
-  const deepVoice = profile === PHILOSOPHY_VOICE_PROFILE;
+  const philosophyVoice = profile === PHILOSOPHY_VOICE_PROFILE;
   if (!text) return voiceError({ error: 'Le script est vide.' }, 400, profile);
   if (text.length > 12000) return voiceError({ error: 'Le script est trop long pour une seule génération vocale. Réduisez-le à 12 000 caractères maximum.' }, 413, profile);
   if (body.voiceProfile != null && !['', 'standard', 'default', PHILOSOPHY_VOICE_PROFILE].includes(body.voiceProfile)) {
@@ -138,8 +139,8 @@ export async function onRequestPost({ request, env }) {
     return voiceError({ error: 'Fournisseur vocal invalide.' }, 400, profile);
   }
 
-  // Explicit provider choices are honored. Google TTS has no voice/pitch
-  // selector, so it is available on request but does not claim a deep gender.
+  // Explicit provider choices are honored. Google TTS has no speaker or pitch
+  // selector, so it is available on request without a specific timbre guarantee.
   if (requestedProvider === 'gemini') {
     if (!env.GEMINI_API_KEY) return voiceError({ error: 'Gemini n’est pas configuré pour cette génération.' }, 503, profile);
     try { return await generateGemini(text, env, profile); } catch (error) { return voiceError({ error: 'Le fournisseur vocal sélectionné est indisponible.', detail: safeErrorDetail(error, env) }, Number(error?.status) || 502, profile); }
@@ -172,13 +173,13 @@ export async function onRequestPost({ request, env }) {
   }
 
   // Fail closed: never label an uncontrolled Google voice as philosophy-deep.
-  if (deepVoice) {
+  if (philosophyVoice) {
     const configured = Boolean(env.GEMINI_API_KEY || env.AI?.run);
     const detail = [geminiError, cloudflareError].filter(Boolean).map((error) => safeErrorDetail(error, env)).join(' — ');
     return voiceError({
       error: configured
-        ? 'Les fournisseurs compatibles avec le profil voix philosophie sont indisponibles. Réessayez avec Gemini (Charon) ou Cloudflare Aura-2 (Zeus) ; aucun repli Google générique n’a été utilisé.'
-        : 'Le profil voix philosophie nécessite GEMINI_API_KEY pour Charon ou le binding Cloudflare Workers AI (AI) pour Zeus. Google TTS gratuit ne garantit pas ce profil.',
+        ? 'Les fournisseurs compatibles avec le profil voix philosophie sont indisponibles. Réessayez avec Gemini (Puck) ou Cloudflare Aura-2 (Zeus) ; aucun repli Google générique n’a été utilisé.'
+        : 'Le profil voix philosophie nécessite GEMINI_API_KEY pour Puck ou le binding Cloudflare Workers AI (AI) pour Zeus. Google TTS gratuit ne garantit pas ce profil.',
       code: configured ? 'DEEP_VOICE_UNAVAILABLE' : 'DEEP_VOICE_NOT_CONFIGURED',
       voiceProfile: profile,
       ...(detail ? { detail } : {}),
