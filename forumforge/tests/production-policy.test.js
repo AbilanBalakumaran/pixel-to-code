@@ -5,10 +5,11 @@ import { prepareBackgroundMusic } from '../src/background-music.js';
 import { buildNarrationScenes } from '../src/narration-scenes.js';
 
 for (const project of [{ contentMode: 'general' }, { contentMode: 'series', editorialTheme: 'resilience' }]) {
-  test(`philosophy production overrides old music and generic voice preferences: ${JSON.stringify(project)}`, () => {
+  test(`philosophy production mutes music and preserves the selected voice provider: ${JSON.stringify(project)}`, () => {
     assert.equal(isPhilosophyProject(project), true);
     assert.equal(effectiveMusicVolume(project, 0.2), 0);
-    assert.equal(effectiveVoiceProvider(project, 'google-translate-free'), 'auto');
+    assert.equal(effectiveVoiceProvider(project, 'google-translate-free'), 'google-translate-free');
+    assert.equal(effectiveVoiceProvider(project, 'auto'), 'auto');
     assert.equal(effectiveVoiceProvider(project, 'gemini'), 'gemini');
   });
 }
