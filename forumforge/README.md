@@ -56,6 +56,12 @@ Chaque phrase devient un plan. Les fragments de trois mots ou moins sont rattach
 
 Les pistes sont assemblées en WAV avec leurs durées mesurées. Le rendu suit l’horloge audio et n’étire plus cinq plans fixes : chaque phrase exige un clip vidéo et les clips distincts sont enchaînés sans boucle. Modifier le script invalide la voix et oblige à la régénérer pour conserver la synchronisation.
 
+## Philosophie et développement personnel
+
+Le mode général et les sujets de réflexion du mode anime précis utilisent une narration originale en six temps : constat, cause, principe expliqué par un exemple, méthode concrète, effort et limites, puis action finale. Le script reste en anglais. La voix masculine grave utilise Gemini Charon ou Cloudflare Aura-2 Zeus ; aucun repli silencieux vers la voix Google générique n’est accepté. Le fournisseur choisi sur la première phrase est conservé pour toute la narration.
+
+La musique est désactivée avant tout chargement ou mixage, même si une ancienne préférence indiquait un volume positif. Les propositions de plans sont vérifiées contre chaque phrase narrée et non contre une simple ambiance. Un passage non vérifiable ou insuffisamment lié au texte laisse le plan vide. Les imports manuels restent à contrôler par l’utilisateur. Voir [le fonctionnement détaillé du parcours philosophie](docs/philosophy-mode.md).
+
 ## Déploiement Cloudflare Pages
 
 Définir `forumforge` comme répertoire racine du projet, `npm run build` comme commande de build et `dist` comme sortie. Le dossier `functions/api/` contient les Pages Functions qui remplacent les routes Express en production. Ajouter notamment `TAVILY_API_KEY`, `GEMINI_API_KEY`, `YOUTUBE_API_KEY`, `GROQ_API_KEY` et `OPENAI_API_KEY` dans les secrets Cloudflare Pages, et les secrets R2/GitHub App décrits dans [`docs/async-render.md`](docs/async-render.md), jamais dans Git.

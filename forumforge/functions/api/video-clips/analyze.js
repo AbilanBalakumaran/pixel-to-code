@@ -1,4 +1,5 @@
 import { analyzeYoutubeVideo } from '../../../lib/video-clip-analyzer.js';
+import { resolveVideoMatchPolicy } from '../../../lib/video-clip-selection.js';
 import { json } from '../_lib.js';
 
 export async function onRequestPost({ request, env }) {
@@ -10,10 +11,11 @@ export async function onRequestPost({ request, env }) {
   const articleTitle = String(body?.articleTitle || '').trim().slice(0, 300);
   const articleContext = String(body?.articleContext || '').trim().slice(0, 1400);
   const animeTitle = String(body?.animeTitle || '').trim().slice(0, 200);
-  const durationSeconds = Number.isFinite(Number(body?.durationSeconds)) ? Number(body.durationSeconds) : undefined;
+  const durationSeconds = Number.isFinite(Number(body?.durationSeconds)) && Number(body.durationSeconds) > 0 ? Number(body.durationSeconds) : undefined;
   if (!videoUrl || !sentence) return json({ error: 'videoUrl et sentence sont requis.' }, 400);
+  const policy = resolveVideoMatchPolicy(body);
   try {
-    const result = await analyzeYoutubeVideo({ videoUrl, sentence, durationSeconds, articleTitle, articleContext, animeTitle, env });
+    const result = await analyzeYoutubeVideo({ videoUrl, sentence, durationSeconds, articleTitle, articleContext, animeTitle, ...policy, env });
     return json(result, result.status === 'failed' ? 502 : 200);
   } catch (error) {
     const requestId = crypto.randomUUID();

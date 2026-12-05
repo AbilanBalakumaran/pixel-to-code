@@ -1,5 +1,8 @@
 import { spokenNarration as cleanNarration } from '../../lib/narration-text.js';
+import { PHILOSOPHY_CLOUDFLARE_SPEAKER, PHILOSOPHY_VOICE_PROFILE, PHILOSOPHY_VOICE_STYLE, resolveVoiceProfile } from '../../lib/philosophy-mode.js';
 import { json } from './_lib.js';
+
+const DEFAULT_VOICE_STYLE = 'Conversational English addressed directly to anime fans, engaging and clear, as if speaking to an audience rather than reading a script. Consistent warm tone and lively but unhurried pace. Speak only the supplied transcript verbatim; never add stage labels or section titles.';
 
 async function providerError(response, label) {
   const payload = await response.json().catch(() => ({}));
@@ -9,18 +12,43 @@ async function providerError(response, label) {
   return error;
 }
 
-function audioResponse(bytes, contentType, provider) {
+function voiceHeaders(profile, speaker = '') {
+  return {
+    'X-Voice-Language': 'en-US',
+    'X-Voice-Profile': profile,
+    ...(speaker ? { 'X-Voice-Speaker': speaker } : {}),
+    ...(profile === PHILOSOPHY_VOICE_PROFILE ? { 'X-Voice-Gender': 'masculine' } : {}),
+  };
+}
+
+function audioResponse(bytes, contentType, provider, profile, speaker) {
   return new Response(bytes, {
     headers: {
       'Content-Type': contentType,
       'Cache-Control': 'no-store',
-      'X-Voice-Language': 'en-US',
       'X-Voice-Provider': provider,
+      ...voiceHeaders(profile, speaker),
     },
   });
 }
 
-async function generateGemini(text, env) {
+function voiceError(payload, status, profile) {
+  const response = json(payload, status);
+  for (const [key, value] of Object.entries(voiceHeaders(profile))) response.headers.set(key, value);
+  return response;
+}
+
+function safeErrorDetail(error, env) {
+  let detail = String(error?.message || 'Erreur vocale inconnue');
+  if (env.GEMINI_API_KEY) {
+    for (const secret of new Set([String(env.GEMINI_API_KEY), encodeURIComponent(env.GEMINI_API_KEY)])) {
+      detail = detail.split(secret).join('[clé masquée]');
+    }
+  }
+  return detail.replace(/[\r\n]+/g, ' ').slice(0, 400);
+}
+
+async function generateGemini(text, env, profile) {
   const requestedModel = String(env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts');
   const model = /^gemini-3\.8-flash(?:-lite)?-tts$/.test(requestedModel) ? requestedModel : 'gemini-3.8-flash-tts';
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
@@ -30,7 +58,7 @@ async function generateGemini(text, env) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model,
-      input: [{ type: 'user_input', content: [{ type: 'text', text, annotations: [{ type: 'speech_metadata', style: 'Conversational English addressed directly to anime fans, engaging and clear, as if speaking to an audience rather than reading a script. Consistent warm tone and lively but unhurried pace. Speak only the supplied transcript verbatim; never add stage labels or section titles.' }] }] }],
+      input: [{ type: 'user_input', content: [{ type: 'text', text, annotations: [{ type: 'speech_metadata', style: profile === PHILOSOPHY_VOICE_PROFILE ? PHILOSOPHY_VOICE_STYLE : DEFAULT_VOICE_STYLE }] }] }],
       response_format: { type: 'audio' },
       generation_config: { speech_config: [{ voice: 'Charon' }] },
     }),
@@ -40,14 +68,15 @@ async function generateGemini(text, env) {
   const audio = data.steps?.flatMap((step) => Array.isArray(step.content) ? step.content : []).find((item) => item.type === 'audio' && item.data);
   if (!audio?.data) throw new Error('Gemini TTS a répondu sans piste audio.');
   const bytes = Uint8Array.from(atob(audio.data), (char) => char.charCodeAt(0));
-  return audioResponse(bytes, audio.mime_type || audio.mimeType || 'audio/wav', 'gemini');
+  return audioResponse(bytes, audio.mime_type || audio.mimeType || 'audio/wav', 'gemini', profile, 'Charon');
 }
 
-async function generateCloudflare(text, env) {
+async function generateCloudflare(text, env, profile) {
   if (!env.AI?.run) throw new Error('Le binding Cloudflare Workers AI (AI) n’est pas configuré.');
-  const audio = await env.AI.run('@cf/deepgram/aura-2-en', { text, speaker: 'luna' });
+  const speaker = profile === PHILOSOPHY_VOICE_PROFILE ? PHILOSOPHY_CLOUDFLARE_SPEAKER : 'luna';
+  const audio = await env.AI.run('@cf/deepgram/aura-2-en', { text, speaker, encoding: 'mp3' });
   if (!audio) throw new Error('Cloudflare Aura-2 n’a renvoyé aucune piste audio.');
-  return audioResponse(audio, 'audio/mpeg', 'cloudflare-aura-2');
+  return audioResponse(audio, 'audio/mpeg', 'cloudflare-aura-2', profile, speaker);
 }
 
 function splitFreeTtsText(text, maxLength = 180) {
@@ -67,7 +96,7 @@ function splitFreeTtsText(text, maxLength = 180) {
   return chunks.length ? chunks : [text];
 }
 
-async function generateFreeGoogle(text) {
+async function generateFreeGoogle(text, profile) {
   const chunks = splitFreeTtsText(text);
   const audioParts = await Promise.all(chunks.map(async (chunk) => {
     const endpoint = new URL('https://translate.google.com/translate_tts');
@@ -91,34 +120,49 @@ async function generateFreeGoogle(text) {
     bytes.set(part, offset);
     offset += part.length;
   }
-  return audioResponse(bytes, 'audio/mpeg', 'google-translate-free');
+  return audioResponse(bytes, 'audio/mpeg', 'google-translate-free', profile, 'default');
 }
 
 export async function onRequestPost({ request, env }) {
   const body = await request.json().catch(() => ({}));
+  const profile = resolveVoiceProfile(body);
   const text = cleanNarration(body.text);
   const requestedProvider = String(body.provider || '').trim();
-  if (!text) return json({ error: 'Le script est vide.' }, 400);
-  if (text.length > 12000) return json({ error: 'Le script est trop long pour une seule génération vocale. Réduisez-le à 12 000 caractères maximum.' }, 413);
-
-  if (requestedProvider && !['gemini', 'cloudflare-aura-2', 'google-translate-free'].includes(requestedProvider)) {
-    return json({ error: 'Fournisseur vocal invalide.' }, 400);
+  const deepVoice = profile === PHILOSOPHY_VOICE_PROFILE;
+  if (!text) return voiceError({ error: 'Le script est vide.' }, 400, profile);
+  if (text.length > 12000) return voiceError({ error: 'Le script est trop long pour une seule génération vocale. Réduisez-le à 12 000 caractères maximum.' }, 413, profile);
+  if (body.voiceProfile != null && !['', 'standard', 'default', PHILOSOPHY_VOICE_PROFILE].includes(body.voiceProfile)) {
+    return voiceError({ error: 'Profil vocal invalide. Utilisez philosophy-deep ou standard.' }, 400, profile);
+  }
+  if (requestedProvider && !['auto', 'gemini', 'cloudflare-aura-2', 'google-translate-free'].includes(requestedProvider)) {
+    return voiceError({ error: 'Fournisseur vocal invalide.' }, 400, profile);
   }
 
+  // An explicit selection is never silently rerouted. Google Translate has no
+  // voice/pitch selector, so philosophy must choose auto, Gemini, or Aura-2.
+  if (deepVoice && requestedProvider === 'google-translate-free') {
+    return voiceError({
+      error: 'Google TTS gratuit ne peut pas garantir une voix masculine grave. Choisissez Automatique, Gemini (Charon) ou Cloudflare Aura-2 (Zeus) pour le profil philosophie.',
+      code: 'VOICE_PROFILE_UNSUPPORTED_PROVIDER',
+      voiceProfile: profile,
+      compatibleProviders: ['gemini', 'cloudflare-aura-2'],
+    }, 400, profile);
+  }
   if (requestedProvider === 'gemini') {
-    if (!env.GEMINI_API_KEY) return json({ error: 'Gemini n’est pas configuré pour cette génération.' }, 503);
-    try { return await generateGemini(text, env); } catch (error) { return json({ error: 'Le fournisseur vocal sélectionné est indisponible.', detail: String(error?.message || 'Gemini indisponible').slice(0, 400) }, Number(error?.status) || 502); }
+    if (!env.GEMINI_API_KEY) return voiceError({ error: 'Gemini n’est pas configuré pour cette génération.' }, 503, profile);
+    try { return await generateGemini(text, env, profile); } catch (error) { return voiceError({ error: 'Le fournisseur vocal sélectionné est indisponible.', detail: safeErrorDetail(error, env) }, Number(error?.status) || 502, profile); }
   }
   if (requestedProvider === 'cloudflare-aura-2') {
-    try { return await generateCloudflare(text, env); } catch (error) { return json({ error: 'Le fournisseur vocal sélectionné est indisponible.', detail: String(error?.message || 'Cloudflare Aura-2 indisponible').slice(0, 400) }, 502); }
+    try { return await generateCloudflare(text, env, profile); } catch (error) { return voiceError({ error: 'Le fournisseur vocal sélectionné est indisponible.', detail: safeErrorDetail(error, env) }, 502, profile); }
   }
   if (requestedProvider === 'google-translate-free') {
-    try { return await generateFreeGoogle(text); } catch (error) { return json({ error: 'Le fournisseur vocal gratuit est indisponible.', detail: String(error?.message || 'Google TTS indisponible').slice(0, 400) }, 502); }
+    try { return await generateFreeGoogle(text, profile); } catch (error) { return voiceError({ error: 'Le fournisseur vocal gratuit est indisponible.', detail: safeErrorDetail(error, env) }, 502, profile); }
   }
+
   let geminiError = null;
   if (env.GEMINI_API_KEY) {
     try {
-      return await generateGemini(text, env);
+      return await generateGemini(text, env, profile);
     } catch (error) {
       geminiError = error;
     }
@@ -127,22 +171,37 @@ export async function onRequestPost({ request, env }) {
   let cloudflareError = null;
   if (env.AI?.run) {
     try {
-      // Gemini is retried first on every request, so Aura-2 is only a fallback.
-      // The next narration automatically returns to Gemini as soon as it recovers.
-      return await generateCloudflare(text, env);
+      // Only auto can switch providers. Each new auto request retries Gemini;
+      // clients pin the returned provider for the remaining narration segments.
+      return await generateCloudflare(text, env, profile);
     } catch (fallbackError) {
       cloudflareError = fallbackError;
     }
   }
 
+  // Fail closed: never label an uncontrolled Google voice as philosophy-deep.
+  if (deepVoice) {
+    const configured = Boolean(env.GEMINI_API_KEY || env.AI?.run);
+    const detail = [geminiError, cloudflareError].filter(Boolean).map((error) => safeErrorDetail(error, env)).join(' — ');
+    return voiceError({
+      error: configured
+        ? 'Les fournisseurs compatibles avec la voix masculine grave sont indisponibles. Réessayez avec Gemini (Charon) ou Cloudflare Aura-2 (Zeus) ; aucun repli Google générique n’a été utilisé.'
+        : 'La voix masculine grave nécessite GEMINI_API_KEY pour Charon ou le binding Cloudflare Workers AI (AI) pour Zeus. Google TTS gratuit ne garantit pas ce profil.',
+      code: configured ? 'DEEP_VOICE_UNAVAILABLE' : 'DEEP_VOICE_NOT_CONFIGURED',
+      voiceProfile: profile,
+      ...(detail ? { detail } : {}),
+      compatibleProviders: ['gemini', 'cloudflare-aura-2'],
+    }, configured ? 502 : 503, profile);
+  }
+
   try {
-    return await generateFreeGoogle(text);
+    return await generateFreeGoogle(text, profile);
   } catch (freeError) {
     const detail = [
-      geminiError?.message,
-      cloudflareError && `Cloudflare Aura-2 : ${String(cloudflareError.message || 'erreur inconnue').slice(0, 300)}`,
-      `Google TTS gratuit : ${String(freeError?.message || 'erreur inconnue').slice(0, 300)}`,
+      geminiError && safeErrorDetail(geminiError, env),
+      cloudflareError && `Cloudflare Aura-2 : ${safeErrorDetail(cloudflareError, env)}`,
+      `Google TTS gratuit : ${safeErrorDetail(freeError, env)}`,
     ].filter(Boolean).join(' — ');
-    return json({ error: 'Les trois moteurs de voix sont indisponibles.', detail }, 502);
+    return voiceError({ error: 'Les trois moteurs de voix sont indisponibles.', detail }, 502, profile);
   }
 }

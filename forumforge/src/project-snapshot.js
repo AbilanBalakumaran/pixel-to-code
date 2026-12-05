@@ -1,3 +1,5 @@
+import { effectiveMusicVolume, effectiveVoiceProvider } from '../lib/production-policy.js';
+
 const SNAPSHOT_VERSION = 1;
 
 function safeScene(scene) {
@@ -34,14 +36,15 @@ export function createProjectSnapshot(state) {
     voiceValidated: Boolean(state.voiceValidated),
     voiceTimeline: Array.isArray(state.voiceTimeline) ? state.voiceTimeline : [],
     voicedScript: state.voicedScript || '',
-    voiceProvider: state.voiceProvider || 'google-translate-free',
+    voiceProvider: effectiveVoiceProvider(state, state.voiceProvider),
+    voiceProfile: state.voiceProfile || '',
     voiceArchiveSaved: Boolean(state.voiceArchiveSaved),
     imagesValidated: Boolean(state.imagesValidated),
     imageSearchDone: Boolean(state.imageSearchDone),
     scenes: Array.isArray(state.scenes) ? state.scenes.map(safeScene) : [],
     videoTitle: state.videoTitle || '',
     renderedMusicVolume: state.renderedMusicVolume ?? null,
-    musicVolume: Number.isFinite(Number(state.musicVolume)) ? Number(state.musicVolume) : 0.08,
+    musicVolume: effectiveMusicVolume(state, state.musicVolume),
   };
 }
 
@@ -58,7 +61,9 @@ export function readProjectSnapshot(entry) {
       voiceTimeline: Array.isArray(snapshot.voiceTimeline) ? snapshot.voiceTimeline : [],
       editorialTheme: String(snapshot.editorialTheme || ''),
       contentMode: snapshot.contentMode === 'general' ? 'general' : 'series',
-      voiceProvider: snapshot.voiceProvider || 'google-translate-free',
+      voiceProvider: effectiveVoiceProvider(snapshot, snapshot.voiceProvider),
+      voiceProfile: snapshot.voiceProfile || '',
+      musicVolume: effectiveMusicVolume(snapshot, snapshot.musicVolume),
       anime: snapshot.anime || { title: entry.anime || '' },
       analysis: snapshot.analysis || { angle: entry.angle || '', script: entry.script || '', suggestedTitle: entry.suggestedTitle || '' },
       script: snapshot.script ?? entry.script ?? '',
@@ -88,7 +93,8 @@ export function readProjectSnapshot(entry) {
     voiceReady: false,
     voiceValidated: false,
     voiceTimeline: [],
-    voiceProvider: 'google-translate-free',
+    voiceProvider: effectiveVoiceProvider(entry),
+    voiceProfile: '',
     voicedScript: '',
     voiceArchiveSaved: false,
     imagesValidated: false,
@@ -96,6 +102,6 @@ export function readProjectSnapshot(entry) {
     scenes: [],
     videoTitle: entry?.videoTitle || entry?.suggestedTitle || '',
     renderedMusicVolume: null,
-    musicVolume: 0.08,
+    musicVolume: effectiveMusicVolume(entry),
   };
 }

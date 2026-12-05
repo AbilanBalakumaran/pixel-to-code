@@ -12,7 +12,8 @@ export function buildNarrationScenes(timeline, previousScenes, anime, options = 
   const scenes = timeline.map((entry, index) => {
     const matching = previous.find((scene) => scene.narration === entry.text && (scene.videoUrl || (scene.imageUrl && scene.imageUrl !== previousImage)));
     const alternatives = images.filter((scene) => scene.imageUrl !== previousImage);
-    const reusable = matching || alternatives[index % Math.max(1, alternatives.length)] || images[index % Math.max(1, images.length)];
+    const reusable = matching || (options.strictNarrationMatch ? undefined
+      : alternatives[index % Math.max(1, alternatives.length)] || images[index % Math.max(1, images.length)]);
     previousImage = reusable?.imageUrl || '';
     return {
       ...reusable,
