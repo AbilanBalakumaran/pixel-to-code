@@ -1156,15 +1156,21 @@ function App() {
   }
 
   function autoSelectSakugabooruClips(assignments) {
-    const eligible = assignments.filter(({ sceneId }) => scenes.some((scene) => String(scene.id) === String(sceneId) && !scene.videoLocked && !scene.videoUrl && !scene.videoSource && !scene.videoClipId && !scene.videoFilename));
+    const eligible = assignments.filter(({ sceneId }) => scenes.some((scene) => {
+      if (String(scene.id) !== String(sceneId) || scene.videoLocked) return false;
+      const empty = !scene.videoUrl && !scene.videoSource && !scene.videoClipId && !scene.videoFilename;
+      const automatic = scene.videoSource === 'sakugabooru' && scene.videoRightsConfirmed === false && Boolean(scene.videoClipId);
+      return empty || automatic;
+    }));
     if (!eligible.length) return;
-    const prepared = autoAttachSakugabooruClips(scenes, eligible, (clip) => sakugabooruMediaProxyUrl(clip.videoUrl));
+    const options = { replaceAutoAssigned: true };
+    const prepared = autoAttachSakugabooruClips(scenes, eligible, (clip) => sakugabooruMediaProxyUrl(clip.videoUrl), options);
     if (!prepared.assignedSceneIds.length) return;
-    setScenes((current) => autoAttachSakugabooruClips(current, eligible, (clip) => sakugabooruMediaProxyUrl(clip.videoUrl)).scenes);
+    setScenes((current) => autoAttachSakugabooruClips(current, eligible, (clip) => sakugabooruMediaProxyUrl(clip.videoUrl), options).scenes);
     setImagesValidated(false);
     setVideoUrl('');
     const count = prepared.assignedSceneIds.length;
-    notify(`${count} clip${count > 1 ? 's' : ''} distinct${count > 1 ? 's' : ''} affecté${count > 1 ? 's' : ''} automatiquement aux plans vides. Droits Sakugabooru non vérifiés.`);
+    notify(`${count} clip${count > 1 ? 's' : ''} distinct${count > 1 ? 's' : ''} attribué${count > 1 ? 's' : ''} ou actualisé${count > 1 ? 's' : ''} automatiquement sur ${count} plan${count > 1 ? 's' : ''}. Droits Sakugabooru non vérifiés.`);
   }
 
   function clearRepeatedSakugabooruClips() {

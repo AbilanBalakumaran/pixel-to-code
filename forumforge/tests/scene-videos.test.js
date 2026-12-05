@@ -230,6 +230,30 @@ test('automatic Sakugabooru assignment fills only empty scenes with unique clips
   assert.equal(result.scenes[4].videoClipId, '456');
 });
 
+test('repeated Sakugabooru selection replaces only an automatic clip and preserves manual or locked clips', () => {
+  const makeClip = (id) => ({
+    id,
+    fileExt: 'mp4',
+    videoUrl: `https://www.sakugabooru.com/data/${String(id).padStart(32, '0')}.mp4`,
+    pageUrl: `https://www.sakugabooru.com/post/show/${id}`,
+    tags: ['character_acting'],
+  });
+  const automatic = attachSakugabooruClip({ ...baseScene, id: 1 }, makeClip(123), '/api/old', { rightsConfirmed: false });
+  const manual = attachSakugabooruClip({ ...baseScene, id: 2 }, makeClip(456), '/api/manual');
+  const locked = { ...attachSakugabooruClip({ ...baseScene, id: 3 }, makeClip(789), '/api/locked', { rightsConfirmed: false }), videoLocked: true };
+  const result = autoAttachSakugabooruClips([automatic, manual, locked], [
+    { sceneId: 1, clip: makeClip(999) },
+    { sceneId: 2, clip: makeClip(998) },
+    { sceneId: 3, clip: makeClip(997) },
+  ], (clip) => `/api/clip=${clip.id}`, { replaceAutoAssigned: true });
+
+  assert.deepEqual(result.assignedSceneIds, [1]);
+  assert.equal(result.scenes[0].videoClipId, '999');
+  assert.equal(result.scenes[0].videoRightsConfirmed, false);
+  assert.equal(result.scenes[1].videoClipId, '456');
+  assert.equal(result.scenes[2].videoClipId, '789');
+});
+
 test('removing a clip clears Sakugabooru provenance and rights-confirmation state', () => {
   const selected = attachSakugabooruClip(baseScene, { id: 123, fileExt: 'webm', tags: ['fighting'] }, '/api/anime-clip-media?url=proxy');
   const cleared = clearSceneVideo(selected);

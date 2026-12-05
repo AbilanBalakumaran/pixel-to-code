@@ -7,7 +7,6 @@ const formatBytes = (value) => {
 };
 
 export default function SakugabooruClipPicker({ scene, candidates = [], selectedClipIds = [], onUseClip, onMoreSuggestions, moreAvailable = false, disabled = false }) {
-  const [confirmed, setConfirmed] = useState(new Set());
   const [finishedPreviews, setFinishedPreviews] = useState(new Set());
 
   if (!candidates.length) return <div className="sakuga-candidates" aria-label={`Candidats Sakugabooru calmes pour le plan ${scene.id}`}>
@@ -22,7 +21,6 @@ export default function SakugabooruClipPicker({ scene, candidates = [], selected
     </div>
     {candidates.map((clip) => {
       const key = `${scene.id}:${clip.id}`;
-      const isConfirmed = confirmed.has(key);
       const selected = String(scene.videoClipId || '') === String(clip.id);
       const alreadyUsed = selectedClipIds.some((id) => String(id) === String(clip.id)) && !selected;
       const previewFinished = finishedPreviews.has(key);
@@ -39,15 +37,7 @@ export default function SakugabooruClipPicker({ scene, candidates = [], selected
           <small>Tags de scène correspondants : {clip.matchedTags?.length ? clip.matchedTags.join(', ') : 'aucun'}</small>
           {clip.searchTag && <small>Recherche multi-anime · catégorie : {clip.searchTag} · tags source : {(clip.tags || []).slice(0, 10).join(', ') || 'non renseignés'} (identification non garantie)</small>}
           <a href={clip.pageUrl} target="_blank" rel="noreferrer">Voir la source Sakugabooru · droits non vérifiés</a>
-          <label className="sakuga-rights-confirm">
-            <input type="checkbox" checked={isConfirmed} onChange={(event) => setConfirmed((current) => {
-              const next = new Set(current);
-              if (event.target.checked) next.add(key); else next.delete(key);
-              return next;
-            })} disabled={disabled || alreadyUsed || selected} />
-            J’ai vérifié moi-même que je peux réutiliser cet extrait.
-          </label>
-          <button type="button" className="sakuga-use-clip" disabled={disabled || alreadyUsed || (!isConfirmed && !selected)} onClick={() => onUseClip(scene.id, clip)}>
+          <button type="button" className="sakuga-use-clip" disabled={disabled || alreadyUsed || selected} onClick={() => onUseClip(scene.id, clip)}>
             {selected ? 'Clip utilisé pour ce plan' : alreadyUsed ? 'Déjà utilisé dans un autre plan' : 'Utiliser ce clip'}
           </button>
         </div>
