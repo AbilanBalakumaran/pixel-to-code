@@ -1,12 +1,23 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_BYTES, MAX_SCENE_VIDEO_SHOT_SECONDS, MIN_SCENE_VIDEO_PLAYBACK_RATE, SCENE_CUT_LEAD_FRAMES, SCENE_VIDEO_FPS, serverRenderVideoUrl, shouldUseStoryboardSceneVideos,
+  attachSceneVideo, attachSakugabooruClip, attachYoutubeClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_BYTES, MAX_SCENE_VIDEO_SHOT_SECONDS, MIN_SCENE_VIDEO_PLAYBACK_RATE, SCENE_CUT_LEAD_FRAMES, SCENE_VIDEO_FPS, serverRenderVideoUrl, shouldUseStoryboardSceneVideos,
   shouldDrawSceneVideoFrame,
   preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile,
 } from '../src/scene-videos.js';
 
 const baseScene = { id: 1, title: 'Phrase 1', imageUrl: 'https://cdn.example.test/frame.jpg', suggestions: [] };
+
+test('AI-selected YouTube scene keeps its source, interval, relevance and verified license', () => {
+  const scene = attachYoutubeClip(baseScene, 'https://clips.example.test/clip.webm', { jobId: 'job-123', youtubeUrl: 'https://www.youtube.com/watch?v=video123', startSeconds: 12.5, endSeconds: 18.5, score: 0.91, reason: 'Shows the event.', license: 'creativeCommon' });
+  assert.equal(scene.videoSource, 'youtube-cloud');
+  assert.equal(scene.videoSourceUrl, 'https://www.youtube.com/watch?v=video123');
+  assert.equal(scene.videoStartSeconds, 12.5);
+  assert.equal(scene.videoEndSeconds, 18.5);
+  assert.equal(scene.videoMatchScore, 0.91);
+  assert.equal(scene.videoLicense, 'creativeCommon');
+  assert.equal(scene.videoRightsStatus, 'Licence Creative Commons vérifiée via YouTube Data API');
+});
 
 test('the fixed video playback rate is 1.5x and cuts lead by five frames', () => {
   assert.equal(MIN_SCENE_VIDEO_PLAYBACK_RATE, 1.5);

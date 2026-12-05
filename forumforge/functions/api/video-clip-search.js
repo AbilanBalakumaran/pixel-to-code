@@ -7,6 +7,6 @@ export async function onRequestPost({ request, env }) {
   const sentence = String(body?.sentence || '').trim();
   const anime = String(body?.anime || '').trim();
   if (!sentence) return json({ error: 'sentence est requis.' }, 400);
-  try { return json(await searchYoutubeVideos({ sentence, anime, apiKey: env.YOUTUBE_API_KEY })); }
+  try { return json(await searchYoutubeVideos({ sentence, anime, creativeCommonsOnly: body?.creativeCommonsOnly === true, apiKey: env.YOUTUBE_API_KEY })); }
   catch (error) { return json({ error: String(error?.message || 'Recherche YouTube impossible.').slice(0, 240), videos: [] }, 502); }
 }

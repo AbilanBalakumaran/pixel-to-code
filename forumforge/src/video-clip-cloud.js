@@ -1,9 +1,9 @@
-export async function extractYoutubeClip({ sceneId, youtubeUrl, startSeconds, endSeconds, rightsConfirmed, fetchImpl = fetch, signal, onProgress = () => {} } = {}) {
+export async function extractYoutubeClip({ sceneId, youtubeUrl, startSeconds, endSeconds, rightsConfirmed, license = '', fetchImpl = fetch, signal, onProgress = () => {} } = {}) {
   const createdResponse = await fetchImpl('/api/video-clips', {
     method: 'POST',
     signal,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sceneId, youtubeUrl, startSeconds, endSeconds, rightsConfirmed }),
+    body: JSON.stringify({ sceneId, youtubeUrl, startSeconds, endSeconds, rightsConfirmed, license }),
   });
   const created = await createdResponse.json().catch(() => ({}));
   if (!createdResponse.ok) throw new Error(created.error || 'Création du clip YouTube impossible.');

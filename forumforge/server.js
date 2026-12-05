@@ -9,10 +9,11 @@ import { onRequestPost as voiceRequest } from './functions/api/voice.js';
 import { onRequestPost as articleImagesRequest } from './functions/api/article-images.js';
 import { onRequestGet as animeClipsRequest } from './functions/api/anime-clips.js';
 import { onRequestGet as animeClipMediaRequest } from './functions/api/anime-clip-media.js';
-import { onRequestPost as videoClipsRequest } from './functions/api/video-clips.js';
+import { onRequestPost as videoClipsAnalyzeRequest } from './functions/api/video-clips/analyze.js';
 import { onRequestPost as videoClipSearchRequest } from './functions/api/video-clip-search.js';
 import { searchAnimeArticles } from './functions/api/_lib.js';
 import { downloadYoutubeClip } from './lib/local-video-clip.js';
+import { verifyYoutubeCreativeCommons } from './lib/video-clip-search.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -227,11 +228,12 @@ const forwardGeneration = (handler) => async (req, res) => {
 app.post('/api/analyze', forwardGeneration(analyzeRequest));
 app.post('/api/voice', forwardGeneration(voiceRequest));
 app.post('/api/article-images', forwardGeneration(articleImagesRequest));
-app.post('/api/video-clips', forwardGeneration(videoClipsRequest));
+app.post('/api/video-clips/analyze', forwardGeneration(videoClipsAnalyzeRequest));
 app.post('/api/video-clip-search', forwardGeneration(videoClipSearchRequest));
 
 app.post('/api/video-clips/download', async (req, res) => {
   try {
+    if (req.body?.license === 'creativeCommon' && !await verifyYoutubeCreativeCommons(req.body.videoUrl, process.env.YOUTUBE_API_KEY)) return res.status(403).json({ error: 'La licence Creative Commons de cette vidéo n’a pas pu être vérifiée.' });
     const clip = await downloadYoutubeClip({ ...req.body, env: process.env });
     res.set({ 'Content-Type': clip.contentType, 'Content-Disposition': `attachment; filename="${clip.filename}"`, 'Cache-Control': 'no-store' });
     return res.send(clip.bytes);

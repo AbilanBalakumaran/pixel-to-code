@@ -120,8 +120,10 @@ export function attachYoutubeClip(scene, videoUrl, options = {}) {
     videoStart: start,
     videoEnd: end,
     videoMatchScore: Number(options.score || 0),
-    videoRightsConfirmed: true,
-    videoRightsStatus: 'droits confirmés par l’utilisateur',
+    videoMatchReason: String(options.reason || '').slice(0, 500),
+    videoLicense: String(options.license || ''),
+    videoRightsConfirmed: options.license === 'creativeCommon' || options.rightsConfirmed === true,
+    videoRightsStatus: options.license === 'creativeCommon' ? 'Licence Creative Commons vérifiée via YouTube Data API' : 'droits confirmés par l’utilisateur',
   };
 }
 export function attachSakugabooruClip(scene, clip, mediaUrl, { rightsConfirmed = true } = {}) {

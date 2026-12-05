@@ -1,6 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeYoutubeVideo, isPublicYoutubeUrl, normalizeVideoMatches } from '../lib/video-clip-analyzer.js';
+import { onRequestPost as analyzeRoute } from '../functions/api/video-clips/analyze.js';
+
+test('dedicated video analysis route is independent from extraction jobs', async () => {
+  const response = await analyzeRoute({
+    request: new Request('https://forumforge.pages.dev/api/video-clips/analyze', { method: 'POST', body: JSON.stringify({ videoUrl: 'https://www.youtube.com/watch?v=video123', sentence: 'A rescue operation.' }) }),
+    env: {},
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.status, 'unavailable');
+  assert.deepEqual(result.matches, []);
+});
 
 test('accepts public YouTube watch and short URLs only', () => {
   assert.equal(isPublicYoutubeUrl('https://www.youtube.com/watch?v=abc123'), true);
