@@ -3,7 +3,7 @@ import SakugabooruClipPicker from './sakugabooru-clip-picker.jsx';
 import { allocateUniqueSakugabooruSuggestions, firstSakugabooruSuggestionAssignments, rankSakugabooruClips } from './sakugabooru-clips.js';
 import { duplicateSakugabooruSceneIds as getDuplicateSceneIds } from './scene-videos.js';
 
-export default function SakugabooruClipSearch({ anime, scenes, onUseClip, onAutoSelectClips = () => {}, onClearDuplicateClips = () => {}, autoSearch = false, disabled = false, onBusyChange = () => {} }) {
+export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, onUseClip, onAutoSelectClips = () => {}, onClearDuplicateClips = () => {}, autoSearch = false, disabled = false, onBusyChange = () => {} }) {
   const [clips, setClips] = useState([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -28,10 +28,11 @@ export default function SakugabooruClipSearch({ anime, scenes, onUseClip, onAuto
       searchEpoch.current += 1;
       onBusyChange(false);
     };
-  }, [anime, onBusyChange]);
+  }, [anime, mode, onBusyChange]);
 
   async function search() {
-    if (!String(anime || '').trim()) {
+    const mixedMode = mode === 'mixed';
+    if (!mixedMode && !String(anime || '').trim()) {
       setError('Choisissez un anime avant de rechercher des extraits.');
       return;
     }
@@ -39,9 +40,10 @@ export default function SakugabooruClipSearch({ anime, scenes, onUseClip, onAuto
     setBusy(true);
     onBusyChange(true);
     setError('');
-    setMessage(`Recherche de vidéos calmes de ${anime}…`);
+    setMessage(mixedMode ? 'Recherche de clips calmes dans plusieurs séries d’anime…' : `Recherche de vidéos calmes de ${anime}…`);
     try {
-      const response = await fetch(`/api/anime-clips?anime=${encodeURIComponent(anime)}`);
+      const params = new URLSearchParams(mixedMode ? { mode: 'mixed' } : { anime: String(anime || '').trim() });
+      const response = await fetch(`/api/anime-clips?${params}`);
       const body = await response.json().catch(() => ({}));
       if (epoch !== searchEpoch.current) return;
       if (!response.ok) throw new Error(body.error || `Recherche impossible (${response.status}).`);
@@ -50,8 +52,12 @@ export default function SakugabooruClipSearch({ anime, scenes, onUseClip, onAuto
       setRotatedClipIdsByScene({});
       setSuccessfulSearchEpoch(epoch);
       setMessage(results.length
-        ? `${results.length} extraits vidéo calmes de ${body.anime || anime} · présélection automatique pour les plans vides · droits non vérifiés.`
-        : `Aucun extrait vidéo calme exploitable trouvé pour ${body.anime || anime}.`);
+        ? mixedMode
+          ? `${results.length} extraits calmes trouvés par recherche globale sans série imposée · sources et tags consultables pour choisir des univers variés · droits non vérifiés.`
+          : `${results.length} extraits vidéo calmes de ${body.anime || anime} · présélection automatique pour les plans vides · droits non vérifiés.`
+        : mixedMode
+          ? 'Aucun extrait vidéo calme exploitable trouvé dans la recherche globale.'
+          : `Aucun extrait vidéo calme exploitable trouvé pour ${body.anime || anime}.`);
     } catch (searchError) {
       if (epoch !== searchEpoch.current) return;
       setClips([]);
@@ -66,11 +72,11 @@ export default function SakugabooruClipSearch({ anime, scenes, onUseClip, onAuto
   }
 
   useEffect(() => {
-    const animeKey = String(anime || '').trim().toLowerCase();
-    if (!autoSearch || !animeKey || autoSearchedAnime.current === animeKey) return;
+    const animeKey = `${mode}:${String(anime || '').trim().toLowerCase()}`;
+    if (!autoSearch || (mode !== 'mixed' && !String(anime || '').trim()) || autoSearchedAnime.current === animeKey) return;
     autoSearchedAnime.current = animeKey;
     void search();
-  }, [anime, autoSearch]);
+  }, [anime, mode, autoSearch]);
 
   const selectedClipIds = scenes.map((scene) => scene.videoClipId).filter(Boolean).map(String);
   const duplicateSceneIds = getDuplicateSceneIds(scenes).filter((sceneId) => !scenes.find((scene) => scene.id === sceneId)?.videoLocked);
@@ -101,7 +107,7 @@ export default function SakugabooruClipSearch({ anime, scenes, onUseClip, onAuto
 
   return <section className="sakuga-search" aria-label="Recherche d’extraits Sakugabooru">
     <div className="sakuga-search-toolbar">
-      <div><strong>Mode vidéo · Sakugabooru</strong><small>{message || 'La recherche de vidéos démarre à l’entrée de l’étape 3. Les images de secours restent désactivées tant que vous ne les demandez pas.'}</small></div>
+      <div><strong>{mode === 'mixed' ? 'Mode vidéo · recherche multi-anime' : 'Mode vidéo · Sakugabooru'}</strong><small>{message || (mode === 'mixed' ? 'Recherche globale de clips calmes sans tag de série imposé. Consultez les tags et les sources pour composer une sélection variée.' : 'La recherche de vidéos démarre à l’entrée de l’étape 3. Les images de secours restent désactivées tant que vous ne les demandez pas.')}</small></div>
       <button type="button" onClick={() => void search()} disabled={busy || disabled}>{busy ? 'Recherche vidéo…' : clips.length ? 'Relancer la recherche vidéo' : 'Rechercher des extraits vidéo'}</button>
     </div>
     {clips.length > 0 && <button type="button" className="secondary-action" onClick={() => onAutoSelectClips(firstSuggestionAssignments)} disabled={disabled || busy || !firstSuggestionAssignments.length}>

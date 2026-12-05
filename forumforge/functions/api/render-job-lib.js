@@ -4,6 +4,7 @@ const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 const MAX_SCENE_VIDEO_BYTES = 100 * 1024 * 1024;
 const DEFAULT_MAX_JOBS_PER_DAY = 20;
 const DEFAULT_MAX_STORAGE_BYTES = 8 * 1024 * 1024 * 1024;
+const ALLOWED_SCENE_MOTIONS = new Set(['zoom-in', 'zoom-out', 'pan-left', 'pan-right', 'drift-up', 'drift-down']);
 
 export function jobKey(id) { return `${JOB_PREFIX}${id}/job.json`; }
 export function audioKey(id) { return `${JOB_PREFIX}${id}/input.wav`; }
@@ -78,7 +79,9 @@ export function normalizeManifest(body, request, id, token) {
     }
     if (!videoUrl) throw new Error(`La scène ${index + 1} ne contient aucun média HTTPS : un clip vidéo est requis.`);
     const seconds = Math.min(60, Math.max(0.2, Number(scene?.seconds || scene?.duration || 4)));
-    return { id: String(scene?.id ?? index + 1).slice(0, 80), seconds, videoUrl, narration: String(scene?.narration || '').slice(0, 2000) };
+    const requestedMotion = String(scene?.motion || 'zoom-in');
+    const motion = ALLOWED_SCENE_MOTIONS.has(requestedMotion) ? requestedMotion : 'zoom-in';
+    return { id: String(scene?.id ?? index + 1).slice(0, 80), seconds, motion, videoUrl, narration: String(scene?.narration || '').slice(0, 2000) };
   });
   const manifest = {
     version: 1,

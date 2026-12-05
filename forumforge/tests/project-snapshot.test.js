@@ -10,6 +10,8 @@ const sampleState = {
   script: 'Narration complète',
   scriptReady: true,
   scriptValidated: true,
+  editorialTheme: 'resilience',
+  contentMode: 'series',
   anime: { title: 'One Piece', synopsis: 'Synopsis', coverUrl: 'https://example.test/cover.jpg' },
   targetDurationSeconds: 180,
   stage: 'script',
@@ -32,6 +34,8 @@ test('project snapshot stores every validated production step and serializable s
   assert.equal(snapshot.version, 1);
   assert.equal(snapshot.anime.title, 'One Piece');
   assert.equal(snapshot.scriptValidated, true);
+  assert.equal(snapshot.editorialTheme, 'resilience');
+  assert.equal(snapshot.contentMode, 'series');
   assert.equal(snapshot.voiceValidated, true);
   assert.equal(snapshot.imagesValidated, true);
   assert.equal(snapshot.wizardStep, 'done');
@@ -53,6 +57,17 @@ test('versioned project snapshot round-trips sources, analysis, scenes and timin
   assert.deepEqual(restored.scenes, entry.snapshot.scenes);
   assert.equal(restored.targetDurationSeconds, 180);
   assert.equal(restored.videoTitle, 'Titre vidéo');
+  assert.equal(restored.editorialTheme, 'resilience');
+  assert.equal(restored.contentMode, 'series');
+});
+
+test('general editorial mode survives snapshot round-trip without assigning one anime series', () => {
+  const general = { ...sampleState, contentMode: 'general', anime: { title: 'Anime mixte' } };
+  const snapshot = createProjectSnapshot(general);
+  const restored = readProjectSnapshot({ id: 'gen-general', anime: 'Anime mixte', snapshot });
+  assert.equal(restored.contentMode, 'general');
+  assert.equal(restored.anime.title, 'Anime mixte');
+  assert.equal(restored.editorialTheme, 'resilience');
 });
 
 test('legacy entries without a snapshot remain restorable as script-only projects', () => {
@@ -65,6 +80,8 @@ test('legacy entries without a snapshot remain restorable as script-only project
   assert.equal(restored.script, 'Ancien script');
   assert.equal(restored.scriptReady, true);
   assert.equal(restored.scriptValidated, false);
+  assert.equal(restored.editorialTheme, '');
+  assert.equal(restored.contentMode, 'series');
   assert.equal(restored.voiceReady, false);
   assert.deepEqual(restored.sources, [{ id: 'old-1', title: 'Forum thread', url: 'https://example.test/thread', anime: 'Naruto' }]);
 });

@@ -37,6 +37,7 @@ export default function SakugabooruClipPicker({ scene, candidates = [], selected
           <small>{clip.source || 'Épisode non indiqué'} · {clip.width}×{clip.height} · {formatBytes(clip.fileSize)} · score {clip.score}</small>
           <small>Ambiance : {clip.category}</small>
           <small>Tags de scène correspondants : {clip.matchedTags?.length ? clip.matchedTags.join(', ') : 'aucun'}</small>
+          {clip.searchTag && <small>Recherche multi-anime · catégorie : {clip.searchTag} · tags source : {(clip.tags || []).slice(0, 10).join(', ') || 'non renseignés'} (identification non garantie)</small>}
           <a href={clip.pageUrl} target="_blank" rel="noreferrer">Voir la source Sakugabooru · droits non vérifiés</a>
           <label className="sakuga-rights-confirm">
             <input type="checkbox" checked={isConfirmed} onChange={(event) => setConfirmed((current) => {

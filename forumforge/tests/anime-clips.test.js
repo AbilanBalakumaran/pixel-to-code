@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { onRequestGet, searchAnimeClips } from '../functions/api/anime-clips.js';
+import { onRequestGet, searchAnimeClips, searchMixedAnimeClips } from '../functions/api/anime-clips.js';
 import { allocateUniqueSakugabooruSuggestions, isChillSakugabooruClip, rankSakugabooruClips, sakugabooruMediaProxyUrl, sceneActionTags } from '../src/sakugabooru-clips.js';
 
 const post = (overrides = {}) => ({
@@ -46,6 +46,35 @@ test('searchAnimeClips resolves One Piece, searches three pages and deduplicates
     assert.equal(call.url.searchParams.get('limit'), '100');
     assert.match(call.options.headers['User-Agent'], /ForumForge/);
   }
+});
+
+test('mixed anime search uses calm categories without a unique copyright tag and preserves source tags', async () => {
+  const { fetchImpl, calls } = mockFetch([
+    post({ id: 31, tags: 'one_piece animated character_acting background_animation luffy' }),
+    post({ id: 32, tags: 'naruto animated walking dialogue naruto' }),
+  ]);
+  const result = await searchMixedAnimeClips(fetchImpl);
+  assert.equal(result.status, 200);
+  assert.equal(result.body.mode, 'mixed');
+  assert.equal(result.body.anime, 'Anime mixte');
+  assert.equal(result.body.clips.length, 2);
+  assert.deepEqual(result.body.clips.map((candidate) => candidate.searchTag), ['character_acting', 'character_acting']);
+  assert.ok(result.body.clips.some((candidate) => candidate.tags.includes('one_piece')));
+  assert.ok(result.body.clips.some((candidate) => candidate.tags.includes('naruto')));
+  assert.ok(result.body.clips.every((candidate) => candidate.pageUrl.includes('/post/show/')));
+  assert.equal(calls.length, 6);
+  assert.ok(calls.every((call) => !call.url.searchParams.get('tags').includes('one_piece')));
+  assert.ok(calls.every((call) => call.url.searchParams.get('page') === '1'));
+  assert.match(result.body.rightsNotice, /licence de réutilisation n’est pas vérifiée/i);
+});
+
+test('mixed mode is available through the anime-clips route without an anime parameter', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json([post()]));
+  const response = await onRequestGet({ request: new Request('https://forumforge.test/api/anime-clips?mode=mixed') });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.mode, 'mixed');
+  assert.equal(body.anime, 'Anime mixte');
 });
 
 test('search filters non-video, explicit, low-resolution, non-landscape, oversized, action and non-chill candidates', async () => {

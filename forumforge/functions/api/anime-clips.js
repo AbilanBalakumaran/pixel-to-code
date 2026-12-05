@@ -6,6 +6,7 @@ const MAX_CLIPS = 300;
 const RESULT_PAGES = [1, 2, 3];
 const UPSTREAM_EXCLUSIONS = ['fighting', 'impact_frames', 'explosions'];
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
+const MIXED_SEARCH_TAGS = ['character_acting', 'walking', 'background_animation', 'wind', 'hair', 'animals'];
 
 // A few well-known series use Japanese/legacy copyright tags on Sakugabooru.
 // Unknown titles are resolved through the site's copyright-tag catalogue.
@@ -148,10 +149,46 @@ export async function searchAnimeClips(anime, fetchImpl = fetch) {
   };
 }
 
+export async function searchMixedAnimeClips(fetchImpl = fetch) {
+  const searches = await Promise.allSettled(MIXED_SEARCH_TAGS.map(async (tag) => {
+    const tags = `${tag} ${UPSTREAM_EXCLUSIONS.map((excluded) => `-${excluded}`).join(' ')} order:score`;
+    const posts = await api('/post.json', { tags, limit: 100, page: 1 }, fetchImpl);
+    return { tag, posts: Array.isArray(posts) ? posts : [] };
+  }));
+  const successfulSearches = searches.filter((result) => result.status === 'fulfilled').map((result) => result.value);
+  if (!successfulSearches.length) throw searches.find((result) => result.status === 'rejected')?.reason || new Error('Aucune catégorie Sakugabooru accessible.');
+  const seenIds = new Set();
+  const clips = [];
+  for (const { tag: searchTag, posts } of successfulSearches) {
+    for (const post of posts) {
+      const id = String(post?.id ?? '');
+      if (!id || seenIds.has(id) || !usablePost(post) || !isChillSakugabooruClip({ tags: post.tags })) continue;
+      seenIds.add(id);
+      clips.push({ ...toClip(post), searchTag });
+    }
+  }
+  clips.sort((left, right) => right.score - left.score || left.id.localeCompare(right.id));
+  clips.splice(MAX_CLIPS);
+  return {
+    status: 200,
+    body: {
+      anime: 'Anime mixte',
+      mode: 'mixed',
+      total: clips.length,
+      source: 'Sakugabooru',
+      searchTags: successfulSearches.map(({ tag }) => tag),
+      rightsNotice: 'La licence de réutilisation n’est pas vérifiée par Sakugabooru ni par ForumForge. Vérifiez la source avant chaque utilisation.',
+      clips,
+    },
+  };
+}
+
 export async function onRequestGet({ request }) {
   const url = new URL(request.url);
   try {
-    const result = await searchAnimeClips(url.searchParams.get('anime'));
+    const result = url.searchParams.get('mode') === 'mixed'
+      ? await searchMixedAnimeClips()
+      : await searchAnimeClips(url.searchParams.get('anime'));
     return json(result.body, result.status);
   } catch (error) {
     console.error('[anime-clips]', String(error?.message || error).slice(0, 220));

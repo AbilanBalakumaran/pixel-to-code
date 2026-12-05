@@ -4,7 +4,7 @@ import './styles.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, preserveSceneImages } from './scene-images.js';
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
-import { attachSceneVideo, attachSakugabooruClip, attachYoutubeClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_SHOT_SECONDS, preloadSceneVideos, safeSceneVideo, SCENE_CUT_LEAD_FRAMES, SCENE_VIDEO_FPS, serverRenderVideoUrl, shouldDrawSceneVideoFrame, shouldUseStoryboardSceneVideos, validateSceneVideoFile } from './scene-videos.js';
+import { attachSceneVideo, attachSakugabooruClip, attachYoutubeClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureLoopingSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_SHOT_SECONDS, preloadSceneVideos, safeSceneVideo, SCENE_CUT_LEAD_FRAMES, SCENE_VIDEO_FPS, serverRenderVideoUrl, shouldDrawSceneVideoFrame, shouldUseStoryboardSceneVideos, validateSceneVideoFile } from './scene-videos.js';
 import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
 import { selectAnimeSources } from '../lib/source-selection.js';
@@ -14,10 +14,11 @@ import { spokenNarration as cleanNarration } from '../lib/narration-text.js';
 import { countScriptWords, DEFAULT_NARRATION_WPM, meetsMinimumVoiceDuration, minimumNarrationWords, minimumVoiceDurationSeconds } from '../lib/script-duration.js';
 import { assembleSentenceAudio, encodeMonoWav, shotAtTime } from './audio-timeline.js';
 import { buildNarrationScenes, avoidAdjacentDuplicates } from './narration-scenes.js';
-import { imageMotionRect } from './image-motion.js';
+import { imageMotionRect, motionForShot } from './image-motion.js';
 import { buildThumbnailSvg, fallbackVideoTitle } from './thumbnail.js';
 import { drawSukiWatermark } from './suki-watermark.js';
 import { paginateArticleResults, sortArticleResults } from './article-results.js';
+import { findPersonalGrowthTheme, PERSONAL_GROWTH_THEMES } from '../lib/personal-growth-themes.js';
 
 const VIDEO_DURATION_OPTIONS = [20, 30, 45, 60, 90, 120, 180, 240, 300];
 const VOICE_PROVIDER_OPTIONS = [
@@ -174,6 +175,8 @@ function App() {
   const [activeFilters, setActiveFilters] = useState(new Set(['blogs']));
   const [analysis, setAnalysis] = useState(EMPTY_ANALYSIS);
   const [script, setScript] = useState('');
+  const [editorialTheme, setEditorialTheme] = useState('');
+  const [contentMode, setContentMode] = useState('series');
   const [stage, setStage] = useState('collect');
   const [tab, setTab] = useState('sources');
   const [busy, setBusy] = useState(false);
@@ -234,6 +237,8 @@ function App() {
   const [renderedMusicVolume, setRenderedMusicVolume] = useState(null);
   const [voiceProvider, setVoiceProvider] = useState('google-translate-free');
   const [debugLogs, setDebugLogs] = useState([]);
+  const isGeneralMode = contentMode === 'general';
+  const projectReady = isGeneralMode || Boolean(anime.title.trim());
 
   function addDebugLog(level, event, details = {}) {
     const entry = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, at: new Date().toISOString(), level, event, details };
@@ -412,18 +417,18 @@ function App() {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, scenes: scenes.map(safeSceneVideo), stage, anime, animeManuallySelected: animeManuallySelected.current, scriptReady, targetDurationSeconds, voiceProvider, generationHistory: generationHistory.slice(0, 15), imageUseHistory, musicVolume }));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, editorialTheme, contentMode, scenes: scenes.map(safeSceneVideo), stage, anime, animeManuallySelected: animeManuallySelected.current, scriptReady, targetDurationSeconds, voiceProvider, generationHistory: generationHistory.slice(0, 15), imageUseHistory, musicVolume }));
     } catch {
       // Le studio reste utilisable même si le navigateur bloque le stockage local.
     }
-  }, [analysis, anime, articleContext, articleImages, generationHistory, hydrated, imageUseHistory, musicVolume, query, scenes, script, scriptReady, selectedIds, sources, stage, targetDurationSeconds, voiceProvider]);
+  }, [analysis, anime, articleContext, articleImages, contentMode, editorialTheme, generationHistory, hydrated, imageUseHistory, musicVolume, query, scenes, script, scriptReady, selectedIds, sources, stage, targetDurationSeconds, voiceProvider]);
 
   useEffect(() => {
     const id = activeGenerationId.current;
     if (!hydrated || !id || !scriptReady) return;
     const snapshot = createProjectSnapshot({
       query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, scriptReady, scriptValidated,
-      anime, targetDurationSeconds, stage, wizardStep, voiceReady, voiceValidated, voiceTimeline,
+      anime, contentMode, editorialTheme, targetDurationSeconds, stage, wizardStep, voiceReady, voiceValidated, voiceTimeline,
       voicedScript, voiceArchiveSaved, voiceProvider, imagesValidated, imageSearchDone, scenes, videoTitle,
       renderedMusicVolume, musicVolume,
     });
@@ -434,7 +439,7 @@ function App() {
       updated[index] = { ...updated[index], snapshot };
       return updated;
     });
-  }, [analysis, anime, articleContext, articleImages, hydrated, imageSearchDone, imagesValidated, musicVolume, query, renderedMusicVolume, scenes, script, scriptReady, scriptValidated, selectedIds, sources, stage, targetDurationSeconds, videoTitle, voiceArchiveSaved, voiceProvider, voiceReady, voiceTimeline, voiceValidated, voicedScript, wizardStep]);
+  }, [analysis, anime, articleContext, articleImages, contentMode, editorialTheme, hydrated, imageSearchDone, imagesValidated, musicVolume, query, renderedMusicVolume, scenes, script, scriptReady, scriptValidated, selectedIds, sources, stage, targetDurationSeconds, videoTitle, voiceArchiveSaved, voiceProvider, voiceReady, voiceTimeline, voiceValidated, voicedScript, wizardStep]);
 
   function notify(message) {
     setToast(message);
@@ -467,7 +472,7 @@ function App() {
       if (uploadKind) sceneUploads[index] = { source: scene.videoUrl, contentType: uploadContentType };
       const imageUrl = '';
       const videoUrl = serverRenderVideoUrl(scene, window.location.origin);
-      return { id: scene.id || index + 1, seconds: scene.seconds || voiceTimeline[index]?.duration || 4, motion: scene.motion, narration: scene.narration, videoUrl, uploadKind, uploadContentType };
+      return { id: scene.id || index + 1, seconds: scene.seconds || voiceTimeline[index]?.duration || 4, motion: motionForShot(index), narration: scene.narration, videoUrl, uploadKind, uploadContentType };
     });
     if (renderScenes.some((scene) => !scene.videoUrl && !scene.uploadKind)) return notify('Chaque scène doit avoir un clip vidéo public HTTPS ou un média importé.');
     setRenderingVideo(true);
@@ -533,6 +538,48 @@ function App() {
     return scenes.map((scene) => ({ ...scene, imageUrl: String(scene.imageUrl || '').startsWith('data:') ? '' : scene.imageUrl }));
   }
 
+  function selectContentMode(mode) {
+    if (!['series', 'general'].includes(mode) || mode === contentMode || busy || renderingVideo) return;
+    sourceSearchEpoch.current += 1;
+    sourceRefreshLock.current = null;
+    imageEpoch.current += 1;
+    imageLocks.current.clear();
+    releaseSceneVideoUrls();
+    activeGenerationId.current = '';
+    animeManuallySelected.current = mode === 'general';
+    setContentMode(mode);
+    setAnime(mode === 'general'
+      ? { ...EMPTY_ANIME, title: 'Anime mixte', synopsis: 'Le propos pédagogique guide le film ; les extraits viennent de plusieurs univers et restent illustratifs.' }
+      : EMPTY_ANIME);
+    setQuery('');
+    setSources([]);
+    setSelectedIds(new Set());
+    setArticleImages([]);
+    setArticleContext('');
+    setEditorialTheme('');
+    setAnalysis(EMPTY_ANALYSIS);
+    setScript('');
+    setScriptReady(false);
+    setScriptValidated(false);
+    setVoiceValidated(false);
+    setImagesValidated(false);
+    setVoiceReady(false);
+    setVoiceArchiveSaved(false);
+    setVoiceTimeline([]);
+    setVoicedScript('');
+    setVoiceAudioUrl('');
+    setVideoUrl('');
+    setVideoTitle('');
+    setThumbnailImages([]);
+    setScenes(SCENES.map(resetSceneImage));
+    setSourceSearchStarted(false);
+    setSourcePage(1);
+    setSourceStatus('');
+    setStage('collect');
+    setWizardStep('script');
+    notify(mode === 'general' ? 'Mode général activé · enseignement d’abord, anime variés en illustration.' : 'Mode anime précis activé · choisissez la série à traiter.');
+  }
+
   function selectTheme(theme) {
     sourceSearchEpoch.current += 1;
     sourceRefreshLock.current = null;
@@ -544,6 +591,7 @@ function App() {
     const currentAnime = anime.title.trim() ? anime : { ...DEMO_ANIME, title: '', coverUrl: '' };
     setQuery(`${currentAnime.title} — ${theme.query}`);
     setAnime({ ...currentAnime, synopsis: theme.description });
+    setEditorialTheme('');
     setSources([]);
     setArticleImages([]);
     setArticleContext('');
@@ -589,6 +637,7 @@ function App() {
     releaseSceneVideoUrls();
     setScenes((current) => preserveSceneImages(current.map((scene) => resetSceneImage(clearSceneVideo(scene))), title, { requireTagMatch: true }));
     setAnime((current) => ({ ...current, title, coverUrl: animeIdentity(title) === animeIdentity(DEMO_ANIME.title) ? DEMO_ANIME.coverUrl : '' }));
+    setEditorialTheme('');
     setQuery((current) => `${title} — ${current.split(' — ').slice(1).join(' — ') || 'anime forum discussion'}`);
     setSources([]);
     setArticleImages([]);
@@ -1103,10 +1152,11 @@ function App() {
     const sentence = scene.narration || scene.description || scene.title || '';
     let candidates = [];
     const articleTitle = selectedArticle?.title || articleContext || '';
+    const searchAnime = isGeneralMode ? 'anime' : anime.title;
     const searchVariants = [
-      { anime: anime.title, articleTitle: '' },
+      { anime: searchAnime, articleTitle: '' },
       { anime: '', articleTitle: '' },
-      { anime: anime.title, articleTitle },
+      { anime: searchAnime, articleTitle },
       { anime: '', articleTitle },
     ].filter((variant, index, all) => variant.anime !== all[index - 1]?.anime || variant.articleTitle !== all[index - 1]?.articleTitle);
     for (const [searchIndex, variant] of searchVariants.entries()) {
@@ -1136,7 +1186,7 @@ function App() {
           sentence: scene.narration || scene.description,
           articleTitle: selectedArticle?.title || videoTitle || '',
           articleContext,
-          animeTitle: anime.title,
+          animeTitle: isGeneralMode ? '' : anime.title,
         }),
       });
       const analysis = await analysisResponse.json().catch(() => ({}));
@@ -1285,6 +1335,7 @@ function App() {
       // scene-to-clip mapping. The sequential playlist is only a fallback
       // for legacy projects that do not have a complete scene storyboard.
       const storyboardUsesSceneVideos = shouldUseStoryboardSceneVideos(loadedVisuals);
+      for (const visual of loadedVisuals) if (visual?.kind === 'video') configureLoopingSceneVideo(visual.media);
       const videoPlaylist = storyboardUsesSceneVideos
         ? { clips: [], sourceDuration: 0, targetDuration: renderDuration, playbackRate: 1, requiredClipCount: 0, coveragePossible: true, maxShotDuration: MAX_SCENE_VIDEO_SHOT_SECONDS }
         : buildSequentialSceneVideoPlaylist(loadedVisuals, renderDuration);
@@ -1377,7 +1428,8 @@ function App() {
           clip.shotDuration = shotDuration;
           clip.playbackRate = adjustedPlaybackRate;
           slowestPlaybackRate = Math.min(slowestPlaybackRate, adjustedPlaybackRate);
-          try { nextMedia.currentTime = 0; } catch {}
+          configureLoopingSceneVideo(nextMedia);
+          if (Number(nextMedia.currentTime) > 0.05 || nextMedia.ended) { try { nextMedia.currentTime = 0; } catch {} }
           nextMedia.muted = true;
           nextMedia.playbackRate = adjustedPlaybackRate;
           lastFrameMediaTime = Number.NaN;
@@ -1426,13 +1478,14 @@ function App() {
         if (visual.kind === 'video') {
           if (videoPlaylist.clips.length) {
             const isActiveClip = !playClips || (activeClipIndex === visualIndex && !failedClipIndexes.has(visualIndex) && !media.ended);
-            if (!playClips || isActiveClip) context.drawImage(media, x, y, width, height);
+            if (!playClips || (isActiveClip && shouldDrawSceneVideoFrame(media, true))) context.drawImage(media, x, y, width, height);
             // Keep the last valid canvas frame during a clip transition. A
             // black fill here made every slow decode look like a black shot.
           } else {
             if (playClips && activeClipIndex !== index) {
               if (activeClipIndex >= 0) loadedVisuals[activeClipIndex].media.pause();
-              try { media.currentTime = 0; } catch {}
+              configureLoopingSceneVideo(media);
+              if (Number(media.currentTime) > 0.05 || media.ended) { try { media.currentTime = 0; } catch {} }
               media.muted = true;
               failedClipIndexes.delete(index);
               media.play().catch(() => failedClipIndexes.add(index));
@@ -1561,7 +1614,7 @@ function App() {
   }
 
   function exportProject() {
-    const payload = { project: 'ForumForge', query, createdAt: new Date().toISOString(), requestedDurationSeconds: targetDurationSeconds, suggestedTitle: analysis.suggestedTitle || fallbackVideoTitle(anime.title), sources: selectedSources, analysis, script, scenes, voice: { mode: providers.voice ? 'provider-ready' : 'browser-preview', durationEstimateSeconds: Math.round(wordCount / (DEFAULT_NARRATION_WPM / 60)) }, providers };
+    const payload = { project: 'ForumForge', contentMode, contentIdentity: isGeneralMode ? 'Enseignement général · anime variés en illustration' : anime.title, query, createdAt: new Date().toISOString(), requestedDurationSeconds: targetDurationSeconds, suggestedTitle: analysis.suggestedTitle || fallbackVideoTitle(anime.title), sources: selectedSources, analysis, script, scenes, voice: { mode: providers.voice ? 'provider-ready' : 'browser-preview', durationEstimateSeconds: Math.round(wordCount / (DEFAULT_NARRATION_WPM / 60)) }, providers };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
@@ -1641,6 +1694,8 @@ function App() {
     setAnime({ ...EMPTY_ANIME, ...snapshot.anime, title: animeTitle });
     setQuery(snapshot.query || `${animeTitle} — archive`);
     setSources(snapshot.sources);
+    setContentMode(snapshot.contentMode === 'general' ? 'general' : 'series');
+    setEditorialTheme(findPersonalGrowthTheme(snapshot.editorialTheme)?.id || '');
     setArticleImages(snapshot.articleImages || []);
     setArticleContext(snapshot.articleContext || '');
     setSelectedIds(new Set(snapshot.selectedIds));
@@ -1763,6 +1818,7 @@ function App() {
     const epoch = imageEpoch.current;
     if (!anime.title.trim()) return notify('Tapez d’abord le nom de l’anime, par exemple « One Piece ».');
     if (!source) return notify('Choisissez un article pour générer le script.');
+    setEditorialTheme('');
     setBusy(true);
     try {
       const analysisResponse = await fetch('/api/analyze', { method: 'POST', signal: AbortSignal.timeout(200_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: [source], anime: anime.title, durationSeconds: targetDurationSeconds }) });
@@ -1785,6 +1841,8 @@ function App() {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         createdAt: new Date().toISOString(),
         anime: generatedAnime,
+        contentMode: 'series',
+        editorialTheme: '',
         query,
         sourceTitle: source.title,
         sourceUrl: source.url,
@@ -1799,6 +1857,61 @@ function App() {
       if (epoch === imageEpoch.current) {
         setScriptReady(false);
         notify(error.message || 'Génération du script impossible pour cet article.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function makeThematicScript(theme) {
+    const selectedTheme = findPersonalGrowthTheme(theme?.id);
+    const epoch = imageEpoch.current;
+    if (!isGeneralMode && !anime.title.trim()) return notify('Choisissez d’abord un anime pour relier cette réflexion à son univers.');
+    if (!selectedTheme) return notify('Ce sujet de développement personnel n’est pas reconnu.');
+    setEditorialTheme(selectedTheme.id);
+    setSelectedIds(new Set());
+    setArticleImages([]);
+    setArticleContext('');
+    setBusy(true);
+    notify('Génération d’une réflexion philosophique · sans référence précise à une scène');
+    try {
+      const response = await fetch('/api/analyze', {
+        method: 'POST', signal: AbortSignal.timeout(200_000),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sources: [], anime: isGeneralMode ? '' : anime.title.trim(), contentMode, editorialTheme: selectedTheme.id, durationSeconds: targetDurationSeconds }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error([result.error, result.detail].filter(Boolean).join(' — ') || `Erreur de génération (${response.status}).`);
+      if (epoch !== imageEpoch.current) return;
+      const generatedScript = cleanNarration(result.analysis?.script || '');
+      if (!generatedScript) throw new Error('Le fournisseur IA n’a pas renvoyé de narration exploitable.');
+      setSelectedIds(new Set());
+      setAnalysis(result.analysis);
+      editScript(generatedScript);
+      setScriptReady(true);
+      setSourceSearchStarted(true);
+      const entry = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        createdAt: new Date().toISOString(),
+        anime: isGeneralMode ? 'Anime mixte' : anime.title.trim(),
+        contentMode,
+        query: `${isGeneralMode ? 'Anime mixte' : anime.title.trim()} — ${selectedTheme.title}`,
+        sourceTitle: '',
+        sourceUrl: '',
+        editorialTheme: selectedTheme.id,
+        editorialThemeTitle: selectedTheme.title,
+        angle: result.analysis?.angle || '',
+        script: generatedScript,
+        suggestedTitle: result.analysis?.suggestedTitle || fallbackVideoTitle(isGeneralMode ? 'anime' : anime.title),
+        durationSeconds: targetDurationSeconds,
+      };
+      activeGenerationId.current = entry.id;
+      setGenerationHistory((current) => [entry, ...current].slice(0, 15));
+      notify('Réflexion générée · les extraits serviront d’illustration, sans référence exacte exigée.');
+    } catch (error) {
+      if (epoch === imageEpoch.current) {
+        setScriptReady(false);
+        notify(error.message || 'Génération de la réflexion impossible.');
       }
     } finally {
       setBusy(false);
@@ -1824,7 +1937,8 @@ function App() {
             const date = entry.createdAt ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.createdAt)) : 'Date inconnue';
             const progress = [snapshot.scriptReady, snapshot.voiceValidated, snapshot.imagesValidated, Boolean(entry.hasVideo)].filter(Boolean).length;
             return <button type="button" className="history-project" key={entry.id} onClick={() => void restoreGeneration(entry)}>
-              <span className="history-project-date">{date}</span><strong>{entry.anime || 'Anime'} · {entry.sourceTitle || 'Projet vidéo'}</strong>
+              <span className="history-project-date">{date}</span><strong>{entry.contentMode === 'general' ? 'Anime variés' : entry.anime || 'Anime'} · {entry.editorialThemeTitle || entry.sourceTitle || 'Projet vidéo'}</strong>
+              {entry.editorialTheme && <span className="history-project-theme">PHILOSOPHIE · DÉVELOPPEMENT PERSONNEL</span>}
               <span className="history-project-meta">{progress}/4 étapes · {entry.hasVideo ? 'vidéo complète' : entry.renderJob ? `rendu ${entry.renderJob.status === 'failed' ? 'échoué' : 'en cours'}` : 'rendu incomplet'}</span>
               <span className="history-project-open">Ouvrir la fiche complète <Icon name="arrow" size={14}/></span>
             </button>;
@@ -1839,24 +1953,30 @@ function App() {
   return <div className="wizard-shell">
     <header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('logs')}><Icon name="settings" size={15}/> Logs <span>{debugLogs.length}</span></button><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique <span>{generationHistory.length}</span></button><span className="wizard-format">ANIME VIDEO · 16:9</span></div></header>
     <main className="wizard-main">
-      {anime.title.trim() && sourceSearchStarted && <div className="wizard-progress" aria-label="Étapes de production">{wizardSteps.map((step, index) => <button type="button" className={`wizard-progress-item ${wizardStep === step.id ? 'active' : ''} ${step.done ? 'done' : ''}`} disabled={busy || renderingVideo} onClick={() => jumpToStep(step.id)} key={step.id}><span>0{index + 1}</span><b>{step.label}</b></button>)}</div>}
+      {projectReady && sourceSearchStarted && <div className="wizard-progress" aria-label="Étapes de production">{wizardSteps.map((step, index) => <button type="button" className={`wizard-progress-item ${wizardStep === step.id ? 'active' : ''} ${step.done ? 'done' : ''}`} disabled={busy || renderingVideo} onClick={() => jumpToStep(step.id)} key={step.id}><span>0{index + 1}</span><b>{step.label}</b></button>)}</div>}
       <section className={`wizard-anime ${!anime.coverUrl ? 'without-cover' : ''}`}>
         {anime.coverUrl && <img src={anime.coverUrl} alt={anime.title} onError={() => setAnime((current) => ({ ...current, coverUrl: '' }))} />}
-        <div><span className="kicker">ANIME TRAITÉ</span><h1>{anime.title || 'Choisissez un anime'}</h1><p>{anime.synopsis}</p>
+        <div><span className="kicker">{isGeneralMode ? 'MODE GÉNÉRAL · SÉLECTION MULTI-ANIME' : 'ANIME TRAITÉ'}</span><h1>{isGeneralMode ? 'L’enseignement d’abord.' : anime.title || 'Choisissez un anime'}</h1><p>{isGeneralMode ? 'Choisissez une réflexion de philosophie ou de développement personnel. Le propos est autonome ; des extraits de plusieurs anime ne servent qu’à l’illustrer.' : anime.synopsis}</p>
+          <div className="content-mode-picker" role="group" aria-label="Mode de création">
+            <button type="button" className={`content-mode-card ${!isGeneralMode ? 'is-active' : ''}`} onClick={() => selectContentMode('series')} disabled={busy || renderingVideo} aria-pressed={!isGeneralMode}><b>Anime précis</b><small>Articles et réflexion liés à une seule série</small></button>
+            <button type="button" className={`content-mode-card ${isGeneralMode ? 'is-active' : ''}`} onClick={() => selectContentMode('general')} disabled={busy || renderingVideo} aria-pressed={isGeneralMode}><b>Philosophie &amp; développement personnel</b><small>Sujet général · anime variés en illustration</small></button>
+          </div>
+          {!isGeneralMode && <>
           <label className="anime-title-field">Rechercher un anime dans les articles <span className="provider-status">{providers.tavily && providers.gemini ? 'TAVILY + GEMINI CONNECTÉS' : 'CONNEXIONS TAVILY + GEMINI…'}</span>
             <div className="anime-search-row"><input autoFocus aria-label="Rechercher un anime dans les articles" value={anime.title} onChange={(event) => changeAnime(event.target.value)} placeholder="Tapez un anime, ex. One Piece" disabled={busy || renderingVideo} /><button type="button" onClick={searchArticles} disabled={busy || renderingVideo}>{busy ? 'Recherche…' : 'Rechercher'} <Icon name="search" size={14}/></button></div>
           </label>
           <div className="anime-choices" aria-label="Suggestions d’anime"><span>{animeChoices.length ? 'Anime détectés et suggestions à rechercher' : 'Suggestions à rechercher'}</span><div>{[...new Set([...animeChoices, ...ANIME_SUGGESTIONS])].map((title) => <button type="button" key={title} onClick={() => chooseDetectedAnime(title)} disabled={busy || renderingVideo}>{title}</button>)}</div></div>
+          </>}
         </div>
       </section>
       {selectedArticle && <section className="selected-article-card" aria-label="Article sélectionné">
         <div><span className="kicker">ARTICLE SOURCE</span><h2>{selectedArticle.title || 'Article sélectionné'}</h2><p>{selectedArticle.excerpt || articleContext || 'Article utilisé pour construire la narration de cette production.'}</p><small>{selectedArticle.domain || (() => { try { return new URL(selectedArticle.url).hostname; } catch { return ''; } })()} {selectedArticle.date ? `· ${selectedArticle.date}` : ''}</small></div>
         {selectedArticle.url && <a className="secondary-action" href={selectedArticle.url} target="_blank" rel="noreferrer">Consulter l’article original <Icon name="arrow" size={14}/></a>}
       </section>}
-      {anime.title.trim() && sourceSearchStarted && <div className="production-sheet">
+      {projectReady && <div className="production-sheet">
         <section id="production-step-script" className={`wizard-step ${wizardStep === 'script' ? 'step-current' : ''}`}>
-          <span className="kicker">ÉTAPE 01 / SCRIPT</span><h2>Choisir un article et construire la narration</h2>
-          <p className="step-intro">La recherche garde les articles dont le titre mentionne l’anime choisi. Sélectionnez une discussion pour générer le script, puis relisez-le ici avant de continuer.</p>
+          <span className="kicker">ÉTAPE 01 / SCRIPT</span><h2>Choisir un article ou un sujet de réflexion</h2>
+          <p className="step-intro">{isGeneralMode ? 'Ici, aucune série ni aucun article ne dicte le propos : choisissez une question de développement personnel, puis construisez une leçon utile et nuancée. Les anime sont un choix d’illustration, pas l’argument.' : 'Le parcours article s’appuie sur une source sélectionnée. Pour une réflexion philosophique, choisissez plutôt un sujet ci-dessous : aucun article ni repérage exact de scène n’est nécessaire.'}</p>
           <div className="duration-picker"><label htmlFor="target-video-duration">Durée cible de la vidéo</label><select id="target-video-duration" value={targetDurationSeconds} disabled={busy} onChange={(event) => {
             const nextDuration = Number(event.target.value);
             setTargetDurationSeconds(nextDuration);
@@ -1866,14 +1986,24 @@ function App() {
               notify('Durée modifiée. Régénérez le script pour appliquer cette durée.');
             }
           }}>{VIDEO_DURATION_OPTIONS.map((seconds) => <option value={seconds} key={seconds}>{formatVideoDuration(seconds)}</option>)}</select><p>{scriptReady ? 'Changer la durée efface le script courant de l’éditeur afin de le régénérer à la nouvelle durée.' : `Choisissez-la avant de générer le script. La voix off devra couvrir au moins ${targetDurationSeconds - 10} secondes ; le texte sera complété et l’audio mesuré avant d’autoriser le rendu.`}</p></div>
-          {!anime.title.trim() && <p className="step-note">Saisissez ou sélectionnez un anime ci-dessus pour commencer.</p>}
-          {anime.title.trim() && !sources.length && !scriptReady && <div className="step-gate"><p>{busy ? 'Recherche des articles récents en cours…' : sourceStatus || `Aucun article n’est encore chargé pour ${anime.title}.`}</p><button type="button" className="secondary-action" onClick={searchArticles} disabled={busy || renderingVideo}>{busy ? 'Recherche en cours…' : 'Rechercher les articles'}</button></div>}
-          {anime.title.trim() && sources.length > 0 && !scriptReady && <div className="article-results" aria-label="Articles trouvés">
+          {!projectReady && <p className="step-note">Saisissez ou sélectionnez un anime ci-dessus, ou choisissez le mode général pour commencer.</p>}
+          {!isGeneralMode && projectReady && !sources.length && !scriptReady && <div className="step-gate"><p>{busy ? 'Recherche des articles récents en cours…' : sourceStatus || `Aucun article n’est encore chargé pour ${anime.title}.`}</p><button type="button" className="secondary-action" onClick={searchArticles} disabled={busy || renderingVideo}>{busy ? 'Recherche en cours…' : 'Rechercher les articles'}</button></div>}
+          {!isGeneralMode && projectReady && sources.length > 0 && !scriptReady && <div className="article-results" aria-label="Articles trouvés">
             <div className="article-results-toolbar"><div><span>PROPOSITIONS D’ARTICLES · PLUS RÉCENT AU PLUS ANCIEN</span><small>{sourceStatus || `${orderedSources.length} article${orderedSources.length > 1 ? 's' : ''}`} · jusqu’à 30 propositions</small></div><button type="button" className="article-refresh" onClick={() => void refreshArticleList({ background: true })} disabled={sourceRefreshing || busy}>{sourceRefreshing ? 'Actualisation…' : 'Actualiser'} <Icon name="refresh" size={14}/></button></div>
             {articlePage.items.map((source) => <article key={source.id}><a href={source.url} target="_blank" rel="noreferrer"><b>{source.title}</b><small>{source.domain} · {source.date || 'date inconnue'} · Anime : {source.anime || anime.title}</small></a><button type="button" onClick={() => makeScript(source)} disabled={busy}>Générer le script vidéo <Icon name="arrow" size={15}/></button></article>)}
             {articlePage.pageCount > 1 && <nav className="article-pagination" aria-label="Pages des propositions d’articles"><button type="button" onClick={() => setSourcePage((page) => Math.max(1, page - 1))} disabled={articlePage.page === 1}>Précédent</button>{Array.from({ length: articlePage.pageCount }, (_, index) => index + 1).map((page) => <button type="button" key={page} aria-current={page === articlePage.page ? 'page' : undefined} className={page === articlePage.page ? 'current' : ''} onClick={() => setSourcePage(page)}>{page}</button>)}<span>Page {articlePage.page} / {articlePage.pageCount}</span><button type="button" onClick={() => setSourcePage((page) => Math.min(articlePage.pageCount, page + 1))} disabled={articlePage.page === articlePage.pageCount}>Suivant</button></nav>}
           </div>}
-          {scriptReady && <><div className="script-meta"><span>{anime.title}</span><span>{wordCount} mots · environ {Math.round(wordCount / (DEFAULT_NARRATION_WPM / 60))} s / {targetDurationSeconds} s visées</span></div><textarea className="wizard-script" aria-label="Script vidéo" value={script} onChange={(event) => editScript(event.target.value)} disabled={busy || renderingVideo}/><button className="main-action" disabled={busy || renderingVideo} onClick={validateScript}>Valider le script et continuer <Icon name="arrow"/></button></>}
+          {!scriptReady && <>
+            <div className="growth-themes-divider" role="separator" aria-label="Autre choix : philosophie et développement personnel"><span>OU · SANS ARTICLE</span></div>
+            <section className="growth-themes" aria-labelledby="growth-themes-title">
+              <div className="growth-themes-heading"><span className="growth-themes-eyebrow">{isGeneralMode ? 'MODE GÉNÉRAL · ENSEIGNEMENT AU CENTRE' : 'PARCOURS THÉMATIQUE · EXTRAITS ILLUSTRATIFS'}</span><h3 id="growth-themes-title">Philosophie &amp; développement personnel</h3><p>{isGeneralMode ? 'Des réflexions autonomes, écrites pour transmettre une idée utile et nuancée. Le montage pourra puiser dans plusieurs anime ; aucune série ne fixe les limites du propos.' : `Des réflexions inspirées par les grands thèmes de ${anime.title}. Les extraits accompagnent le propos sans dépendre d’une scène, citation ou d’un épisode précis.`}</p></div>
+              <div className="growth-themes-grid">{PERSONAL_GROWTH_THEMES.map((theme, index) => <button type="button" key={theme.id} className={`growth-theme-card ${editorialTheme === theme.id ? 'is-selected' : ''}`} onClick={() => void makeThematicScript(theme)} disabled={busy || renderingVideo} aria-pressed={editorialTheme === theme.id}>
+                <span className="growth-theme-number">RÉFLEXION 0{index + 1}</span><strong>{theme.title}</strong><span className="growth-theme-description">{theme.description}</span><span className="growth-theme-action">Générer cette réflexion <Icon name="arrow" size={14}/></span>
+              </button>)}</div>
+              <small className="growth-themes-note">{isGeneralMode ? 'La leçon doit rester complète sans connaître d’anime. Les extraits variés sont uniquement illustratifs ; aucune scène, citation ou épisode précis n’est inventé.' : 'Le script distingue les interprétations des faits canoniques et n’invente pas de références exactes.'}</small>
+            </section>
+          </>}
+          {scriptReady && <><div className="script-meta"><span>{isGeneralMode ? 'ENSEIGNEMENT · ANIME VARIÉS EN ILLUSTRATION' : anime.title}</span><span>{wordCount} mots · environ {Math.round(wordCount / (DEFAULT_NARRATION_WPM / 60))} s / {targetDurationSeconds} s visées</span></div><textarea className="wizard-script" aria-label="Script vidéo" value={script} onChange={(event) => editScript(event.target.value)} disabled={busy || renderingVideo}/><button className="main-action" disabled={busy || renderingVideo} onClick={validateScript}>Valider le script et continuer <Icon name="arrow"/></button></>}
         </section>
         {scriptValidated && <section id="production-step-voice" className={`wizard-step ${wizardStep === 'voice' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 02 / VOIX OFF</span><h2>Préparer et lisser la voix off</h2>
@@ -1887,7 +2017,7 @@ function App() {
           <p className="step-intro">ForumForge cherche des vidéos Creative Commons et repère les passages pertinents avec l’IA. Il affiche ensuite un lien YouTube exactement positionné et un aperçu limité au passage. Téléchargez uniquement le clip dont vous avez besoin, puis importez-le dans la scène : aucun téléchargement YouTube n’est lancé sur GitHub.</p>
           <div className="image-search-bar video-only-status" role="status"><span>{scenes.filter((scene) => scene.videoUrl).length}/{scenes.length} clips vidéo prêts · aucun rendu image</span></div>
           <div className="youtube-auto-panel"><div><b>Repérage YouTube assisté par IA</b><small>Recherche gratuite de sources Creative Commons, analyse des images et génération de timecodes précis. Vous gardez le contrôle du téléchargement et des droits ; le rendu final utilise ensuite les clips importés.</small>{youtubeAutoProgress && <small role="status">{youtubeAutoProgress}</small>}</div><button type="button" className="main-action" onClick={() => void autoBuildMissingYoutubeClips()} disabled={busy || renderingVideo || clipSearchBusy}>{clipSearchBusy ? 'Recherche des passages…' : 'Repérer les passages YouTube'}</button></div>
-          <SakugabooruClipSearch key={anime.title} anime={anime.title} scenes={scenes} onUseClip={useSakugabooruClip} onAutoSelectClips={autoSelectSakugabooruClips} onClearDuplicateClips={clearRepeatedSakugabooruClips} autoSearch={false} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
+          <SakugabooruClipSearch key={`${contentMode}:${anime.title}`} anime={isGeneralMode ? '' : anime.title} mode={isGeneralMode ? 'mixed' : 'series'} scenes={scenes} onUseClip={useSakugabooruClip} onAutoSelectClips={autoSelectSakugabooruClips} onClearDuplicateClips={clearRepeatedSakugabooruClips} autoSearch={false} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
           <div className="visual-grid">{scenes.map((scene) => {
             const loading = false;
             return <article className="visual-card" key={scene.id} aria-busy={loading}><div className="visual-preview">{scene.videoUrl
@@ -1910,7 +2040,7 @@ function App() {
         </section>}
         {imagesValidated && <section id="production-step-done" className={`wizard-step ${wizardStep === 'done' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 04 / RENDU FINAL</span><h2>{videoUrl ? 'Votre vidéo est prête' : 'Rendu et ambiance sonore'}</h2>
-          <p className="step-intro">Le rendu reprend le clip attaché à chaque scène dans l’ordre du storyboard, sans remplacer une scène par une autre et sans recycler un extrait. La liste ci-dessous garde la correspondance entre chaque phrase et sa source vidéo.</p>
+          <p className="step-intro">{isGeneralMode ? 'MODE GÉNÉRAL · le montage réunit des extraits variés à titre d’illustration ; le fil conducteur reste la qualité de l’enseignement, sans série unique.' : 'Le rendu reprend le clip attaché à chaque scène dans l’ordre du storyboard, sans remplacer une scène par une autre et sans recycler un extrait.'} La liste ci-dessous garde la correspondance entre chaque phrase et sa source vidéo.</p>
           <div className="render-source-list" aria-label="Correspondance entre la narration et les clips source">{scenes.map((scene) => <div className="render-source-row" key={scene.id}><b>{String(scene.id).padStart(2, '0')} · {scene.narration || scene.title}</b>{scene.videoSourceUrl && scene.videoSource?.startsWith('youtube') ? <a href={scene.videoSourceUrl} target="_blank" rel="noreferrer">YouTube{scene.videoLicense === 'creativeCommon' ? ' · Creative Commons' : ''} · {Number(scene.videoStartSeconds || 0).toFixed(1)}–{Number(scene.videoEndSeconds || 0).toFixed(1)} s</a> : <small>{scene.videoSource === 'sakugabooru' ? 'Sakugabooru · droits non vérifiés' : scene.videoUrl ? 'Clip importé' : 'Aucun clip associé'}</small>}</div>)}</div>
           <p className="step-intro">La musique entre doucement puis fond avant la fin de la narration. Son niveau démarre à 8 % ; ajustez-le ici avant le rendu vidéo.</p>
           <label className="music-control">Niveau de la musique de fond <span>{Math.round(musicVolume * 100)} %</span><input type="range" min="0" max="20" step="1" value={Math.round(musicVolume * 100)} onChange={(event) => setMusicVolume(Number(event.target.value) / 100)} aria-label="Volume de la musique de fond" /></label>

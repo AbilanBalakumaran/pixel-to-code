@@ -43,6 +43,16 @@ test('normalizeManifest turns a local imported clip into a token-protected HTTPS
   assert.equal(sceneMediaKey(JOB_ID, MEDIA_ID), `render-jobs/${JOB_ID}/media/${MEDIA_ID}`);
 });
 
+test('normalizeManifest preserves supported camera motion and replaces arbitrary motion values', () => {
+  const { manifest } = normalizeManifest({ scenes: [
+    { id: 'scene-pan', videoUrl: 'https://media.example.test/clip.mp4', motion: 'pan-left' },
+    { id: 'scene-invalid', videoUrl: 'https://media.example.test/other.mp4', motion: "x=evil;$(touch /tmp/pwned)" },
+  ] }, new Request('https://forumforge.pages.dev/api/render/jobs'), JOB_ID, TOKEN);
+
+  assert.equal(manifest.scenes[0].motion, 'pan-left');
+  assert.equal(manifest.scenes[1].motion, 'zoom-in');
+});
+
 test('normalizeManifest still rejects blob URLs that were not registered as uploaded media', () => {
   assert.throws(() => normalizeManifest({ scenes: [{ videoUrl: 'blob:https://local/clip' }] }, new Request('https://forumforge.pages.dev'), JOB_ID, TOKEN), /aucun média HTTPS/);
 });

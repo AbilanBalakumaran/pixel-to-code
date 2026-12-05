@@ -388,6 +388,77 @@ test('analysis rejects an inadequate revision rather than padding it by repeatin
   assert.equal(body.analysis.script, '');
 });
 
+test('personal-growth analysis accepts no article and keeps scene references illustrative rather than factual', async () => {
+  let callCount = 0;
+  const prompts = [];
+  const response = await withFetch(async (_url, options) => {
+    callCount++;
+    const prompt = JSON.parse(options.body).contents[0].parts[0].text;
+    prompts.push(prompt);
+    const payload = callCount === 1
+      ? { anime: 'Naruto', angle: 'Grow through setbacks', ideas: [], tensions: [], script: 'A short opening.', suggestedTitle: 'Naruto and the Practice of Resilience' }
+      : { script: uniqueScript(minimumNarrationWords(45)) };
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(payload) }] } }] });
+  }, () => analyze({ request: request('/api/analyze', { anime: 'Naruto', durationSeconds: 45, sources: [], editorialTheme: 'resilience' }), env: { GEMINI_API_KEY: 'test-key' } }));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.analysis.anime, 'Naruto');
+  assert.ok(countScriptWords(body.analysis.script) >= minimumNarrationWords(45));
+  assert.equal(callCount, 2);
+  assert.match(prompts[0], /EDITORIAL TOPIC: Échouer sans se définir par l’échec/);
+  assert.match(prompts[0], /Do not invent or require exact episode, chapter, quote, timecode, or scene references/);
+  assert.match(prompts[0], /Anime clips in the finished video are illustrative mood and theme only/);
+  assert.doesNotMatch(prompts[0], /SOURCE EXCERPTS:/);
+  assert.match(prompts[1], /EDITORIAL TOPIC AND GUARDRAILS/);
+  assert.match(prompts[1], /Do not invent or require exact episode, chapter, quote, timecode, or scene references/);
+});
+
+test('general personal-growth mode needs no anime and keeps teaching independent from varied anime illustrations', async () => {
+  let callCount = 0;
+  const prompts = [];
+  const response = await withFetch(async (_url, options) => {
+    callCount++;
+    prompts.push(JSON.parse(options.body).contents[0].parts[0].text);
+    const payload = callCount === 1
+      ? { anime: 'Naruto', angle: 'A practical lesson about courage', ideas: [], tensions: [], script: 'A short opening.', suggestedTitle: 'How to Act While Fear Is Still There' }
+      : { script: uniqueScript(minimumNarrationWords(45)) };
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(payload) }] } }] });
+  }, () => analyze({ request: request('/api/analyze', { anime: '', contentMode: 'general', durationSeconds: 45, sources: [], editorialTheme: 'courage' }), env: { GEMINI_API_KEY: 'test-key' } }));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.analysis.anime, 'Anime mixte');
+  assert.equal(callCount, 2);
+  assert.match(prompts[0], /not an analysis of one anime/i);
+  assert.match(prompts[0], /quality of its teaching at the center/i);
+  assert.match(prompts[0], /multiple unrelated series/i);
+  assert.match(prompts[0], /educational value must stand on its own/i);
+  assert.match(prompts[0], /EDITORIAL TOPIC: Agir malgré la peur/);
+  assert.match(prompts[1], /Keep the teaching central and self-contained/);
+  assert.match(prompts[1], /multiple unrelated series/);
+});
+
+test('thematic generation rejects an unknown theme, a missing anime, and mixed article sources', async () => {
+  const cases = [
+    [{ anime: 'Naruto', sources: [], editorialTheme: 'not-a-theme' }, /n’est pas reconnu/i],
+    [{ anime: '', sources: [], editorialTheme: 'courage' }, /Choisissez un anime/i],
+    [{ anime: 'Naruto', sources: [{ title: 'A Naruto article', excerpt: 'Text' }], editorialTheme: 'courage' }, /soit un article, soit/i],
+    [{ anime: 'Naruto', sources: [] }, /au moins une source/i],
+  ];
+  for (const [payload, errorPattern] of cases) {
+    const response = await analyze({ request: request('/api/analyze', payload), env: { GEMINI_API_KEY: 'test-key' } });
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, errorPattern);
+  }
+});
+
+test('thematic generation does not use an unrelated demo script without a configured AI provider', async () => {
+  const response = await analyze({ request: request('/api/analyze', { anime: 'One Piece', sources: [], editorialTheme: 'purpose' }), env: {} });
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.match(body.error, /nécessite un fournisseur IA configuré/i);
+  assert.equal(body.analysis, undefined);
+});
+
 test('demo mode reports when it lacks enough distinct narration for a long duration', async () => {
   const response = await analyze({ request: request('/api/analyze', { anime: 'Naruto', durationSeconds: 300, sources: [{ title: 'Naruto debate', excerpt: 'A source excerpt' }] }), env: {} });
   const body = await response.json();
