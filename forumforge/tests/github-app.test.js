@@ -39,22 +39,39 @@ for (const format of ['pkcs1', 'pkcs8']) {
   });
 }
 
-test('dispatchRenderWorkflow accepts a PKCS8 secret with escaped newlines', async () => {
+test('dispatchRenderWorkflow accepte une clé PEM dont les retours à la ligne sont échappés', async () => {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const key = pem('PRIVATE KEY', privateKey.export({ type: 'pkcs8', format: 'der' })).replaceAll('\n', '\\n');
+  const escapedPem = pem('PRIVATE KEY', privateKey.export({ type: 'pkcs8', format: 'der' })).replaceAll('\n', '\\n');
   const originalFetch = globalThis.fetch;
-  let calls = 0;
-  globalThis.fetch = async () => {
-    calls += 1;
-    return calls === 1 ? Response.json({ token: 'installation-token' }) : new Response(null, { status: 204 });
-  };
+  globalThis.fetch = async (url) => String(url).includes('/access_tokens')
+    ? Response.json({ token: 'installation-token' })
+    : new Response(null, { status: 204 });
   try {
-    await assert.doesNotReject(dispatchRenderWorkflow({
+    await assert.doesNotReject(() => dispatchRenderWorkflow({
       GITHUB_APP_ID: '12345',
-      GITHUB_APP_PRIVATE_KEY: key,
+      GITHUB_APP_PRIVATE_KEY: escapedPem,
       GITHUB_APP_INSTALLATION_ID: '67890',
       GITHUB_REPOSITORY: 'AbilanBalakumaran/pixel-to-code',
-    }, 'test-job-escaped'));
+    }, 'escaped-key-job'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('dispatchRenderWorkflow accepte aussi les doubles retours à la ligne échappés', async () => {
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const doubleEscapedPem = pem('PRIVATE KEY', privateKey.export({ type: 'pkcs8', format: 'der' })).replaceAll('\n', '\\\\n');
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => String(url).includes('/access_tokens')
+    ? Response.json({ token: 'installation-token' })
+    : new Response(null, { status: 204 });
+  try {
+    await assert.doesNotReject(() => dispatchRenderWorkflow({
+      GITHUB_APP_ID: '12345',
+      GITHUB_APP_PRIVATE_KEY: doubleEscapedPem,
+      GITHUB_APP_INSTALLATION_ID: '67890',
+      GITHUB_REPOSITORY: 'AbilanBalakumaran/pixel-to-code',
+    }, 'double-escaped-key-job'));
   } finally {
     globalThis.fetch = originalFetch;
   }

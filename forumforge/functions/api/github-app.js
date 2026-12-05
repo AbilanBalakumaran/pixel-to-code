@@ -19,6 +19,25 @@ function pemToBytes(pem) {
   return Uint8Array.from(raw, (character) => character.charCodeAt(0));
 }
 
+function normalizePrivateKeyPem(value) {
+  let pem = String(value || '')
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .replace(/^\uFEFF/, '');
+  // Cloudflare dashboard/API exports can contain one or several literal
+  // backslashes before n/r instead of real PEM line breaks.
+  pem = pem.replace(/\\+r\\+n/g, '\n').replace(/\\+n/g, '\n').replace(/\\+r/g, '\r');
+  // Accept a secret that was accidentally stored as base64(text PEM), while
+  // still keeping the private key entirely server-side.
+  if (!/-----BEGIN (?:RSA )?PRIVATE KEY-----/.test(pem)) {
+    try {
+      const decoded = atob(pem.replace(/\s/g, ''));
+      if (/-----BEGIN (?:RSA )?PRIVATE KEY-----/.test(decoded)) pem = decoded;
+    } catch { /* the normal PEM path below will report a useful error */ }
+  }
+  return pem;
+}
+
 function derLength(length) {
   if (length < 0x80) return Uint8Array.of(length);
   const bytes = [];
@@ -48,8 +67,7 @@ function pkcs1ToPkcs8(pkcs1) {
 
 async function appJwt(env) {
   if (!env.GITHUB_APP_ID || !env.GITHUB_APP_PRIVATE_KEY) throw new Error('GITHUB_APP_ID et GITHUB_APP_PRIVATE_KEY sont requis.');
-  const pem = normalizePem(env.GITHUB_APP_PRIVATE_KEY);
-  if (!/-----BEGIN (?:RSA )?PRIVATE KEY-----/.test(pem)) throw new Error('GITHUB_APP_PRIVATE_KEY doit être une clé privée RSA PEM (PKCS#1 ou PKCS#8).');
+  const pem = normalizePrivateKeyPem(env.GITHUB_APP_PRIVATE_KEY);
   let keyBytes = pemToBytes(pem);
   if (/-----BEGIN RSA PRIVATE KEY-----/.test(pem)) keyBytes = pkcs1ToPkcs8(keyBytes);
   const header = base64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
@@ -86,16 +104,21 @@ async function responseDetail(response) {
   }
 }
 
-export async function dispatchRenderWorkflow(env, jobId) {
+export async function dispatchWorkflow(env, workflowName, inputs = {}) {
   const repository = String(env.GITHUB_REPOSITORY || '').trim();
-  const workflow = String(env.GITHUB_WORKFLOW_FILE || 'forumforge-render.yml').trim();
+  const workflow = String(workflowName || '').trim();
   const ref = String(env.GITHUB_DEFAULT_REF || 'main').trim();
   if (!/^[^/]+\/[^/]+$/.test(repository)) throw new Error('GITHUB_REPOSITORY doit être owner/repository.');
+  if (!/^[A-Za-z0-9._/-]+\.yml$/.test(workflow)) throw new Error('Le fichier workflow GitHub est invalide.');
   const token = await installationToken(env);
   const response = await fetch(`https://api.github.com/repos/${repository}/actions/workflows/${encodeURIComponent(workflow)}/dispatches`, {
     method: 'POST', headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json', 'User-Agent': 'ForumForge-renderer' },
-    body: JSON.stringify({ ref, inputs: { job_id: jobId } }),
+    body: JSON.stringify({ ref, inputs }),
   });
   if (!response.ok) throw new Error(`Déclenchement GitHub Actions ${response.status}${await responseDetail(response)}`);
   return { repository, workflow, ref };
+}
+
+export async function dispatchRenderWorkflow(env, jobId) {
+  return dispatchWorkflow(env, String(env.GITHUB_WORKFLOW_FILE || 'forumforge-render.yml').trim(), { job_id: jobId });
 }

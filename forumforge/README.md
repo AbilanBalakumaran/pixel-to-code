@@ -2,7 +2,7 @@
 
 ForumForge est un studio web qui transforme des échanges publics sur un anime en script vidéo, voix off et montage horizontal.
 
-L’utilisateur choisit un anime et un article, relit le script, génère la narration puis exporte une vidéo `.webm` horizontale avec les images liées à cet anime. Le script et les images restent conservés dans le stockage local du navigateur ; la voix off doit être régénérée après un rechargement.
+L’utilisateur choisit un anime et un article, relit le script, génère la narration puis exporte une vidéo horizontale à partir de clips vidéo muets. Les images de secours, la recherche d’images et les miniatures ne font plus partie du pipeline de rendu final. Le script et l’état de production restent conservés dans le stockage local du navigateur ; la voix off doit être régénérée après un rechargement.
 
 ## Démarrage
 
@@ -44,15 +44,15 @@ Les secrets de production doivent être injectés via les variables secrètes du
 
 ## Rendu asynchrone GitHub Actions
 
-Le bouton **Rendre sur GitHub Actions** dépose la piste audio et le manifeste dans R2, déclenche le workflow FFmpeg via une GitHub App et récupère le MP4 terminé même après fermeture de l’onglet. Le rendu local reste disponible pour les clips importés qui ne possèdent pas d’URL HTTPS publique. La liste complète des bindings, secrets, quotas et étapes de fusion se trouve dans [`docs/async-render.md`](docs/async-render.md).
+Le bouton **Rendre sur GitHub Actions** dépose la piste audio, les clips et le manifeste dans R2, déclenche le workflow FFmpeg via une GitHub App puis rend immédiatement la main à l’interface. Le job continue après fermeture de l’onglet ; son statut est conservé dans l’historique et la vidéo terminée est récupérée lors de la prochaine ouverture. Le rendu local reste disponible pour les clips importés et continue lorsque l’utilisateur change d’onglet, tant que le navigateur conserve la page. Pour une fermeture ou une navigation complète, utiliser le rendu GitHub Actions. La liste complète des bindings, secrets, quotas et étapes de fusion se trouve dans [`docs/async-render.md`](docs/async-render.md).
 
-## Narration et rythme des images
+## Narration et rythme des clips
 
 La narration est écrite pour le public, sans titres d’étapes. Le nettoyage partagé retire aussi les titres des anciens scripts (`HOOK`, `CONCLUSION`, titres Markdown, etc.), mais conserve les transitions complètes comme « In conclusion, what would you choose? ».
 
 Chaque phrase devient un plan. Les fragments de trois mots ou moins sont rattachés à la phrase suivante, ou au plan précédent s’ils sont en fin de texte. Pour mesurer les coupes, le navigateur demande une piste TTS par groupe, avec deux requêtes simultanées maximum. Cela consomme plus de requêtes Gemini qu’une narration unique. Un compteur affiche la progression ; les phrases déjà générées sont mises en cache pendant la session, y compris après une erreur, pour éviter de les refacturer lors d’une nouvelle tentative.
 
-Les pistes sont assemblées en WAV avec leurs durées mesurées. Le rendu suit l’horloge audio et n’étire plus cinq plans fixes. Chaque image reçoit un zoom, un dézoom ou un déplacement doux, avec cadrage sans bord noir. Les mouvements sont présents dans le fichier exporté, pas seulement dans l’interface. Modifier le script invalide la voix et oblige à la régénérer pour conserver la synchronisation.
+Les pistes sont assemblées en WAV avec leurs durées mesurées. Le rendu suit l’horloge audio et n’étire plus cinq plans fixes : chaque phrase exige un clip vidéo et les clips distincts sont enchaînés sans boucle. Modifier le script invalide la voix et oblige à la régénérer pour conserver la synchronisation.
 
 ## Déploiement Cloudflare Pages
 

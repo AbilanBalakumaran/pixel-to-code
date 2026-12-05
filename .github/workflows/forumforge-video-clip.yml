@@ -1,0 +1,96 @@
+name: ForumForge YouTube clip
+on:
+  workflow_dispatch:
+    inputs:
+      jobId:
+        description: Clip job id returned by Cloudflare Pages
+        required: true
+        type: string
+      sceneId:
+        description: Storyboard scene id
+        required: true
+        type: string
+      youtubeUrl:
+        description: HTTPS YouTube URL
+        required: true
+        type: string
+      startSeconds:
+        description: Start time in seconds
+        required: true
+        type: string
+      endSeconds:
+        description: End time in seconds
+        required: true
+        type: string
+      callbackUrl:
+        description: Cloudflare callback URL
+        required: true
+        type: string
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      JOB_ID: ${{ inputs.jobId }}
+      SCENE_ID: ${{ inputs.sceneId }}
+      YOUTUBE_URL: ${{ inputs.youtubeUrl }}
+      START_SECONDS: ${{ inputs.startSeconds }}
+      END_SECONDS: ${{ inputs.endSeconds }}
+      CALLBACK_URL: ${{ inputs.callbackUrl }}
+      CALLBACK_SECRET: ${{ secrets.FORUMFORGE_CALLBACK_SECRET }}
+    steps:
+      - name: Install yt-dlp and FFmpeg
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg python3-pip
+          python3 -m pip install --disable-pip-version-check --no-cache-dir yt-dlp
+      - name: Validate extraction window
+        run: |
+          set -euo pipefail
+          test -n "$CALLBACK_URL" && test -n "$CALLBACK_SECRET" && test -n "$YOUTUBE_URL"
+          python3 - <<'PY'
+          import os
+          start = float(os.environ['START_SECONDS'])
+          end = float(os.environ['END_SECONDS'])
+          if start < 0 or end <= start or end - start > 30:
+              raise SystemExit('Invalid clip window')
+          PY
+      - name: Download selected YouTube segment
+        run: |
+          set -euo pipefail
+          yt-dlp \
+            --no-playlist \
+            --download-sections "*${START_SECONDS}-${END_SECONDS}" \
+            --force-keyframes-at-cuts \
+            --merge-output-format mp4 \
+            --no-part \
+            -f 'bv*[height<=720]+ba/b[height<=720]/b' \
+            -o source.%(ext)s \
+            "$YOUTUBE_URL"
+          source_file=$(find . -maxdepth 1 -type f -name 'source.*' ! -name 'source.webm' | head -n 1)
+          test -n "$source_file"
+          ffmpeg -y -loglevel error -ss 0 -i "$source_file" -t "$(awk -v s="$START_SECONDS" -v e="$END_SECONDS" 'BEGIN { printf "%.3f", e-s }')" \
+            -an -vf 'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=black,format=yuv420p' \
+            -c:v libvpx-vp9 -crf 34 -b:v 0 -deadline good -cpu-used 4 -row-mt 1 clip.webm
+          test -s clip.webm
+      - name: Upload WebM and mark complete
+        run: |
+          set -euo pipefail
+          curl --fail --retry 3 -X POST \
+            -H "X-Render-Callback: $CALLBACK_SECRET" \
+            -H 'Content-Type: video/webm' \
+            --data-binary @clip.webm \
+            "$CALLBACK_URL"
+      - name: Mark failed when a step fails
+        if: failure()
+        run: |
+          if [ -n "${CALLBACK_URL:-}" ] && [ -n "${CALLBACK_SECRET:-}" ]; then
+            curl -sS --fail-with-body -X PATCH \
+              -H "X-Render-Callback: $CALLBACK_SECRET" \
+              -H 'Content-Type: application/json' \
+              --data '{"status":"failed","error":"Extraction YouTube/FFmpeg échouée."}' \
+              "$CALLBACK_URL" || true
+          fi

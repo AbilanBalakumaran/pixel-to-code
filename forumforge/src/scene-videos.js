@@ -23,9 +23,7 @@ export function isSceneVideoTimeStalled(previousTime, nextTime, thresholdSeconds
 }
 
 export function calculateSequentialVideoPlaybackRate(sourceDuration, targetDuration) {
-  // Do not accelerate a long source clip just to make it fill a shot. The
-  // renderer trims it at the shot boundary instead; every clip stays exactly
-  // at the requested 1.25x speed.
+  // Do not accelerate a long source clip just to make it fill a shot.
   return MIN_SCENE_VIDEO_PLAYBACK_RATE;
 }
 
@@ -99,24 +97,29 @@ export function attachSceneVideo(scene, videoUrl, file = {}) {
   };
 }
 
-export function attachYoutubeClip(scene, videoUrl, { sourceUrl = '', start = 0, end = 0, score = 0 } = {}) {
+export function attachYoutubeClip(scene, videoUrl, options = {}) {
+  const jobId = String(options.jobId || '');
+  const sourceUrl = String(options.youtubeUrl || options.sourceUrl || '');
+  const start = Number(options.startSeconds ?? options.start ?? 0);
+  const end = Number(options.endSeconds ?? options.end ?? 0);
   return {
     ...scene,
-    videoUrl,
-    videoFilename: 'forumforge-youtube-clip.webm',
+    videoUrl: String(videoUrl || ''),
+    videoFilename: `YouTube-${jobId || 'clip'}.webm`.slice(0, 180),
     videoMimeType: 'video/webm',
-    videoSource: 'youtube-gemini',
-    videoClipId: '',
+    videoSource: jobId ? 'youtube-cloud' : 'youtube-gemini',
+    videoClipId: jobId,
     videoSourceUrl: sourceUrl,
     videoPageUrl: sourceUrl,
-    videoStart: Number(start),
-    videoEnd: Number(end),
-    videoMatchScore: Number(score),
+    videoStartSeconds: start,
+    videoEndSeconds: end,
+    videoStart: start,
+    videoEnd: end,
+    videoMatchScore: Number(options.score || 0),
     videoRightsConfirmed: true,
     videoRightsStatus: 'droits confirmés par l’utilisateur',
   };
 }
-
 export function attachSakugabooruClip(scene, clip, mediaUrl, { rightsConfirmed = true } = {}) {
   return {
     ...scene,
@@ -183,6 +186,8 @@ export function clearSceneVideo(scene) {
     videoRightsStatus: '',
     videoStart: 0,
     videoEnd: 0,
+    videoStartSeconds: 0,
+    videoEndSeconds: 0,
     videoMatchScore: 0,
   };
 }
@@ -213,8 +218,37 @@ export function safeSceneVideo(scene) {
   return { ...scene, videoUrl: videoUrl.startsWith('blob:') || videoUrl.startsWith('data:') ? '' : videoUrl };
 }
 
+export function hasSceneVideo(scene) {
+  return Boolean(scene?.videoUrl);
+}
+
 export function hasSceneVisual(scene) {
   return Boolean(scene?.videoUrl || scene?.imageUrl);
+}
+
+export async function preloadSceneVideos(scenes, loadVideo, concurrency = 4) {
+  const visuals = new Array(scenes.length).fill(null);
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < scenes.length) {
+      const index = cursor++;
+      const scene = scenes[index];
+      if (!scene?.videoUrl) continue;
+      try {
+        const video = await loadVideo(scene.videoUrl);
+        if (video && video.videoWidth > 0 && video.videoHeight > 0) {
+          const clipKey = scene.videoSource === 'sakugabooru' && scene.videoClipId
+            ? `sakugabooru:${scene.videoClipId}`
+            : `url:${scene.videoUrl}`;
+          visuals[index] = { kind: 'video', media: video, clipKey };
+        }
+      } catch { /* collect all missing clips below */ }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, concurrency), scenes.length) }, worker));
+  const missing = scenes.filter((_, index) => !visuals[index]);
+  if (missing.length) throw new Error(`Extrait vidéo introuvable pour ${missing.map((scene) => scene.title || `plan ${scene.id}`).join(', ')}. Réimportez chaque clip ou choisissez un autre extrait.`);
+  return visuals;
 }
 
 export async function preloadSceneVisuals(scenes, loadImage, loadVideo, concurrency = 4) {

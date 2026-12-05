@@ -2,7 +2,6 @@ const JOB_PREFIX = 'render-jobs/';
 const MAX_MANIFEST_BYTES = 700_000;
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 const MAX_SCENE_VIDEO_BYTES = 100 * 1024 * 1024;
-const MAX_SCENE_IMAGE_BYTES = 20 * 1024 * 1024;
 const DEFAULT_MAX_JOBS_PER_DAY = 20;
 const DEFAULT_MAX_STORAGE_BYTES = 8 * 1024 * 1024 * 1024;
 
@@ -27,7 +26,7 @@ export function randomToken() {
 }
 
 export function safeId(value) { return /^[a-z0-9-]{16,80}$/i.test(String(value || '')); }
-export function safeMediaId(value) { return /^\d{1,3}\.(?:jpg|jpeg|png|webp|gif|mp4|webm|mov|m4v|ogv)$/i.test(String(value || '')); }
+export function safeMediaId(value) { return /^\d{1,3}\.(?:mp4|webm|mov|m4v|ogv)$/i.test(String(value || '')); }
 export function constantTimeEqual(left, right) {
   const a = String(left || ''); const b = String(right || '');
   if (a.length !== b.length) return false;
@@ -54,9 +53,8 @@ function publicUrl(value) {
 
 function mediaExtension(kind, contentType) {
   const type = String(contentType || '').toLowerCase().split(';')[0];
-  const extensions = kind === 'video'
-    ? { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/x-m4v': 'm4v', 'video/ogg': 'ogv' }
-    : { 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
+  if (kind !== 'video') return '';
+  const extensions = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/x-m4v': 'm4v', 'video/ogg': 'ogv' };
   return extensions[type] || '';
 }
 
@@ -65,24 +63,22 @@ export function normalizeManifest(body, request, id, token) {
   if (!scenes.length) throw new Error('Au moins une scène est requise.');
   const uploads = [];
   const normalizedScenes = scenes.map((scene, index) => {
-    let imageUrl = publicUrl(scene?.imageUrl);
     let videoUrl = publicUrl(scene?.videoUrl);
-    const kind = ['image', 'video'].includes(scene?.uploadKind) ? scene.uploadKind : '';
+    const kind = scene?.uploadKind === 'video' ? 'video' : '';
     if (kind) {
       const contentType = String(scene?.uploadContentType || '').toLowerCase().split(';')[0];
       const extension = mediaExtension(kind, contentType);
       if (!extension) throw new Error(`Type de média importé invalide pour la scène ${index + 1}.`);
       const mediaId = `${index}.${extension}`;
       const key = sceneMediaKey(id, mediaId);
-      const maxBytes = kind === 'video' ? MAX_SCENE_VIDEO_BYTES : MAX_SCENE_IMAGE_BYTES;
+      const maxBytes = MAX_SCENE_VIDEO_BYTES;
       uploads.push({ sceneIndex: index, mediaId, key, kind, contentType, maxBytes, uploaded: false });
       const url = sceneMediaUrl(request, id, mediaId, token);
-      if (kind === 'video') videoUrl = url;
-      else imageUrl = url;
+      videoUrl = url;
     }
-    if (!imageUrl && !videoUrl) throw new Error(`La scène ${index + 1} ne contient aucun média HTTPS ni média importé.`);
+    if (!videoUrl) throw new Error(`La scène ${index + 1} ne contient aucun média HTTPS : un clip vidéo est requis.`);
     const seconds = Math.min(60, Math.max(0.2, Number(scene?.seconds || scene?.duration || 4)));
-    return { id: String(scene?.id ?? index + 1).slice(0, 80), seconds, motion: String(scene?.motion || 'zoom-in').slice(0, 30), imageUrl, videoUrl, narration: String(scene?.narration || '').slice(0, 2000) };
+    return { id: String(scene?.id ?? index + 1).slice(0, 80), seconds, videoUrl, narration: String(scene?.narration || '').slice(0, 2000) };
   });
   const manifest = {
     version: 1,
@@ -122,4 +118,4 @@ export async function enforceQuota(env) {
   if (storage >= maxStorage) throw new Error('Le quota de stockage temporaire R2 est atteint.');
 }
 
-export { MAX_AUDIO_BYTES, MAX_SCENE_IMAGE_BYTES, MAX_SCENE_VIDEO_BYTES };
+export { MAX_AUDIO_BYTES, MAX_SCENE_VIDEO_BYTES };

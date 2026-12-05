@@ -86,7 +86,8 @@ export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], 
       const similarity = selected.reduce((maximum, previous) => Math.max(maximum, chillTagSimilarity(candidate.clip, previous)), 0);
       return { candidate, category, similarity };
     }).filter((entry) => entry.category && entry.similarity <= MAX_TAG_SIMILARITY)
-      .sort((a, b) => b.candidate.relevance - a.candidate.relevance
+      .sort((a, b) => (Number(a.candidate.clip.randomOrder) || 0) - (Number(b.candidate.clip.randomOrder) || 0)
+        || b.candidate.relevance - a.candidate.relevance
         || a.similarity - b.similarity
         || (Number(b.candidate.clip.score) || 0) - (Number(a.candidate.clip.score) || 0)
         || String(a.candidate.clip.id).localeCompare(String(b.candidate.clip.id)));
@@ -97,7 +98,8 @@ export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], 
       const similarity = selected.reduce((maximum, previous) => Math.max(maximum, chillTagSimilarity(candidate.clip, previous)), 0);
       return { candidate, category: candidate.options[0], similarity };
     }).filter((entry) => entry.category && (allowNearDuplicates || entry.similarity <= MAX_TAG_SIMILARITY))
-      .sort((a, b) => b.candidate.relevance - a.candidate.relevance
+      .sort((a, b) => (Number(a.candidate.clip.randomOrder) || 0) - (Number(b.candidate.clip.randomOrder) || 0)
+        || b.candidate.relevance - a.candidate.relevance
         || a.similarity - b.similarity
         || (Number(b.candidate.clip.score) || 0) - (Number(a.candidate.clip.score) || 0)
         || String(a.candidate.clip.id).localeCompare(String(b.candidate.clip.id)));

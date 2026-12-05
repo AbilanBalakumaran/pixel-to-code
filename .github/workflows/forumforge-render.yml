@@ -27,7 +27,7 @@ jobs:
           curl --fail --retry 3 -H "X-Render-Callback: $CALLBACK_SECRET" "$APP_URL/api/render/jobs/$JOB_ID" -o job.json
           curl --fail --retry 3 -H "X-Render-Callback: $CALLBACK_SECRET" "$APP_URL/api/render/jobs/$JOB_ID/input" -o audio.wav
           jq -e '.manifest.scenes | length > 0' job.json >/dev/null
-          jq -r '.manifest.scenes[] | [.seconds, .imageUrl, .videoUrl] | @tsv' job.json > scenes.tsv
+          jq -r '.manifest.scenes[] | [.seconds, .videoUrl] | @tsv' job.json > scenes.tsv
       - name: Render scenes with FFmpeg
         run: |
           set -euo pipefail
@@ -37,19 +37,13 @@ jobs:
           mkdir -p media
           : > concat.txt
           index=0
-          while IFS=$'\t' read -r seconds image_url video_url; do
+          while IFS=$'\t' read -r seconds video_url; do
             index=$((index + 1))
-            url="$image_url"
-            if [ -n "$video_url" ]; then url="$video_url"; fi
+            url="$video_url"
             test -n "$url"
             media_path="${url%%\?*}"
-            ext=jpg
-            if [ -n "$video_url" ]; then
-              ext=mp4
-              case "$media_path" in *.webm) ext=webm;; esac
-            else
-              case "$media_path" in *.png|*.jpeg|*.webp|*.gif) ext=jpg;; esac
-            fi
+            ext=mp4
+            case "$media_path" in *.webm) ext=webm;; *.mov) ext=mov;; *.m4v) ext=m4v;; *.ogv) ext=ogv;; esac
             file="media/$index.$ext"
             curl --fail --location --retry 3 --max-time 60 "$url" -o "$file"
             if [ "$ext" = jpg ]; then

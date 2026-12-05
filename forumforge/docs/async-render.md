@@ -15,10 +15,11 @@ bucket_name = "forumforge-renders"
 Variables/secrets à configurer :
 
 - `GITHUB_APP_ID` : identifiant numérique de la GitHub App.
-- `GITHUB_APP_PRIVATE_KEY` : clé privée PEM de la GitHub App, en secret Pages.
+- `GITHUB_APP_PRIVATE_KEY` : clé privée PEM de la GitHub App, en secret Pages. Les PEM dont les retours à la ligne sont encodés en `\\n` sont acceptés ; ne pas ajouter d’espaces ou de guillemets superflus.
 - `GITHUB_APP_INSTALLATION_ID` : installation de l’App sur le dépôt privé.
 - `GITHUB_REPOSITORY` : `owner/repository`.
 - `GITHUB_WORKFLOW_FILE` : `forumforge-render.yml` (optionnel, cette valeur est la valeur par défaut).
+- `GITHUB_VIDEO_CLIP_WORKFLOW_FILE` : `forumforge-video-clip.yml` (optionnel, valeur par défaut pour les clips YouTube).
 - `GITHUB_DEFAULT_REF` : `main` (optionnel).
 - `RENDER_CALLBACK_SECRET` : chaîne aléatoire longue, partagée uniquement avec le secret GitHub homonyme.
 - `RENDER_MAX_JOBS_PER_DAY` : plafond préventif, par exemple `20`.
@@ -37,12 +38,20 @@ Créer dans les secrets Actions :
 
 Le callback est accepté uniquement par l’en-tête `X-Render-Callback`; le token propre au job reste destiné au navigateur et aux URLs de suivi.
 
+## Extraction de clips YouTube
+
+Depuis le storyboard, l’extraction cloud crée un job `video-clip-jobs/{jobId}/` et déclenche `.github/workflows/forumforge-video-clip.yml`. Le workflow installe `yt-dlp` et FFmpeg, télécharge uniquement la fenêtre sélectionnée (30 secondes maximum), encode un WebM VP9 avec audio Opus, puis envoie le fichier à `/api/video-clips/{jobId}/result`. Pages vérifie le secret, stocke le fichier dans `RENDER_BUCKET` et fournit au storyboard une URL `/media?token=...` protégée.
+
+Le workflow vidéo doit être disponible sur la branche de référence et ses six inputs `jobId`, `sceneId`, `youtubeUrl`, `startSeconds`, `endSeconds` et `callbackUrl` doivent rester inchangés. L’utilisateur doit confirmer dans l’interface qu’il dispose des droits nécessaires avant la création du job ; cette confirmation est validée côté serveur et n’est jamais remplacée par un simple contrôle client.
+
 ## Déploiement contrôlé
 
 1. Installer les dépendances puis exécuter `npm test` et `npm run build` depuis `forumforge/`.
-2. Relire `git diff` et pousser `feat/async-video-render-github-actions`.
+2. Relire `git diff` et pousser la branche de fonctionnalité active.
 3. Fusionner la branche vers `main` uniquement après revue. Cette fusion active le workflow sur GitHub et doit donc être explicitement approuvée.
 4. Configurer les secrets Pages et Actions, puis déployer Pages avec `npm run build` et `dist` depuis `forumforge/`.
 5. Tester un rendu de 20 secondes : création du job, fermeture de l’onglet, suivi depuis une nouvelle session, puis téléchargement du MP4.
 
-Les objets R2 sont préfixés par `render-jobs/{jobId}/`. Prévoir une règle de cycle de vie R2 pour supprimer les jobs et résultats après 24 à 72 heures. Le garde-fou applicatif bloque les créations quotidiennes et le stockage estimé, mais ne remplace pas une règle de cycle de vie ni la surveillance du quota GitHub.
+Le rendu local ne s’arrête plus lorsque l’utilisateur change d’onglet : `MediaRecorder`, l’horloge audio et les clips continuent autant que le navigateur conserve la page. Une navigation complète vers une autre URL ou la fermeture définitive de l’onglet détruit le contexte local ; dans ce cas, utiliser le rendu GitHub Actions, conçu pour continuer sans la page.
+
+Les objets R2 sont préfixés par `render-jobs/{jobId}/` pour les rendus et `video-clip-jobs/{jobId}/` pour les clips. Prévoir une règle de cycle de vie R2 pour supprimer les jobs et résultats après 24 à 72 heures. Le garde-fou applicatif bloque les créations quotidiennes et le stockage estimé, mais ne remplace pas une règle de cycle de vie ni la surveillance du quota GitHub.

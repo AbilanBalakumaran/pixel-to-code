@@ -45,7 +45,7 @@ export default function SakugabooruClipSearch({ anime, scenes, onUseClip, onAuto
       const body = await response.json().catch(() => ({}));
       if (epoch !== searchEpoch.current) return;
       if (!response.ok) throw new Error(body.error || `Recherche impossible (${response.status}).`);
-      const results = Array.isArray(body.clips) ? body.clips : [];
+      const results = (Array.isArray(body.clips) ? body.clips : []).map((clip) => ({ ...clip, randomOrder: Math.random() }));
       setClips(results);
       setRotatedClipIdsByScene({});
       setSuccessfulSearchEpoch(epoch);
