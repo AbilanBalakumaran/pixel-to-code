@@ -4,7 +4,7 @@ import './styles.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, preserveSceneImages } from './scene-images.js';
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
-import { attachSceneVideo, attachSakugabooruClip, attachYoutubeClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_SHOT_SECONDS, preloadSceneVideos, safeSceneVideo, serverRenderVideoUrl, shouldDrawSceneVideoFrame, validateSceneVideoFile } from './scene-videos.js';
+import { attachSceneVideo, attachSakugabooruClip, attachYoutubeClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_SHOT_SECONDS, preloadSceneVideos, safeSceneVideo, SCENE_CUT_LEAD_FRAMES, SCENE_VIDEO_FPS, serverRenderVideoUrl, shouldDrawSceneVideoFrame, shouldUseStoryboardSceneVideos, validateSceneVideoFile } from './scene-videos.js';
 import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 import { extractYoutubeClip } from './video-clip-cloud.js';
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
@@ -1177,7 +1177,13 @@ function App() {
       // Pad with silence when the narration is shorter; never cut a sentence
       // when the narration is longer than the requested target.
       const renderDuration = Math.max(audioBuffer.duration, targetDurationSeconds);
-      const videoPlaylist = buildSequentialSceneVideoPlaylist(loadedVisuals, renderDuration);
+      // When every storyboard scene has its own clip, preserve the exact
+      // scene-to-clip mapping. The sequential playlist is only a fallback
+      // for legacy projects that do not have a complete scene storyboard.
+      const storyboardUsesSceneVideos = shouldUseStoryboardSceneVideos(loadedVisuals);
+      const videoPlaylist = storyboardUsesSceneVideos
+        ? { clips: [], sourceDuration: 0, targetDuration: renderDuration, playbackRate: 1, requiredClipCount: 0, coveragePossible: true, maxShotDuration: MAX_SCENE_VIDEO_SHOT_SECONDS }
+        : buildSequentialSceneVideoPlaylist(loadedVisuals, renderDuration);
       const renderAudioBuffer = renderDuration > audioBuffer.duration + 0.001
         ? audioContext.createBuffer(audioBuffer.numberOfChannels, Math.ceil(renderDuration * audioBuffer.sampleRate), audioBuffer.sampleRate)
         : audioBuffer;
@@ -1767,7 +1773,7 @@ function App() {
         </section>}
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 03 / EXTRAITS VIDÉO</span><h2>Un clip muet par phrase</h2>
-          <p className="step-intro">Ajoutez un clip vidéo distinct par phrase, importé localement ou sélectionné sur Sakugabooru. Les clips sont lus sans son et une seule fois. Prévisualisez-les et vérifiez vous-même vos droits.</p>
+          <p className="step-intro">Chaque phrase utilise le clip affiché sur sa carte. Les clips YouTube indiquent leur vidéo source et leur intervalle ; le rendu final conserve exactement cette correspondance scène → clip, sans recycler un autre extrait.</p>
           <div className="image-search-bar video-only-status" role="status"><span>{scenes.filter((scene) => scene.videoUrl).length}/{scenes.length} clips vidéo prêts · aucun rendu image</span></div>
           <SakugabooruClipSearch key={anime.title} anime={anime.title} scenes={scenes} onUseClip={useSakugabooruClip} onAutoSelectClips={autoSelectSakugabooruClips} onClearDuplicateClips={clearRepeatedSakugabooruClips} autoSearch={wizardStep === 'visuals'} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
           <div className="visual-grid">{scenes.map((scene) => {
@@ -1780,6 +1786,7 @@ function App() {
               <span className="scene-number">{String(scene.id).padStart(2, '0')}</span>
               {scene.videoUrl && <div className="scene-text-overlay"><span>PHRASE NARRÉE</span><p>{scene.narration || scene.description}</p></div>}</div>
               <b>{scene.title}</b><small>{scene.videoUrl ? `${scene.videoSource === 'sakugabooru' ? `Clip Sakugabooru${scene.videoRightsConfirmed ? '' : ' · présélection automatique'} · droits non vérifiés` : scene.videoSource === 'youtube-cloud' ? 'Clip YouTube extrait dans le cloud · droits confirmés' : 'Clip vidéo · importé'} · ${scene.videoFilename || ''}` : youtubeClipJobs[scene.id] ? `Extraction YouTube en cours · ${youtubeClipJobs[scene.id]}` : 'Clip vidéo manquant'} · {Number(scene.seconds || 0).toFixed(2)} s</small>
+              {scene.videoSource === 'youtube-cloud' && scene.videoSourceUrl && <a className="secondary-action youtube-source-link" href={scene.videoSourceUrl} target="_blank" rel="noreferrer">Voir la vidéo YouTube source · {Number(scene.videoStartSeconds || 0).toFixed(1)}–{Number(scene.videoEndSeconds || 0).toFixed(1)} s</a>}
               {scene.videoSource === 'sakugabooru' && scene.videoPageUrl && <a className="secondary-action" href={scene.videoPageUrl} target="_blank" rel="noreferrer">Voir la source Sakugabooru · droits non vérifiés</a>}
               <label className="upload-label">Importer un extrait vidéo (MP4, WebM, MOV, OGV · 100 Mo max)<input type="file" accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/ogg" disabled={busy || renderingVideo} onChange={(event) => uploadSceneVideo(scene.id, event)} /></label>
               <button type="button" className="secondary-action" onClick={() => void extractSceneYoutubeClip(scene.id)} disabled={busy || renderingVideo || Boolean(youtubeClipJobs[scene.id])}>Extraire un passage YouTube dans le cloud</button>
@@ -1791,7 +1798,7 @@ function App() {
         </section>}
         {imagesValidated && <section id="production-step-done" className={`wizard-step ${wizardStep === 'done' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 04 / RENDU FINAL</span><h2>{videoUrl ? 'Votre vidéo est prête' : 'Rendu et ambiance sonore'}</h2>
-          <p className="step-intro">Les clips valides sont enchaînés dans l’ordre des plans, une seule fois, à vitesse accélérée. Si un rush cesse de changer ou si les clips disponibles sont épuisés, les images de secours prennent le relais pour terminer la narration. La musique entre doucement puis fond avant la fin de la narration. Son niveau démarre à 8 % ; ajustez-le ici avant le rendu vidéo.</p>
+          <p className="step-intro">Le rendu reprend le clip attaché à chaque scène dans l’ordre du storyboard, sans remplacer une scène par une autre et sans recycler un extrait. La musique entre doucement puis fond avant la fin de la narration. Son niveau démarre à 8 % ; ajustez-le ici avant le rendu vidéo.</p>
           <label className="music-control">Niveau de la musique de fond <span>{Math.round(musicVolume * 100)} %</span><input type="range" min="0" max="20" step="1" value={Math.round(musicVolume * 100)} onChange={(event) => setMusicVolume(Number(event.target.value) / 100)} aria-label="Volume de la musique de fond" /></label>
           {!videoUrl && <><button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? `Rendu serveur${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : '…'}` : 'Rendre sur GitHub Actions'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>Rendu local dans cet onglet</button></>}
           {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(musicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a>
