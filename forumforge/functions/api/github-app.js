@@ -3,8 +3,18 @@ function base64Url(bytes) {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
+function normalizePem(value) {
+  let result = String(value || '').trim().replace(/^['"]|['"]$/g, '');
+  for (let pass = 0; pass < 3; pass += 1) {
+    result = result.replaceAll('\\r\\n', '\n').replaceAll('\\n', '\n').replaceAll('\\r', '\r');
+  }
+  return result.trim();
+}
+
 function pemToBytes(pem) {
-  const body = String(pem).replace(/-----BEGIN [^-]+-----|-----END [^-]+-----|\s/g, '');
+  const match = normalizePem(pem).match(/-----BEGIN (?:RSA )?PRIVATE KEY-----([\s\S]*?)-----END (?:RSA )?PRIVATE KEY-----/);
+  if (!match) throw new Error('GITHUB_APP_PRIVATE_KEY ne contient pas un bloc PEM RSA privé complet.');
+  const body = match[1].replace(/[^A-Za-z0-9+/=]/g, '');
   const raw = atob(body);
   return Uint8Array.from(raw, (character) => character.charCodeAt(0));
 }
@@ -60,11 +70,15 @@ async function appJwt(env) {
   const pem = normalizePrivateKeyPem(env.GITHUB_APP_PRIVATE_KEY);
   let keyBytes = pemToBytes(pem);
   if (/-----BEGIN RSA PRIVATE KEY-----/.test(pem)) keyBytes = pkcs1ToPkcs8(keyBytes);
-  if (!/-----BEGIN (?:RSA )?PRIVATE KEY-----/.test(pem)) throw new Error('GITHUB_APP_PRIVATE_KEY doit être une clé privée RSA PEM (PKCS#1 ou PKCS#8).');
   const header = base64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
   const now = Math.floor(Date.now() / 1000);
   const payload = base64Url(JSON.stringify({ iat: now - 30, exp: now + 540, iss: String(env.GITHUB_APP_ID) }));
-  const key = await crypto.subtle.importKey('pkcs8', keyBytes, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+  let key;
+  try {
+    key = await crypto.subtle.importKey('pkcs8', keyBytes, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+  } catch {
+    throw new Error('GITHUB_APP_PRIVATE_KEY est invalide. Utilisez la clé privée RSA complète au format PEM PKCS#1 ou PKCS#8, avec ses lignes BEGIN/END.');
+  }
   const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(`${header}.${payload}`));
   return `${header}.${payload}.${base64Url(signature)}`;
 }

@@ -9,7 +9,10 @@ import { onRequestPost as voiceRequest } from './functions/api/voice.js';
 import { onRequestPost as articleImagesRequest } from './functions/api/article-images.js';
 import { onRequestGet as animeClipsRequest } from './functions/api/anime-clips.js';
 import { onRequestGet as animeClipMediaRequest } from './functions/api/anime-clip-media.js';
+import { onRequestPost as videoClipsRequest } from './functions/api/video-clips.js';
+import { onRequestPost as videoClipSearchRequest } from './functions/api/video-clip-search.js';
 import { searchAnimeArticles } from './functions/api/_lib.js';
+import { downloadYoutubeClip } from './lib/local-video-clip.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -224,6 +227,19 @@ const forwardGeneration = (handler) => async (req, res) => {
 app.post('/api/analyze', forwardGeneration(analyzeRequest));
 app.post('/api/voice', forwardGeneration(voiceRequest));
 app.post('/api/article-images', forwardGeneration(articleImagesRequest));
+app.post('/api/video-clips', forwardGeneration(videoClipsRequest));
+app.post('/api/video-clip-search', forwardGeneration(videoClipSearchRequest));
+
+app.post('/api/video-clips/download', async (req, res) => {
+  try {
+    const clip = await downloadYoutubeClip({ ...req.body, env: process.env });
+    res.set({ 'Content-Type': clip.contentType, 'Content-Disposition': `attachment; filename="${clip.filename}"`, 'Cache-Control': 'no-store' });
+    return res.send(clip.bytes);
+  } catch (error) {
+    console.error('[video-clips/download]', String(error?.message || error).slice(0, 300));
+    return res.status(/yt-dlp|spawn|ENOENT/i.test(String(error?.message || error)) ? 503 : 400).json({ error: String(error?.message || 'Téléchargement impossible.').slice(0, 300) });
+  }
+});
 
 const forwardPageGet = (handler) => async (req, res) => {
   try {

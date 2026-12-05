@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_BYTES, MAX_SCENE_VIDEO_SHOT_SECONDS, serverRenderVideoUrl,
+  attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_BYTES, MAX_SCENE_VIDEO_SHOT_SECONDS, MIN_SCENE_VIDEO_PLAYBACK_RATE, SCENE_CUT_LEAD_FRAMES, SCENE_VIDEO_FPS, serverRenderVideoUrl,
   shouldDrawSceneVideoFrame,
   preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile,
 } from '../src/scene-videos.js';
 
 const baseScene = { id: 1, title: 'Phrase 1', imageUrl: 'https://cdn.example.test/frame.jpg', suggestions: [] };
+
+test('the fixed video playback rate is 1.5x and cuts lead by five frames', () => {
+  assert.equal(MIN_SCENE_VIDEO_PLAYBACK_RATE, 1.5);
+  assert.equal(SCENE_CUT_LEAD_FRAMES / SCENE_VIDEO_FPS, 5 / 30);
+  assert.equal(calculateSequentialVideoPlaybackRate(1, 20), 1.5);
+});
 
 test('automatically selected Sakugabooru clips become absolute HTTPS URLs for GitHub rendering', () => {
   const sourceUrl = 'https://www.sakugabooru.com/data/0123456789abcdef0123456789abcdef.webm';
@@ -37,12 +43,12 @@ test('sequential playlist keeps playable videos in order and assigns each a boun
   const playlist = buildSequentialSceneVideoPlaylist(visuals, 16);
   assert.deepEqual(playlist.clips.map(({ index }) => index), [0, 2]);
   assert.equal(playlist.sourceDuration, 8);
-  assert.equal(playlist.playbackRate, 0.5);
+  assert.equal(playlist.playbackRate, MIN_SCENE_VIDEO_PLAYBACK_RATE);
   assert.equal(playlist.clips[0].shotDuration, 8);
-  assert.equal(playlist.clips[0].playbackRate, 3 / 8);
-  assert.equal(playlist.clips[1].playbackRate, 5 / 8);
+  assert.equal(playlist.clips[0].playbackRate, MIN_SCENE_VIDEO_PLAYBACK_RATE);
+  assert.equal(playlist.clips[1].playbackRate, MIN_SCENE_VIDEO_PLAYBACK_RATE);
   assert.equal(playlist.coveragePossible, true);
-  assert.equal(buildSequentialSceneVideoPlaylist(visuals, 64).playbackRate, 0.125);
+  assert.equal(buildSequentialSceneVideoPlaylist(visuals, 64).playbackRate, MIN_SCENE_VIDEO_PLAYBACK_RATE);
 });
 
 test('a four-minute render is rejected in preflight when too few distinct clips exist', () => {
@@ -75,31 +81,30 @@ test('each visible video shot stays below 19 seconds when there are enough disti
   assert.equal(playlist.clips.length, 13);
   assert.ok(playlist.clips.every((clip) => clip.shotDuration <= MAX_SCENE_VIDEO_SHOT_SECONDS));
   assert.ok(playlist.clips.every((clip) => clip.shotDuration < 19));
-  assert.ok(playlist.clips.every((clip) => clip.playbackRate === 10 / clip.shotDuration));
+  assert.ok(playlist.clips.every((clip) => clip.playbackRate >= MIN_SCENE_VIDEO_PLAYBACK_RATE));
 });
 
-test('long source clips are accelerated to fit the shot duration', () => {
+test('long source clips are trimmed at an accelerated speed rather than rendered naturally', () => {
   const playlist = buildSequentialSceneVideoPlaylist(
     Array.from({ length: 13 }, () => ({ kind: 'video', media: { duration: 45 } })),
     240,
   );
   assert.equal(playlist.coveragePossible, true);
-  assert.ok(playlist.clips.every((clip) => clip.playbackRate === 45 / clip.shotDuration));
+  assert.ok(playlist.clips.every((clip) => clip.playbackRate === MIN_SCENE_VIDEO_PLAYBACK_RATE));
   assert.ok(playlist.clips.every((clip) => clip.shotDuration < 19));
 });
 
-test('sequential playlist uses natural speed when no video clips are available', () => {
+test('sequential playlist uses the accelerated default when no video clips are available', () => {
   const playlist = buildSequentialSceneVideoPlaylist([{ kind: 'image', media: {} }], 20);
   assert.deepEqual(playlist.clips, []);
   assert.equal(playlist.sourceDuration, 0);
   assert.equal(playlist.playbackRate, 1);
 });
 
-test('playback-rate calculations can retime remaining distinct clips after a skip', () => {
-  assert.equal(calculateSequentialVideoPlaybackRate(2.9, 14), 2.9 / 14);
-  assert.equal(calculateSequentialVideoPlaybackRate(0, 14), 1);
-  assert.ok(calculateSequentialVideoPlaybackRate(2.9, 14) < 0.25);
-  assert.equal(calculateSequentialVideoPlaybackRate(30, 14), 30 / 14);
+test('playback-rate calculations never accelerate a clip beyond the fixed minimum', () => {
+  assert.equal(calculateSequentialVideoPlaybackRate(2.9, 14), MIN_SCENE_VIDEO_PLAYBACK_RATE);
+  assert.equal(calculateSequentialVideoPlaybackRate(0, 14), MIN_SCENE_VIDEO_PLAYBACK_RATE);
+  assert.equal(calculateSequentialVideoPlaybackRate(30, 14), MIN_SCENE_VIDEO_PLAYBACK_RATE);
   const remainingTarget = 230;
   const remainingClipCount = 13;
   assert.ok(remainingTarget / remainingClipCount < MAX_SCENE_VIDEO_SHOT_SECONDS);

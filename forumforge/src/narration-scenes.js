@@ -32,11 +32,12 @@ export function buildNarrationScenes(timeline, previousScenes, anime, options = 
   });
   // The narration is now the exact subject of each shot. Never refill an
   // unmatched phrase with a generic anime image while rebuilding the timeline.
-  return avoidAdjacentDuplicates(preserveSceneImages(scenes, anime, {
+  const narratedScenes = avoidAdjacentDuplicates(preserveSceneImages(scenes, anime, {
     excludeUrls: [...excluded],
     seed: options.seed,
     requireTagMatch: true,
   }), anime);
+  return narratedScenes;
 }
 
 export function avoidAdjacentDuplicates(scenes, anime) {

@@ -31,6 +31,9 @@ jobs:
       - name: Render scenes with FFmpeg
         run: |
           set -euo pipefail
+          # Never render a video scene below the requested accelerated rate.
+          VIDEO_PLAYBACK_RATE=1.5
+          CUT_LEAD_SECONDS=$(awk 'BEGIN { printf "%.6f", 5 / 30 }')
           mkdir -p media
           : > concat.txt
           index=0
@@ -43,7 +46,12 @@ jobs:
             case "$media_path" in *.webm) ext=webm;; *.mov) ext=mov;; *.m4v) ext=m4v;; *.ogv) ext=ogv;; esac
             file="media/$index.$ext"
             curl --fail --location --retry 3 --max-time 60 "$url" -o "$file"
-            ffmpeg -y -loglevel error -stream_loop -1 -t "$seconds" -i "$file" -vf "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=yuv420p" -an -r 30 "media/$index.mp4"
+            if [ "$ext" = jpg ]; then
+              ffmpeg -y -loglevel error -loop 1 -t "$seconds" -i "$file" -vf "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=yuv420p" -r 30 "media/$index.mp4"
+            else
+              cut_seconds=$(awk -v seconds="$seconds" -v lead="$CUT_LEAD_SECONDS" 'BEGIN { value = seconds - lead; if (value < 0.2) value = 0.2; printf "%.6f", value }')
+              ffmpeg -y -loglevel error -stream_loop -1 -t "$seconds" -i "$file" -vf "setpts=PTS/$VIDEO_PLAYBACK_RATE,trim=duration=$cut_seconds,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=$CUT_LEAD_SECONDS,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=yuv420p" -an -r 30 "media/$index.mp4"
+            fi
             printf "file '%s/%s.mp4'\n" "$PWD/media" "$index" >> concat.txt
           done < scenes.tsv
           ffmpeg -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -map 0:v:0 -map 1:a:0 -c:v libx264 -preset veryfast -crf 22 -pix_fmt yuv420p -c:a aac -b:a 160k -shortest render.mp4

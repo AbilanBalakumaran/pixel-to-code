@@ -61,6 +61,7 @@ jobs:
           RENDER_CALLBACK_SECRET: ${{ secrets.FORUMFORGE_CALLBACK_SECRET }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || vars.GEMINI_MODEL }}
         run: |
           set +x
@@ -72,6 +73,9 @@ jobs:
           fi
           if [ -n "$GEMINI_API_KEY" ]; then
             printf '%s' "$GEMINI_API_KEY" | npx wrangler pages secret put GEMINI_API_KEY --project-name=forumforge
+          fi
+          if [ -n "$YOUTUBE_API_KEY" ]; then
+            printf '%s' "$YOUTUBE_API_KEY" | npx wrangler pages secret put YOUTUBE_API_KEY --project-name=forumforge
           fi
           if [ -n "$GEMINI_MODEL" ]; then
             printf '%s' "$GEMINI_MODEL" | npx wrangler pages secret put GEMINI_MODEL --project-name=forumforge

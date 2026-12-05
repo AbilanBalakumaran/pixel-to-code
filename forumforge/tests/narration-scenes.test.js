@@ -6,8 +6,8 @@ const timeline = Array.from({ length: 12 }, (_, index) => ({ text: `Narration se
 
 test('every narration group becomes a shot instead of stretching five fixed scenes', () => {
   const scenes = buildNarrationScenes(timeline, [], 'Naruto');
-  assert.equal(scenes.length, 12);
-  for (let index = 0; index < scenes.length; index++) {
+  assert.equal(scenes.length, timeline.length);
+  for (let index = 0; index < timeline.length; index++) {
     assert.equal(scenes[index].narration, timeline[index].text);
     assert.equal(scenes[index].seconds, 3);
     assert.equal(scenes[index].start, timeline[index].start);

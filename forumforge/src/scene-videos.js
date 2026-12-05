@@ -1,6 +1,11 @@
 export const MAX_SCENE_VIDEO_BYTES = 100 * 1024 * 1024;
 // Leave half a second below the hard 19-second limit for frame-capture jitter.
 export const MAX_SCENE_VIDEO_SHOT_SECONDS = 18.5;
+export const SCENE_CUT_LEAD_FRAMES = 5;
+export const SCENE_VIDEO_FPS = 30;
+// Keep the scene order and timing intact, but never render an uploaded clip
+// below the requested accelerated speed.
+export const MIN_SCENE_VIDEO_PLAYBACK_RATE = 1.5;
 const VIDEO_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'm4v', 'ogv']);
 
 export function configureOneShotSceneVideo(media) {
@@ -18,11 +23,8 @@ export function isSceneVideoTimeStalled(previousTime, nextTime, thresholdSeconds
 }
 
 export function calculateSequentialVideoPlaybackRate(sourceDuration, targetDuration) {
-  const source = Number(sourceDuration);
-  const target = Number(targetDuration);
-  return Number.isFinite(source) && source > 0 && Number.isFinite(target) && target > 0
-    ? source / target
-    : 1;
+  // Do not accelerate a long source clip just to make it fill a shot.
+  return MIN_SCENE_VIDEO_PLAYBACK_RATE;
 }
 
 export function getSequentialPlaylistVisualIndex(videoPlaylist, activeClipIndex, playClips) {
@@ -51,14 +53,14 @@ export function buildSequentialSceneVideoPlaylist(visuals = [], targetDurationSe
     ? Math.ceil(targetDuration / MAX_SCENE_VIDEO_SHOT_SECONDS)
     : 0;
   const shotDuration = sourceClips.length && Number.isFinite(targetDuration) && targetDuration > 0
-    ? targetDuration / sourceClips.length
+    ? Math.min(MAX_SCENE_VIDEO_SHOT_SECONDS, targetDuration / sourceClips.length)
     : 0;
   const clips = sourceClips.map((clip) => ({
     ...clip,
     shotDuration,
     playbackRate: calculateSequentialVideoPlaybackRate(clip.duration, shotDuration),
   }));
-  const playbackRate = clips.length ? sourceDuration / targetDuration : 1;
+  const playbackRate = clips.length ? MIN_SCENE_VIDEO_PLAYBACK_RATE : 1;
   return {
     clips,
     sourceDuration,
@@ -95,23 +97,29 @@ export function attachSceneVideo(scene, videoUrl, file = {}) {
   };
 }
 
-export function attachYoutubeClip(scene, videoUrl, { jobId = '', youtubeUrl = '', startSeconds = 0, endSeconds = 0 } = {}) {
+export function attachYoutubeClip(scene, videoUrl, options = {}) {
+  const jobId = String(options.jobId || '');
+  const sourceUrl = String(options.youtubeUrl || options.sourceUrl || '');
+  const start = Number(options.startSeconds ?? options.start ?? 0);
+  const end = Number(options.endSeconds ?? options.end ?? 0);
   return {
     ...scene,
     videoUrl: String(videoUrl || ''),
-    videoFilename: `YouTube-${String(jobId || 'clip')}.webm`.slice(0, 180),
+    videoFilename: `YouTube-${jobId || 'clip'}.webm`.slice(0, 180),
     videoMimeType: 'video/webm',
-    videoSource: 'youtube-cloud',
-    videoClipId: String(jobId || ''),
-    videoSourceUrl: String(youtubeUrl || ''),
-    videoPageUrl: String(youtubeUrl || ''),
-    videoStartSeconds: Number(startSeconds),
-    videoEndSeconds: Number(endSeconds),
+    videoSource: jobId ? 'youtube-cloud' : 'youtube-gemini',
+    videoClipId: jobId,
+    videoSourceUrl: sourceUrl,
+    videoPageUrl: sourceUrl,
+    videoStartSeconds: start,
+    videoEndSeconds: end,
+    videoStart: start,
+    videoEnd: end,
+    videoMatchScore: Number(options.score || 0),
     videoRightsConfirmed: true,
     videoRightsStatus: 'droits confirmés par l’utilisateur',
   };
 }
-
 export function attachSakugabooruClip(scene, clip, mediaUrl, { rightsConfirmed = true } = {}) {
   return {
     ...scene,
@@ -176,6 +184,11 @@ export function clearSceneVideo(scene) {
     videoTags: [],
     videoRightsConfirmed: false,
     videoRightsStatus: '',
+    videoStart: 0,
+    videoEnd: 0,
+    videoStartSeconds: 0,
+    videoEndSeconds: 0,
+    videoMatchScore: 0,
   };
 }
 
