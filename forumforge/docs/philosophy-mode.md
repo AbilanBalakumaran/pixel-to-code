@@ -10,7 +10,7 @@ Le script reste en anglais, conformément à la langue de narration existante de
 
 ## Voix grave et absence de musique
 
-Le profil `philosophy-deep` exige un timbre masculin grave. Le mode automatique utilise les fournisseurs compatibles configurés ; une voix Google générique n’est pas un remplacement acceptable. Après la première phrase, le fournisseur retenu reste identique pour les phrases suivantes. Le cache inclut le profil pour ne pas récupérer une ancienne voix générique.
+Le profil `philosophy-deep` demande un timbre masculin grave. Le mode automatique utilise Gemini (Charon), puis Cloudflare Aura-2 (Zeus) si configuré ; il s’arrête si aucun moteur compatible n’est disponible, plutôt que de basculer silencieusement vers une voix générique. Google TTS gratuit reste sélectionnable explicitement, comme dans les autres parcours, mais n’offre pas de sélecteur de voix et ne garantit donc pas le timbre grave ou masculin. Le fournisseur explicitement choisi reste identique pour les phrases suivantes. Le cache inclut le profil pour ne pas récupérer une ancienne voix générique.
 
 Le volume musical effectif est forcé à zéro, y compris lorsque des préférences ou archives indiquent un autre volume. Le rendu local ne charge, ne décode et ne connecte aucune piste d’ambiance. Les extraits sont muets. Le workflow GitHub Actions utilise déjà uniquement la voix off et ignore les pistes sonores des clips.
 
@@ -28,7 +28,7 @@ Les clips ne sont pas transférés automatiquement à une phrase différente lor
 
 ## Vérifications
 
-Les tests utilisent des réponses réseau et audio simulées : ils ne dépensent pas de crédit de synthèse ou d’analyse. Ils vérifient les consignes de narration, le choix du profil, l’absence de repli vers une voix générique, l’absence de requête musicale quand le volume est nul, les filtres de pertinence, la restauration des projets et la non-réutilisation d’un clip sur une autre phrase.
+Les tests utilisent des réponses réseau et audio simulées : ils ne dépensent pas de crédit de synthèse ou d’analyse. Ils vérifient les consignes de narration, le choix du profil, l’absence de repli automatique vers une voix générique, la disponibilité explicite de Google TTS sans fausse garantie de timbre, l’absence de requête musicale quand le volume est nul, les filtres de pertinence, la restauration des projets et la non-réutilisation d’un clip sur une autre phrase.
 
 La compilation `npm run build` passe. Les groupes ciblés voix/script/musique/archives et vidéo passent respectivement 72 et 63 tests. La suite complète donne 278 tests réussis et 13 échecs ; ces 13 échecs étaient tous présents avant les modifications et concernent les anciens modules et tests d’images. Aucun nouvel échec n’a été constaté.
 
