@@ -47,3 +47,71 @@ test('automatic download license validation checks the canonical YouTube video s
   const invalid = await verifyYoutubeCreativeCommons('https://youtu.be/video123', 'test', async () => Response.json({ items: [{ status: { license: 'youtube' } }] }));
   assert.equal(invalid, false);
 });
+
+
+test('general philosophy searches the local narration, not the global article or theme', () => {
+  const query = buildYoutubeSearchQuery('Elle tombe puis reprend le même exercice.', 'Naruto', 'La discipline au-delà de la motivation', { contentMode: 'general' });
+  assert.equal(query, 'tombe puis reprend même exercice Naruto');
+  assert.doesNotMatch(query, /discipline|motivation|compilation/i);
+});
+
+test('editorial themes and explicit strict flags also remove global topic search terms', () => {
+  for (const options of [{ editorialTheme: 'discipline' }, { strictNarrationMatch: true }, { matchMode: 'strict' }]) {
+    assert.equal(buildYoutubeSearchQuery('A bridge collapses into the river.', '', 'The power of courage', options), 'bridge collapses river');
+  }
+});
+
+test('strict query preserves local words before optional long anime context', () => {
+  const query = buildYoutubeSearchQuery('A bridge collapses into the river.', 'A'.repeat(200), 'Courage', { contentMode: 'general' });
+  assert.ok(query.startsWith('bridge collapses river'));
+  assert.ok(query.length <= 120);
+  assert.doesNotMatch(query, /Courage/);
+});
+
+test('no usable local narration means no network call, no broad anime compilation fallback', async () => {
+  let calls = 0;
+  const result = await searchYoutubeVideos({
+    sentence: 'et de la', anime: 'anime', articleTitle: 'Discipline and motivation', contentMode: 'general', apiKey: 'test',
+    fetchImpl: async () => { calls += 1; throw new Error('must not call YouTube'); },
+  });
+  assert.equal(calls, 0);
+  assert.deepEqual(result.videos, []);
+  assert.equal(result.query, '');
+  assert.equal(result.noMatchReason, 'insufficient_narration');
+});
+
+test('empty strict search does not retry a broader query and labels all search hits unverified', async () => {
+  let calls = 0;
+  const result = await searchYoutubeVideos({
+    sentence: 'Elle tombe puis reprend le même exercice.', anime: 'anime', articleTitle: 'Discipline', contentMode: 'general', apiKey: 'test',
+    creativeCommonsOnly: true,
+    fetchImpl: async (url) => {
+      calls += 1;
+      assert.doesNotMatch(new URL(url).searchParams.get('q'), /discipline|compilation/i);
+      assert.equal(new URL(url).searchParams.get('videoLicense'), 'creativeCommon');
+      return Response.json({ items: [] });
+    },
+  });
+  assert.equal(calls, 1);
+  assert.deepEqual(result.videos, []);
+  assert.equal(result.matchMode, 'strict');
+  assert.equal(result.strictNarrationMatch, true);
+  const hit = await searchYoutubeVideos({ sentence: 'Elle reprend son exercice.', contentMode: 'general', apiKey: 'test', fetchImpl: async () => Response.json({ items: [{ id: { videoId: 'candidate' }, snippet: { title: 'A possible scene' } }] }) });
+  assert.equal(hit.videos[0].verification, 'unverified');
+  assert.equal(hit.videos[0].strictlyEligible, false);
+});
+
+test('search API passes general/editorial strict policy to the search layer', async (t) => {
+  const { onRequestPost } = await import('../functions/api/video-clip-search.js');
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    assert.equal(new URL(url).searchParams.get('q'), 'reprend même exercice Naruto');
+    return Response.json({ items: [] });
+  });
+  const response = await onRequestPost({ request: new Request('https://forumforge.test/api/video-clip-search', {
+    method: 'POST', body: JSON.stringify({ sentence: 'Elle reprend le même exercice.', anime: 'Naruto', articleTitle: 'La motivation', contentMode: 'general', editorialTheme: 'discipline', strictNarrationMatch: false }),
+  }), env: { YOUTUBE_API_KEY: 'test' } });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.strictNarrationMatch, true);
+  assert.equal(result.matchMode, 'strict');
+});
