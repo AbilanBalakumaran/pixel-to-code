@@ -138,6 +138,8 @@ function Icon({ name, size = 18 }) {
     check: <path d="m5 12 4 4L19 6" />,
     plus: <><path d="M12 5v14" /><path d="M5 12h14" /></>,
     refresh: <><path d="M20 7v5h-5" /><path d="M4 17v-5h5" /><path d="M6.1 7a7 7 0 0 1 11.6-1L20 9M4 15l2.3 3A7 7 0 0 0 17.9 17" /></>,
+    lock: <><rect x="5" y="10" width="14" height="10" rx="1.5" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /><path d="M12 14v2" /></>,
+    unlock: <><rect x="5" y="10" width="14" height="10" rx="1.5" /><path d="M8 10V7a4 4 0 0 1 7.2-2.4" /><path d="M12 14v2" /></>,
   };
   return <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name] || paths.plus}</svg>;
 }
@@ -512,6 +514,10 @@ function App() {
 
   function updateScene(id, field, value) {
     setScenes((current) => current.map((scene) => scene.id === id ? { ...scene, [field]: value } : scene));
+  }
+
+  function toggleSceneVideoLock(id) {
+    setScenes((current) => current.map((scene) => scene.id === id ? { ...scene, videoLocked: !scene.videoLocked } : scene));
   }
 
   function releaseSceneVideoUrls(sceneList = scenes) {
@@ -1145,13 +1151,13 @@ function App() {
     }
     if (!best) throw new Error('L’IA n’a pas trouvé de passage dans les vidéos licenciées.');
     suggestions.sort((left, right) => right.score - left.score);
-    setScenes((current) => current.map((item) => item.id === scene.id ? { ...item, youtubeSuggestions: suggestions.slice(0, 3), youtubeSearchStatus: 'ready' } : item));
+    setScenes((current) => current.map((item) => item.id === scene.id && !item.videoLocked ? { ...item, youtubeSuggestions: suggestions.slice(0, 3), youtubeSearchStatus: 'ready' } : item));
     setYoutubeClipJobs((current) => ({ ...current, [scene.id]: 'passage repéré' }));
   }
 
   async function autoBuildMissingYoutubeClips() {
-    const targets = scenes.filter((scene) => !scene.videoUrl || scene.videoSource === 'sakugabooru');
-    if (!targets.length) return notify('Tous les plans ont déjà un extrait vidéo.');
+    const targets = scenes.filter((scene) => !scene.videoLocked && (!scene.videoUrl || scene.videoSource === 'sakugabooru'));
+    if (!targets.length) return notify('Aucun plan déverrouillé ne nécessite un repérage YouTube.');
     setClipSearchBusy(true);
     setAutoRenderReady(false);
     let completed = 0;
@@ -1190,7 +1196,7 @@ function App() {
   }
 
   function autoSelectSakugabooruClips(assignments) {
-    const eligible = assignments.filter(({ sceneId }) => scenes.some((scene) => String(scene.id) === String(sceneId) && !scene.videoUrl && !scene.videoSource && !scene.videoClipId && !scene.videoFilename));
+    const eligible = assignments.filter(({ sceneId }) => scenes.some((scene) => String(scene.id) === String(sceneId) && !scene.videoLocked && !scene.videoUrl && !scene.videoSource && !scene.videoClipId && !scene.videoFilename));
     if (!eligible.length) return;
     const prepared = autoAttachSakugabooruClips(scenes, eligible, (clip) => sakugabooruMediaProxyUrl(clip.videoUrl));
     if (!prepared.assignedSceneIds.length) return;
@@ -1202,11 +1208,11 @@ function App() {
   }
 
   function clearRepeatedSakugabooruClips() {
-    const duplicateSceneIds = duplicateSakugabooruSceneIds(scenes);
+    const duplicateSceneIds = duplicateSakugabooruSceneIds(scenes).filter((id) => !scenes.find((scene) => scene.id === id)?.videoLocked);
     if (!duplicateSceneIds.length) return;
     const sceneList = duplicateSceneIds.join(', ');
     if (!window.confirm(`Retirer les clips Sakugabooru répétés des plans ${sceneList} ? La première affectation de chaque clip sera conservée.`)) return;
-    setScenes((current) => clearDuplicateSakugabooruClips(current).scenes);
+    setScenes((current) => clearDuplicateSakugabooruClips(current, { respectLocks: true }).scenes);
     setImagesValidated(false);
     setVideoUrl('');
     notify(`Clips répétés retirés des plans ${sceneList}. Ils restent disponibles pour une nouvelle sélection manuelle.`);
@@ -1883,7 +1889,7 @@ function App() {
               : <div className="visual-empty">Importez un clip vidéo ou choisissez-en un dans la recherche Sakugabooru pour le plan {scene.id}.</div>}
               <span className="scene-number">{String(scene.id).padStart(2, '0')}</span>
               {scene.videoUrl && <div className="scene-text-overlay"><span>PHRASE NARRÉE</span><p>{scene.narration || scene.description}</p></div>}</div>
-              <b>{scene.title}</b><small>{scene.videoUrl ? `${scene.videoSource === 'sakugabooru' ? `Clip Sakugabooru${scene.videoRightsConfirmed ? '' : ' · présélection automatique'} · droits non vérifiés` : scene.videoSource?.startsWith('youtube') ? `Clip YouTube extrait · ${scene.videoLicense === 'creativeCommon' ? 'Creative Commons' : 'source choisie'}` : 'Clip vidéo · importé'} · ${scene.videoFilename || ''}` : youtubeClipJobs[scene.id] ? `Recherche YouTube · ${youtubeClipJobs[scene.id]}` : 'Clip vidéo manquant'} · {Number(scene.seconds || 0).toFixed(2)} s</small>
+              <div className="scene-card-heading"><b>{scene.title}</b><button type="button" className={`scene-lock ${scene.videoLocked ? 'is-locked' : ''}`} aria-pressed={Boolean(scene.videoLocked)} aria-label={`${scene.videoLocked ? 'Déverrouiller' : 'Verrouiller'} le plan ${scene.id}`} title={scene.videoLocked ? 'Ce plan est protégé contre les actions globales. Cliquer pour déverrouiller.' : 'Protéger ce plan contre les actions globales.'} onClick={() => toggleSceneVideoLock(scene.id)}><Icon name={scene.videoLocked ? 'lock' : 'unlock'} size={14}/><span>{scene.videoLocked ? 'Verrouillé' : 'Verrouiller'}</span></button></div><small>{scene.videoUrl ? `${scene.videoSource === 'sakugabooru' ? `Clip Sakugabooru${scene.videoRightsConfirmed ? '' : ' · présélection automatique'} · droits non vérifiés` : scene.videoSource?.startsWith('youtube') ? `Clip YouTube extrait · ${scene.videoLicense === 'creativeCommon' ? 'Creative Commons' : 'source choisie'}` : 'Clip vidéo · importé'} · ${scene.videoFilename || ''}` : youtubeClipJobs[scene.id] ? `Recherche YouTube · ${youtubeClipJobs[scene.id]}` : 'Clip vidéo manquant'} · {Number(scene.seconds || 0).toFixed(2)} s {scene.videoLocked ? '· protégé des actions globales' : ''}</small>
               {scene.youtubeSuggestions?.length > 0 && <div className="youtube-suggestion-list" aria-label={`Passages YouTube repérés pour le plan ${scene.id}`}><strong>Passage{scene.youtubeSuggestions.length > 1 ? 's' : ''} repéré{scene.youtubeSuggestions.length > 1 ? 's' : ''} par l’IA</strong>{scene.youtubeSuggestions.map((suggestion, suggestionIndex) => <article className="youtube-suggestion-card" key={`${suggestion.videoId}-${suggestion.startSec}-${suggestionIndex}`}><img src={suggestion.thumbnail} alt="" /><div><b>{suggestion.title || 'Vidéo YouTube'}</b><small>{suggestion.channelTitle || 'Chaîne inconnue'} · score {Math.round(suggestion.score * 100)} % · {suggestion.timecodeFormatted}</small>{suggestion.reason && <small>{suggestion.reason}</small>}<div className="youtube-suggestion-actions"><a href={suggestion.youtubeUrl} target="_blank" rel="noreferrer">Ouvrir à ce moment</a><a href={suggestion.previewUrl} target="_blank" rel="noreferrer">Voir uniquement l’extrait</a><button type="button" onClick={() => void copyYoutubeSuggestion(suggestion)}>Copier les timecodes / la commande</button></div><code>{suggestion.command}</code></div></article>)}</div>}
               {scene.videoSource?.startsWith('youtube') && scene.videoSourceUrl && <a className="secondary-action youtube-source-link" href={scene.videoSourceUrl} target="_blank" rel="noreferrer">Voir la vidéo YouTube source · {Number(scene.videoStartSeconds || 0).toFixed(1)}–{Number(scene.videoEndSeconds || 0).toFixed(1)} s</a>}
               {scene.videoSource === 'sakugabooru' && scene.videoPageUrl && <a className="secondary-action" href={scene.videoPageUrl} target="_blank" rel="noreferrer">Voir la source Sakugabooru · droits non vérifiés</a>}

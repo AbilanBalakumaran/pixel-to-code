@@ -73,20 +73,20 @@ export default function SakugabooruClipSearch({ anime, scenes, onUseClip, onAuto
   }, [anime, autoSearch]);
 
   const selectedClipIds = scenes.map((scene) => scene.videoClipId).filter(Boolean).map(String);
-  const duplicateSceneIds = getDuplicateSceneIds(scenes);
+  const duplicateSceneIds = getDuplicateSceneIds(scenes).filter((sceneId) => !scenes.find((scene) => scene.id === sceneId)?.videoLocked);
   const suggestionsByScene = useMemo(() => allocateUniqueSakugabooruSuggestions(scenes, clips, {
     excludeIds: selectedClipIds,
     excludedByScene: rotatedClipIdsByScene,
     limit: 3,
   }), [scenes, clips, selectedClipIds.join('|'), rotatedClipIdsByScene]);
   const allocatedSuggestionIds = [...new Set(Object.values(suggestionsByScene).flatMap((suggestions) => suggestions.map((clip) => String(clip.id))))];
-  const firstSuggestionAssignments = firstSakugabooruSuggestionAssignments(scenes, suggestionsByScene);
+  const firstSuggestionAssignments = firstSakugabooruSuggestionAssignments(scenes.filter((scene) => !scene.videoLocked), suggestionsByScene);
 
   useEffect(() => {
     if (!autoSearch || !successfulSearchEpoch || autoAssignedSearchEpoch.current === successfulSearchEpoch) return;
     autoAssignedSearchEpoch.current = successfulSearchEpoch;
     const assignments = scenes
-      .filter((scene) => !scene.videoUrl && !scene.videoSource && !scene.videoClipId && !scene.videoFilename)
+      .filter((scene) => !scene.videoLocked && !scene.videoUrl && !scene.videoSource && !scene.videoClipId && !scene.videoFilename)
       .map((scene) => ({ sceneId: scene.id, clip: suggestionsByScene[String(scene.id)]?.[0] }))
       .filter((assignment) => assignment.clip);
     if (assignments.length) onAutoSelectClips(assignments);

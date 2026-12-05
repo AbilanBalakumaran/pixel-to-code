@@ -210,8 +210,10 @@ export function duplicateSakugabooruSceneIds(scenes = []) {
   return duplicateSceneIds;
 }
 
-export function clearDuplicateSakugabooruClips(scenes = []) {
-  const removedSceneIds = duplicateSakugabooruSceneIds(scenes);
+export function clearDuplicateSakugabooruClips(scenes = [], options = {}) {
+  const respectLocks = options.respectLocks !== false;
+  const removedSceneIds = duplicateSakugabooruSceneIds(scenes)
+    .filter((sceneId) => !respectLocks || !scenes.find((scene) => scene.id === sceneId)?.videoLocked);
   const duplicateIds = new Set(removedSceneIds);
   return {
     removedSceneIds,

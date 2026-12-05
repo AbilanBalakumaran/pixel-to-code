@@ -250,6 +250,18 @@ test('duplicate Sakugabooru assignments are detectable and can be cleared withou
   assert.equal(result.scenes[3].videoUrl, 'blob:upload');
 });
 
+test('bulk duplicate cleanup preserves a locked duplicate scene', () => {
+  const makeClip = (sceneId, locked = false) => attachSakugabooruClip({ ...baseScene, id: sceneId, videoLocked: locked }, {
+    id: 123,
+    fileExt: 'mp4',
+    videoUrl: `https://www.sakugabooru.com/data/${String(sceneId).padStart(32, '0')}.mp4`,
+  }, `/api/anime-clip-media?clip=${sceneId}`);
+  const result = clearDuplicateSakugabooruClips([makeClip(1), makeClip(2, true)]);
+  assert.deepEqual(result.removedSceneIds, []);
+  assert.equal(result.scenes[1].videoLocked, true);
+  assert.equal(result.scenes[1].videoUrl, '/api/anime-clip-media?clip=2');
+});
+
 test('preloading prefers a valid uploaded video and falls back to the confirmed still on video failure', async () => {
   const scenes = [
     attachSceneVideo(baseScene, 'blob:valid', { name: 'valid.mp4' }),
