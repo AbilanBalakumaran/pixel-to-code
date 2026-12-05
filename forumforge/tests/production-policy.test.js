@@ -5,9 +5,11 @@ import { prepareBackgroundMusic } from '../src/background-music.js';
 import { buildNarrationScenes } from '../src/narration-scenes.js';
 
 for (const project of [{ contentMode: 'general' }, { contentMode: 'series', editorialTheme: 'resilience' }]) {
-  test(`philosophy production mutes music and preserves the selected voice provider: ${JSON.stringify(project)}`, () => {
+  test(`philosophy production keeps adjustable music and preserves the selected voice provider: ${JSON.stringify(project)}`, () => {
     assert.equal(isPhilosophyProject(project), true);
-    assert.equal(effectiveMusicVolume(project, 0.2), 0);
+    assert.equal(effectiveMusicVolume(project, 0.2), 0.2);
+    assert.equal(effectiveMusicVolume(project, 0), 0);
+    assert.equal(effectiveMusicVolume(project), 0.08);
     assert.equal(effectiveVoiceProvider(project, 'google-translate-free'), 'google-translate-free');
     assert.equal(effectiveVoiceProvider(project, 'auto'), 'auto');
     assert.equal(effectiveVoiceProvider(project, 'gemini'), 'gemini');
@@ -27,7 +29,7 @@ test('disabled music performs no network, decoding or audio graph operation', as
   assert.deepEqual(await prepareBackgroundMusic(context, {}, 0, fail), { source: null, gain: null, unavailable: false });
 });
 
-test('enabled article soundtrack is connected to the recording destination', async () => {
+test('enabled soundtrack loops and is connected to the recording destination', async () => {
   const connections = [];
   const destination = {};
   const source = { connect: (node) => connections.push(node) };
@@ -36,6 +38,7 @@ test('enabled article soundtrack is connected to the recording destination', asy
   const context = { decodeAudioData: async () => buffer, createBufferSource: () => source, createGain: () => gain };
   const result = await prepareBackgroundMusic(context, destination, 0.08, async () => new Response(new Uint8Array([1])));
   assert.equal(result.source.buffer, buffer);
+  assert.equal(result.source.loop, true);
   assert.equal(result.gain.gain.value, 0);
   assert.deepEqual(connections, [gain, destination]);
 });

@@ -8,11 +8,11 @@ La référence fournie est [Give Me 7 minutes and I'll Force You to Lock In Now]
 
 Le script reste en anglais, conformément à la langue de narration existante de ForumForge. Les consignes s’appliquent aussi aux révisions destinées à atteindre la durée demandée. Le texte est oral, direct et original, sans titre d’étape prononcé, sans promesse de résultat garanti ni incitation à l’épuisement.
 
-## Voix et absence de musique
+## Voix et ambiance musicale
 
 Le profil `philosophy-deep` conserve les quatre choix de moteur ; Google TTS gratuit reste sélectionné par défaut à l’entrée du mode philosophie, tandis que l’utilisateur peut choisir Gemini, Cloudflare Aura-2 ou Automatique. Google TTS n’offre pas de sélecteur de voix. Le mode Automatique utilise Gemini (Puck), puis Cloudflare Aura-2 (Zeus) si configuré ; il s’arrête si aucun moteur compatible n’est disponible, plutôt que de basculer silencieusement vers une voix générique. Puck est une voix préconstruite décrite comme « Upbeat » ; son style demande une voix masculine, chaleureuse et de registre médian, sans basses exagérées. C’est l’alternative prise en charge retenue pour se rapprocher de l’énergie demandée par l’utilisateur, sans prétendre reproduire Orbit. Les autres modes conservent Charon. Orbit est mentionné dans un [fil de la communauté d’aide Gemini au sujet de Gemini Live](https://support.google.com/gemini/thread/383886492/gemini-live-chat-orbit-voice-different?hl=en), mais n’apparaît pas parmi les 30 voix préconstruites documentées pour l’API Gemini TTS ; la présence d’un identifiant Orbit dans la bibliothèque étendue n’a pas été vérifiée pour le projet. Le fournisseur explicitement choisi reste identique pour les phrases suivantes. Le cache inclut le profil pour ne pas récupérer une ancienne voix générique.
 
-Le volume musical effectif est forcé à zéro, y compris lorsque des préférences ou archives indiquent un autre volume. Le rendu local ne charge, ne décode et ne connecte aucune piste d’ambiance. Les extraits sont muets. Le workflow GitHub Actions utilise déjà uniquement la voix off et ignore les pistes sonores des clips.
+La musique d’ambiance est de nouveau incluse sous la voix dans les vidéos philosophie. Son niveau est de 8 % par défaut et réglable de 0 à 20 % ; le morceau boucle pour couvrir toute la durée. Le rendu local et celui de GitHub Actions utilisent le même niveau et conservent les clips vidéo muets. Les anciens snapshots version 1 de philosophie, qui avaient été enregistrés à volume zéro par la règle de silence, sont migrés à 8 %. Les nouveaux snapshots conservent le choix explicite de l’utilisateur, y compris un volume zéro.
 
 Les anciens projets dépourvus du profil vocal sont restaurés sans réutiliser leur ancienne voix ni leur ancien rendu dans l’éditeur. Les médias archivés ne sont pas supprimés. La narration doit être régénérée avant un nouveau montage.
 
@@ -28,8 +28,8 @@ Les clips ne sont pas transférés automatiquement à une phrase différente lor
 
 ## Vérifications
 
-Les tests utilisent des réponses réseau et audio simulées : ils ne dépensent pas de crédit de synthèse ou d’analyse. Les tests ciblés voix, politique de production, Gemini TTS, Sakugabooru et vidéos passent (81 tests). `npm run build` passe également.
+Les tests ciblés sur la politique musicale, les snapshots, le manifeste de rendu et le workflow FFmpeg passent (20 tests). `npm run build` passe. Le mixage FFmpeg avec piste bouclée, fondus et durée bornée a également été testé directement.
 
-La suite complète compte 291 tests : 278 passent et 13 échouent dans les tests préexistants de bibliothèque et de recherche/proxy d’images (`anilist-images.test.js`, `anime-library.test.js`, `image-proxy.test.js`, `image-search.test.js` et `scene-images.test.js`). Aucun échec ciblé lié aux changements de voix ou de clips vidéo n’a été observé.
+La suite complète compte 293 tests : 280 passent et 13 échouent dans les tests de bibliothèque et de recherche/proxy d’images (`anilist-images.test.js`, `anime-library.test.js`, `image-search.test.js` et `scene-images.test.js`). Les erreurs retournées indiquent des fournisseurs d’images non configurés ; ces tests sont hors des fichiers modifiés pour le retour de la musique.
 
 Aucune génération audio réelle n’a été lancée ; le timbre réel de Puck reste donc à évaluer avec le modèle configuré. Orbit est mentionné dans un [fil de la communauté d’aide Gemini sur Gemini Live](https://support.google.com/gemini/thread/383886492/gemini-live-chat-orbit-voice-different?hl=en). L’[aide officielle sur le changement de voix Gemini](https://support.google.com/gemini/answer/15277943?hl=en) décrit le réglage des Gemini Apps, tandis que l’[API Gemini TTS](https://ai.google.dev/gemini-api/docs/speech-generation) documente un catalogue préconstruit distinct où Orbit n’apparaît pas. La bibliothèque étendue de l’API n’a pas été vérifiée pour le projet.

@@ -62,6 +62,8 @@ function mediaExtension(kind, contentType) {
 export function normalizeManifest(body, request, id, token) {
   const scenes = Array.isArray(body?.scenes) ? body.scenes.slice(0, 300) : [];
   if (!scenes.length) throw new Error('Au moins une scène est requise.');
+  const requestedMusicVolume = Number(body?.musicVolume ?? 0.08);
+  const musicVolume = Number.isFinite(requestedMusicVolume) ? Math.min(0.2, Math.max(0, requestedMusicVolume)) : 0.08;
   const uploads = [];
   const normalizedScenes = scenes.map((scene, index) => {
     let videoUrl = publicUrl(scene?.videoUrl);
@@ -91,6 +93,7 @@ export function normalizeManifest(body, request, id, token) {
     audioKey: audioKey(id),
     scenes: normalizedScenes,
     durationSeconds: normalizedScenes.reduce((sum, scene) => sum + scene.seconds, 0),
+    musicVolume,
     title: String(body?.title || 'ForumForge render').slice(0, 160),
     createdAt: new Date().toISOString(),
   };

@@ -32,10 +32,12 @@ async function storeJob(bucket, job) {
 test('normalizeManifest turns a local imported clip into a token-protected HTTPS media URL', () => {
   const request = new Request('https://forumforge.pages.dev/api/render/jobs');
   const { manifest, uploads } = normalizeManifest({
+    musicVolume: 0.08,
     scenes: [{ id: 'scene-a', uploadKind: 'video', uploadContentType: 'video/mp4', videoUrl: 'blob:https://forumforge.pages.dev/clip' }],
   }, request, JOB_ID, TOKEN);
 
   assert.equal(uploads.length, 1);
+  assert.equal(manifest.musicVolume, 0.08);
   assert.equal(uploads[0].mediaId, MEDIA_ID);
   assert.match(manifest.scenes[0].videoUrl, /^https:\/\/forumforge\.pages\.dev\/api\/render\/jobs\//);
   assert.equal(new URL(manifest.scenes[0].videoUrl).searchParams.get('token'), TOKEN);
@@ -51,6 +53,14 @@ test('normalizeManifest preserves supported camera motion and replaces arbitrary
 
   assert.equal(manifest.scenes[0].motion, 'pan-left');
   assert.equal(manifest.scenes[1].motion, 'zoom-in');
+});
+
+test('normalizeManifest clamps invalid background music levels to the supported range', () => {
+  const request = new Request('https://forumforge.pages.dev/api/render/jobs');
+  const scenes = [{ videoUrl: 'https://media.example.test/clip.mp4' }];
+  assert.equal(normalizeManifest({ scenes, musicVolume: -1 }, request, JOB_ID, TOKEN).manifest.musicVolume, 0);
+  assert.equal(normalizeManifest({ scenes, musicVolume: 1 }, request, JOB_ID, TOKEN).manifest.musicVolume, 0.2);
+  assert.equal(normalizeManifest({ scenes }, request, JOB_ID, TOKEN).manifest.musicVolume, 0.08);
 });
 
 test('normalizeManifest still rejects blob URLs that were not registered as uploaded media', () => {

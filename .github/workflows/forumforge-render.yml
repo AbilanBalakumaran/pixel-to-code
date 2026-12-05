@@ -27,6 +27,12 @@ jobs:
           curl --fail --retry 3 -H "X-Render-Callback: $CALLBACK_SECRET" "$APP_URL/api/render/jobs/$JOB_ID" -o job.json
           curl --fail --retry 3 -H "X-Render-Callback: $CALLBACK_SECRET" "$APP_URL/api/render/jobs/$JOB_ID/input" -o audio.wav
           jq -e '.manifest.scenes | length > 0' job.json >/dev/null
+          music_volume=$(jq -r '.manifest.musicVolume // 0' job.json)
+          render_duration=$(jq -r '.manifest.durationSeconds' job.json)
+          read -r fade_out_start fade_out_duration <<< "$(awk -v duration="$render_duration" 'BEGIN { fade = duration < 2 ? duration : 2; printf "%.3f %.3f", duration - fade, fade }')"
+          if awk -v volume="$music_volume" 'BEGIN { exit !(volume > 0) }'; then
+            curl --fail --retry 3 "$APP_URL/audio/forumforge-ambient-bed.mp3" -o ambient.mp3
+          fi
           jq -r '.manifest.scenes[] | [.seconds, .videoUrl, .motion] | @tsv' job.json > scenes.tsv
       - name: Render scenes with FFmpeg
         run: |
@@ -86,7 +92,11 @@ jobs:
             fi
             printf "file '%s/%s-render.mp4'\n" "$PWD/media" "$index" >> concat.txt
           done < scenes.tsv
-          ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -map 0:v:0 -map 1:a:0 -c:v libx264 -preset medium -crf "$VIDEO_QUALITY_CRF" -pix_fmt yuv420p -fps_mode cfr -avoid_negative_ts make_zero -video_track_timescale "$SCENE_VIDEO_FPS" -c:a aac -b:a 192k -movflags +faststart -shortest render.mp4
+          if awk -v volume="$music_volume" 'BEGIN { exit !(volume > 0) }'; then
+            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -stream_loop -1 -i ambient.mp3 -filter_complex "[1:a]aresample=48000[voice];[2:a]aresample=48000,volume=$music_volume,atrim=duration=$render_duration,afade=t=in:st=0:d=0.65,afade=t=out:st=$fade_out_start:d=$fade_out_duration[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.98[aout]" -map 0:v:0 -map "[aout]" -c:v libx264 -preset medium -crf "$VIDEO_QUALITY_CRF" -pix_fmt yuv420p -fps_mode cfr -avoid_negative_ts make_zero -video_track_timescale "$SCENE_VIDEO_FPS" -c:a aac -b:a 192k -movflags +faststart -shortest render.mp4
+          else
+            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -map 0:v:0 -map 1:a:0 -c:v libx264 -preset medium -crf "$VIDEO_QUALITY_CRF" -pix_fmt yuv420p -fps_mode cfr -avoid_negative_ts make_zero -video_track_timescale "$SCENE_VIDEO_FPS" -c:a aac -b:a 192k -movflags +faststart -shortest render.mp4
+          fi
       - name: Upload result and mark complete
         run: |
           set -euo pipefail
