@@ -48,14 +48,14 @@ jobs:
             output_file="media/$index-render.mp4"
             curl --fail --location --retry 3 --max-time 60 "$url" -o "$input_file"
             if [ "$ext" = jpg ]; then
-              ffmpeg -y -loglevel error -loop 1 -t "$seconds" -i "$input_file" -vf "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=yuv420p" -r 30 "$output_file"
+              ffmpeg -nostdin -y -loglevel error -loop 1 -t "$seconds" -i "$input_file" -vf "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=yuv420p" -r 30 "$output_file"
             else
               cut_seconds=$(awk -v seconds="$seconds" -v lead="$CUT_LEAD_SECONDS" 'BEGIN { value = seconds - lead; if (value < 0.2) value = 0.2; printf "%.6f", value }')
-              ffmpeg -y -loglevel error -stream_loop -1 -i "$input_file" -vf "setpts=PTS/$VIDEO_PLAYBACK_RATE,trim=duration=$cut_seconds,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=$CUT_LEAD_SECONDS,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=yuv420p" -an -r 30 -t "$seconds" "$output_file"
+              ffmpeg -nostdin -y -loglevel error -stream_loop -1 -i "$input_file" -vf "setpts=PTS/$VIDEO_PLAYBACK_RATE,trim=duration=$cut_seconds,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=$CUT_LEAD_SECONDS,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=yuv420p" -an -r 30 -t "$seconds" "$output_file"
             fi
             printf "file '%s/%s-render.mp4'\n" "$PWD/media" "$index" >> concat.txt
           done < scenes.tsv
-          ffmpeg -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -map 0:v:0 -map 1:a:0 -c:v libx264 -preset veryfast -crf 22 -pix_fmt yuv420p -c:a aac -b:a 160k -shortest render.mp4
+          ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -map 0:v:0 -map 1:a:0 -c:v libx264 -preset veryfast -crf 22 -pix_fmt yuv420p -c:a aac -b:a 160k -shortest render.mp4
       - name: Upload result and mark complete
         run: |
           set -euo pipefail
