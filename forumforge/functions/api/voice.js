@@ -12,12 +12,12 @@ async function providerError(response, label) {
   return error;
 }
 
-function voiceHeaders(profile, speaker = '') {
+function voiceHeaders(profile, speaker = '', gender = '') {
   return {
     'X-Voice-Language': 'en-US',
     'X-Voice-Profile': profile,
     ...(speaker ? { 'X-Voice-Speaker': speaker } : {}),
-    ...(profile === PHILOSOPHY_VOICE_PROFILE ? { 'X-Voice-Gender': 'masculine' } : {}),
+    ...(gender ? { 'X-Voice-Gender': gender } : {}),
   };
 }
 
@@ -27,7 +27,7 @@ function audioResponse(bytes, contentType, provider, profile, speaker) {
       'Content-Type': contentType,
       'Cache-Control': 'no-store',
       'X-Voice-Provider': provider,
-      ...voiceHeaders(profile, speaker),
+      ...voiceHeaders(profile, speaker, profile === PHILOSOPHY_VOICE_PROFILE && provider !== 'google-translate-free' ? 'masculine' : ''),
     },
   });
 }
@@ -138,16 +138,8 @@ export async function onRequestPost({ request, env }) {
     return voiceError({ error: 'Fournisseur vocal invalide.' }, 400, profile);
   }
 
-  // An explicit selection is never silently rerouted. Google Translate has no
-  // voice/pitch selector, so philosophy must choose auto, Gemini, or Aura-2.
-  if (deepVoice && requestedProvider === 'google-translate-free') {
-    return voiceError({
-      error: 'Google TTS gratuit ne peut pas garantir une voix masculine grave. Choisissez Automatique, Gemini (Charon) ou Cloudflare Aura-2 (Zeus) pour le profil philosophie.',
-      code: 'VOICE_PROFILE_UNSUPPORTED_PROVIDER',
-      voiceProfile: profile,
-      compatibleProviders: ['gemini', 'cloudflare-aura-2'],
-    }, 400, profile);
-  }
+  // Explicit provider choices are honored. Google TTS has no voice/pitch
+  // selector, so it is available on request but does not claim a deep gender.
   if (requestedProvider === 'gemini') {
     if (!env.GEMINI_API_KEY) return voiceError({ error: 'Gemini n’est pas configuré pour cette génération.' }, 503, profile);
     try { return await generateGemini(text, env, profile); } catch (error) { return voiceError({ error: 'Le fournisseur vocal sélectionné est indisponible.', detail: safeErrorDetail(error, env) }, Number(error?.status) || 502, profile); }

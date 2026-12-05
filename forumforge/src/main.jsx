@@ -26,7 +26,7 @@ import { selectVideoMatches } from '../lib/video-clip-selection.js';
 const VIDEO_DURATION_OPTIONS = [20, 30, 45, 60, 90, 120, 180, 240, 300];
 const VOICE_PROVIDER_OPTIONS = [
   { id: 'auto', label: 'Automatique (Gemini puis Aura-2)' },
-  { id: 'google-translate-free', label: 'Google TTS (gratuit)' },
+  { id: 'google-translate-free', label: 'Google TTS (gratuit · timbre grave non garanti)' },
   { id: 'gemini', label: 'Gemini TTS' },
   { id: 'cloudflare-aura-2', label: 'Cloudflare Aura-2' },
 ];
@@ -244,12 +244,13 @@ function App() {
   const [musicVolume, setMusicVolume] = useState(0.08);
   const [renderedMusicVolume, setRenderedMusicVolume] = useState(null);
   const [voiceProvider, setVoiceProvider] = useState('google-translate-free');
+  const [voiceProviderManuallySelected, setVoiceProviderManuallySelected] = useState(false);
   const [generatedVoiceProfile, setGeneratedVoiceProfile] = useState('');
   const [debugLogs, setDebugLogs] = useState([]);
   const isGeneralMode = contentMode === 'general';
   const philosophyMode = isPhilosophyProject({ contentMode, editorialTheme });
   const requiredVoiceProfile = philosophyMode ? PHILOSOPHY_VOICE_PROFILE : 'standard';
-  const selectedVoiceProvider = effectiveVoiceProvider({ contentMode, editorialTheme }, voiceProvider);
+  const selectedVoiceProvider = voiceProviderManuallySelected ? voiceProvider : effectiveVoiceProvider({ contentMode, editorialTheme }, voiceProvider);
   const renderMusicVolume = effectiveMusicVolume({ contentMode, editorialTheme }, musicVolume);
   const projectReady = isGeneralMode || Boolean(anime.title.trim());
 
@@ -379,6 +380,7 @@ function App() {
         const savedDuration = Number(saved.targetDurationSeconds);
         setTargetDurationSeconds(VIDEO_DURATION_OPTIONS.includes(savedDuration) ? savedDuration : 60);
         setVoiceProvider(VOICE_PROVIDER_OPTIONS.some((option) => option.id === saved.voiceProvider) ? saved.voiceProvider : 'google-translate-free');
+        setVoiceProviderManuallySelected(saved.voiceProviderManuallySelected === true);
         // A new visit always opens a clean studio. Completed generations,
         // archived video/audio, image-use history and preferences are retained
         // above; the old in-progress draft is intentionally not rehydrated.
@@ -430,11 +432,11 @@ function App() {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, editorialTheme, contentMode, scenes: scenes.map(safeSceneVideo), stage, anime, animeManuallySelected: animeManuallySelected.current, scriptReady, targetDurationSeconds, voiceProvider, generationHistory: generationHistory.slice(0, 15), imageUseHistory, musicVolume }));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, editorialTheme, contentMode, scenes: scenes.map(safeSceneVideo), stage, anime, animeManuallySelected: animeManuallySelected.current, scriptReady, targetDurationSeconds, voiceProvider, voiceProviderManuallySelected, generationHistory: generationHistory.slice(0, 15), imageUseHistory, musicVolume }));
     } catch {
       // Le studio reste utilisable même si le navigateur bloque le stockage local.
     }
-  }, [analysis, anime, articleContext, articleImages, contentMode, editorialTheme, generationHistory, hydrated, imageUseHistory, musicVolume, query, scenes, script, scriptReady, selectedIds, sources, stage, targetDurationSeconds, voiceProvider]);
+  }, [analysis, anime, articleContext, articleImages, contentMode, editorialTheme, generationHistory, hydrated, imageUseHistory, musicVolume, query, scenes, script, scriptReady, selectedIds, sources, stage, targetDurationSeconds, voiceProvider, voiceProviderManuallySelected]);
 
   useEffect(() => {
     const id = activeGenerationId.current;
@@ -2050,8 +2052,8 @@ function App() {
           <span className="kicker">ÉTAPE 02 / VOIX OFF</span><h2>Préparer et lisser la voix off</h2>
           <p className="step-intro">La durée audio réelle est mesurée. Si le débit vocal est rapide, le texte est complété et resynthétisé ; le rendu reste bloqué tant que la voix ne couvre pas au moins {targetDurationSeconds - 10} secondes. Les petits blancs sont raccourcis prudemment sans couper les mots.</p>
           {!scriptReady && <p className="step-note">Générez d’abord le script à l’étape 1.</p>}
-          <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={selectedVoiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{VOICE_PROVIDER_OPTIONS.filter((option) => !philosophyMode || option.id !== 'google-translate-free').map((option) => <option value={option.id} key={option.id}>{option.label}</option>)}</select></label><button className="voice-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying ? 'pause' : 'play'}/> {voicePlaying ? 'Pause' : voicePaused ? 'Reprendre' : 'Écouter'}</button><span>Anglais · {wordCount} mots</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); }} preload="auto" /></div>
-          {philosophyMode && <p className="step-note">Voix masculine grave et posée, débit ferme et naturel. Le mode automatique choisit Gemini ou Aura-2 ; si aucun moteur compatible n’est disponible, la génération s’arrête au lieu d’utiliser une voix générique. Le script reste original, sans imitation de la voix de référence.</p>}
+          <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={selectedVoiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); setVoiceProviderManuallySelected(true); editScript(script); }} aria-label="Choisir le modèle vocal">{VOICE_PROVIDER_OPTIONS.map((option) => <option value={option.id} key={option.id}>{option.label}</option>)}</select></label><button className="voice-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying ? 'pause' : 'play'}/> {voicePlaying ? 'Pause' : voicePaused ? 'Reprendre' : 'Écouter'}</button><span>Anglais · {wordCount} mots</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); }} preload="auto" /></div>
+          {philosophyMode && <p className="step-note">Voix masculine grave et posée, débit ferme et naturel. Automatique choisit Gemini puis Aura-2 et n’utilise pas Google sans votre choix. Google TTS est disponible explicitement, mais ne permet pas de choisir ni de garantir un timbre grave ou masculin. Le script reste original, sans imitation de la voix de référence.</p>}
           {voiceReady && <button className="main-action" onClick={validateVoice} disabled={busy}>Valider la voix et continuer <Icon name="arrow"/></button>}
         </section>}
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>

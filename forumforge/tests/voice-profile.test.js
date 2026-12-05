@@ -144,22 +144,20 @@ test('an explicit Cloudflare deep voice failure never switches to Gemini or Goog
   assert.match((await response.json()).detail, /Aura unavailable/);
 });
 
-test('explicit Google plus a requested or inferred deep profile returns an actionable error without rerouting', async () => {
-  for (const context of [{ voiceProfile: PHILOSOPHY_VOICE_PROFILE }, { contentMode: 'general' }, { contentMode: 'series', editorialTheme: 'purpose' }]) {
-    let auraCalls = 0;
-    const response = await withFetch(noFetch, () => voice({
-      request: request({ ...context, provider: 'google-translate-free' }),
-      env: { GEMINI_API_KEY: 'mock-key', AI: { async run() { auraCalls++; return streamAudio(); } } },
-    }));
-    assert.equal(response.status, 400);
-    assert.equal(response.headers.get('x-voice-profile'), PHILOSOPHY_VOICE_PROFILE);
-    const payload = await response.json();
-    assert.equal(payload.code, 'VOICE_PROFILE_UNSUPPORTED_PROVIDER');
-    assert.equal(payload.voiceProfile, PHILOSOPHY_VOICE_PROFILE);
-    assert.match(payload.error, /ne peut pas garantir une voix masculine grave/);
-    assert.deepEqual(payload.compatibleProviders, ['gemini', 'cloudflare-aura-2']);
-    assert.equal(auraCalls, 0);
-  }
+test('explicit Google TTS is available for philosophy without claiming a deep or masculine timbre', async () => {
+  const response = await withFetch(async (url) => {
+    assert.match(String(url), /translate\.google\.com\/translate_tts/);
+    return new Response(audioBytes, { headers: { 'content-type': 'audio/mpeg' } });
+  }, () => voice({
+    request: request({ voiceProfile: PHILOSOPHY_VOICE_PROFILE, provider: 'google-translate-free' }),
+    env: {},
+  }));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('x-voice-provider'), 'google-translate-free');
+  assert.equal(response.headers.get('x-voice-profile'), PHILOSOPHY_VOICE_PROFILE);
+  assert.equal(response.headers.get('x-voice-gender'), null);
+  assert.equal(response.headers.get('x-voice-speaker'), 'default');
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), audioBytes);
 });
 
 test('auto deep profile fails closed with 503 when no compatible provider is configured', async () => {
