@@ -1241,6 +1241,7 @@ function App() {
     let stream;
     let recorder;
     let animationFrame;
+    let animationTimer;
     let stopTimer;
     let watchdogTimer;
     let visibilityHandler;
@@ -1439,6 +1440,9 @@ function App() {
               media.play().catch(() => failedClipIndexes.add(index));
               activeClipIndex = index;
             }
+            if (playClips && activeClipIndex === index && media.paused && !media.ended && !failedClipIndexes.has(index)) {
+              media.play().catch(() => failedClipIndexes.add(index));
+            }
             if (failedClipIndexes.has(index) || !shouldDrawSceneVideoFrame(media, playClips)) {
               context.fillStyle = '#000';
               context.fillRect(0, 0, canvas.width, canvas.height);
@@ -1497,11 +1501,16 @@ function App() {
         } else if (recorder.state !== 'inactive') recorder.stop();
       };
       const animate = () => {
-        // Audio clock drives every cut; UI frame delays cannot shift narration.
+        // The audio clock drives every cut. A timer keeps the canvas advancing
+        // when requestAnimationFrame is throttled or a video loses a play event.
         draw(Math.max(0, audioContext.currentTime - started));
-        if (recorder.state !== 'inactive') animationFrame = requestAnimationFrame(animate);
+        if (recorder.state === 'inactive' && animationTimer) {
+          window.clearInterval(animationTimer);
+          animationTimer = null;
+        }
       };
-      animationFrame = requestAnimationFrame(animate);
+      animationTimer = window.setInterval(animate, 1000 / 30);
+      animate();
       const renderWatchdog = new Promise((_, reject) => {
         watchdogTimer = window.setTimeout(() => reject(new Error('Le rendu vidéo a dépassé le délai de sécurité. Vérifiez que la voix se termine correctement puis réessayez.')), (renderAudioBuffer.duration + 15) * 1000);
       });
@@ -1539,6 +1548,7 @@ function App() {
       notify(`Rendu impossible : ${error.message || 'vérifiez les images et réessayez.'}`);
     } finally {
       if (animationFrame) cancelAnimationFrame(animationFrame);
+      if (animationTimer) window.clearInterval(animationTimer);
       if (stopTimer) window.clearTimeout(stopTimer);
       if (watchdogTimer) window.clearTimeout(watchdogTimer);
       if (visibilityHandler) document.removeEventListener('visibilitychange', visibilityHandler);
