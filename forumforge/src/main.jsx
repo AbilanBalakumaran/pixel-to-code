@@ -1096,21 +1096,28 @@ function App() {
     setYoutubeClipJobs((current) => ({ ...current, [scene.id]: 'recherche' }));
     const sentence = scene.narration || scene.description || scene.title || '';
     let candidates = [];
-    for (const [searchIndex, searchAnime] of [anime.title, ''].entries()) {
-      setYoutubeClipJobs((current) => ({ ...current, [scene.id]: `recherche YouTube ${searchIndex + 1}/2` }));
+    const articleTitle = selectedArticle?.title || articleContext || '';
+    const searchVariants = [
+      { anime: anime.title, articleTitle: '' },
+      { anime: '', articleTitle: '' },
+      { anime: anime.title, articleTitle },
+      { anime: '', articleTitle },
+    ].filter((variant, index, all) => variant.anime !== all[index - 1]?.anime || variant.articleTitle !== all[index - 1]?.articleTitle);
+    for (const [searchIndex, variant] of searchVariants.entries()) {
+      setYoutubeClipJobs((current) => ({ ...current, [scene.id]: `recherche YouTube ${searchIndex + 1}/${searchVariants.length}` }));
       const searchResponse = await fetch('/api/video-clip-search', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sentence, anime: searchAnime, articleTitle: selectedArticle?.title || articleContext, creativeCommonsOnly: true }),
+        body: JSON.stringify({ sentence, anime: variant.anime, articleTitle: variant.articleTitle, creativeCommonsOnly: true }),
       });
       const search = await searchResponse.json().catch(() => ({}));
       if (!searchResponse.ok) throw new Error(search.error || 'Recherche YouTube impossible.');
       if (search.status === 'unavailable') throw new Error(search.error || 'La recherche YouTube n’est pas configurée.');
       const licensed = (search.videos || []).filter((video) => video.license === 'creativeCommon');
       candidates = [...new Map([...candidates, ...licensed].map((video) => [video.id, video])).values()];
-      if (candidates.length >= 3) break;
+      if (candidates.length >= 6) break;
     }
     candidates = candidates.slice(0, 6);
-    if (!candidates.length) throw new Error('Aucun résultat YouTube Creative Commons après recherche par mots-clés, avec puis sans le titre de l’anime.');
+    if (!candidates.length) throw new Error('Aucun résultat YouTube Creative Commons. La recherche a essayé la phrase seule, le titre de l’anime et le thème de l’article.');
     let best = null;
     const suggestions = [];
     for (let index = 0; index < candidates.length; index += 1) {
