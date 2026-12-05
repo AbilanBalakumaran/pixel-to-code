@@ -16,5 +16,5 @@ test('GitHub render is non-interactive, loops sources before accelerating and ca
   assert.match(renderStep, /-fps_mode cfr/);
   assert.match(renderStep, /\*\.jpg\|\*\.jpeg\).*ext=jpg/);
   assert.match(renderStep, /fps=30,setpts=N\/\(30\*\$VIDEO_PLAYBACK_RATE\)\/TB,trim=duration=\$cut_seconds,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=\$CUT_LEAD_SECONDS/);
-  assert.match(renderStep, /-t "\$seconds" -fps_mode cfr "\$output_file"/);
+  assert.match(renderStep, /-t "\$seconds" -fps_mode cfr .* -video_track_timescale 30 "\$output_file"/);
 });

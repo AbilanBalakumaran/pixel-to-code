@@ -1427,10 +1427,8 @@ function App() {
           if (videoPlaylist.clips.length) {
             const isActiveClip = !playClips || (activeClipIndex === visualIndex && !failedClipIndexes.has(visualIndex) && !media.ended);
             if (!playClips || isActiveClip) context.drawImage(media, x, y, width, height);
-            else {
-              context.fillStyle = '#000';
-              context.fillRect(0, 0, canvas.width, canvas.height);
-            }
+            // Keep the last valid canvas frame during a clip transition. A
+            // black fill here made every slow decode look like a black shot.
           } else {
             if (playClips && activeClipIndex !== index) {
               if (activeClipIndex >= 0) loadedVisuals[activeClipIndex].media.pause();
@@ -1444,8 +1442,8 @@ function App() {
               media.play().catch(() => failedClipIndexes.add(index));
             }
             if (failedClipIndexes.has(index) || !shouldDrawSceneVideoFrame(media, playClips)) {
-              context.fillStyle = '#000';
-              context.fillRect(0, 0, canvas.width, canvas.height);
+              // Keep the previous valid frame until the next video frame is
+              // available instead of inserting a visible black gap.
             } else context.drawImage(media, x, y, width, height);
           }
         } else {
