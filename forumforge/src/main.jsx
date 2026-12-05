@@ -4,7 +4,7 @@ import './styles.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, preserveSceneImages } from './scene-images.js';
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
-import { attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_SHOT_SECONDS, MIN_SCENE_VIDEO_PLAYBACK_RATE, preloadSceneVisuals, safeSceneVideo, SCENE_CUT_LEAD_FRAMES, SCENE_VIDEO_FPS, serverRenderVideoUrl, shouldDrawSceneVideoFrame, validateSceneVideoFile } from './scene-videos.js';
+import { attachSceneVideo, attachYoutubeClip, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_SHOT_SECONDS, MIN_SCENE_VIDEO_PLAYBACK_RATE, preloadSceneVisuals, safeSceneVideo, SCENE_CUT_LEAD_FRAMES, SCENE_VIDEO_FPS, serverRenderVideoUrl, shouldDrawSceneVideoFrame, validateSceneVideoFile } from './scene-videos.js';
 import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
 import { selectAnimeSources } from '../lib/source-selection.js';
@@ -179,6 +179,9 @@ function App() {
   const [activeScene, setActiveScene] = useState(2);
   const [scenes, setScenes] = useState(SCENES);
   const [endedClipPreviews, setEndedClipPreviews] = useState({});
+  const [youtubeSourceUrl, setYoutubeSourceUrl] = useState('');
+  const [youtubeRightsConfirmed, setYoutubeRightsConfirmed] = useState(false);
+  const [youtubeBusySceneId, setYoutubeBusySceneId] = useState(null);
   const sceneVideoObjectUrls = useRef(new Set());
   const [view, setView] = useState('studio');
   const [section, setSection] = useState('subjects');
@@ -1066,6 +1069,48 @@ function App() {
     notify(`Extrait ajouté à la scène ${id} · il sera lu sans son et une seule fois.`);
   }
 
+  async function findAndDownloadYoutubeClip(id) {
+    const scene = scenes.find((item) => item.id === id);
+    const videoUrl = youtubeSourceUrl.trim();
+    if (!scene || youtubeBusySceneId !== null) return;
+    if (!videoUrl) return notify('Collez d’abord une URL YouTube publique.');
+    if (!youtubeRightsConfirmed) return notify('Confirmez que vous avez le droit de réutiliser cette vidéo.');
+    setYoutubeBusySceneId(id);
+    setImagesValidated(false);
+    try {
+      const analysisResponse = await fetch('/api/video-clips', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ videoUrl, sentence: scene.narration || scene.title }),
+      });
+      const analysis = await analysisResponse.json().catch(() => ({}));
+      if (!analysisResponse.ok) throw new Error(analysis.error || 'Gemini ne peut pas analyser cette vidéo.');
+      const match = analysis.matches?.[0];
+      if (!match) throw new Error('Aucun passage suffisamment pertinent n’a été trouvé pour cette phrase.');
+
+      const downloadResponse = await fetch('/api/video-clips/download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ videoUrl, start: match.start, end: match.end, rightsConfirmed: true }),
+      });
+      if (!downloadResponse.ok) {
+        const detail = await downloadResponse.json().catch(() => ({}));
+        throw new Error(detail.error || 'Le téléchargement WebM a échoué.');
+      }
+      const objectUrl = URL.createObjectURL(await downloadResponse.blob());
+      sceneVideoObjectUrls.current.add(objectUrl);
+      setScenes((current) => current.map((item) => item.id === id
+        ? attachYoutubeClip(item, objectUrl, { sourceUrl: videoUrl, start: match.start, end: match.end, score: match.score })
+        : item));
+      setVideoUrl('');
+      notify(`Passage Gemini ajouté au plan ${id} · ${Number(match.start).toFixed(1)}–${Number(match.end).toFixed(1)} s.`);
+    } catch (error) {
+      notify(String(error?.message || 'Analyse YouTube impossible.').slice(0, 240));
+    } finally {
+      setYoutubeBusySceneId(null);
+    }
+  }
+
   function useSakugabooruClip(id, clip) {
     const currentScene = scenes.find((scene) => scene.id === id);
     if (!currentScene) return;
@@ -1805,6 +1850,12 @@ function App() {
           <span className="kicker">ÉTAPE 03 / EXTRAITS VIDÉO</span><h2>Un clip muet par phrase</h2>
           <p className="step-intro">Importez vos clips ou cherchez des extraits calmes de la série sur Sakugabooru. Les suggestions évitent les tags de combat et sont diversifiées par ambiance, mais les tags ne garantissent pas le personnage. Prévisualisez les clips et vérifiez vous-même vos droits. Les clips vidéo valides sont répétés proprement si nécessaire afin de garder une animation jusqu’à la fin du rendu.</p>
           <div className="image-search-bar" role="status"><span>{imageSearchBusy ? `${imageSearchProgress || `Recherche d’images de secours pour ${anime.title}…`} · ${anime.title}` : `${anime.title || 'Anime à choisir'} · mode vidéo par défaut ; les images ne sont cherchées que sur demande`}</span><button type="button" onClick={() => searchOnlineImages({ diversify: true })} disabled={imageSearchBusy || replacingSceneIds.size > 0 || !voiceReady}>Rechercher des images de secours</button></div>
+          <div className="youtube-clip-panel">
+            <div><span className="kicker">SOURCE YOUTUBE · GEMINI</span><h3>Trouver automatiquement un passage par phrase</h3><p>Gemini choisit le meilleur intervalle ; le serveur télécharge ensuite uniquement ce passage en WebM. Utilisez une vidéo dont vous avez les droits.</p></div>
+            <label>URL YouTube publique<input value={youtubeSourceUrl} onChange={(event) => setYoutubeSourceUrl(event.target.value)} placeholder="https://www.youtube.com/watch?v=…" disabled={youtubeBusySceneId !== null || renderingVideo} /></label>
+            <label className="youtube-rights-check"><input type="checkbox" checked={youtubeRightsConfirmed} onChange={(event) => setYoutubeRightsConfirmed(event.target.checked)} disabled={youtubeBusySceneId !== null || renderingVideo} /> Je confirme disposer des droits de réutilisation de cette vidéo.</label>
+            <small>Le téléchargement nécessite yt-dlp et FFmpeg sur le serveur local. Sur Cloudflare, cette action restera indisponible tant qu’un worker de traitement n’est pas configuré.</small>
+          </div>
           <SakugabooruClipSearch key={anime.title} anime={anime.title} scenes={scenes} onUseClip={useSakugabooruClip} onAutoSelectClips={autoSelectSakugabooruClips} onClearDuplicateClips={clearRepeatedSakugabooruClips} autoSearch={wizardStep === 'visuals'} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
           <div className="visual-grid">{scenes.map((scene) => {
             const loading = imageSearchBusy || replacingSceneIds.has(scene.id);
@@ -1817,7 +1868,8 @@ function App() {
                 : <div className="visual-empty">{loading ? 'Recherche…' : `Importez un clip vidéo ou cherchez une image de secours pour le plan ${scene.id}.`}</div>}
               <span className="scene-number">{String(scene.id).padStart(2, '0')}</span><button className="replace-image" type="button" aria-label={`Changer l’image du plan ${scene.id}`} title={`Autre image de ${anime.title}`} disabled={loading} onClick={() => replaceSceneImage(scene.id)}><Icon name="refresh" size={17}/></button>
               {(scene.videoUrl || scene.imageUrl) && <div className="scene-text-overlay"><span>PHRASE NARRÉE</span><p>{scene.narration || scene.description}</p></div>}</div>
-              <b>{scene.title}</b><small>{scene.videoUrl ? `${scene.videoSource === 'sakugabooru' ? `Clip Sakugabooru${scene.videoRightsConfirmed ? '' : ' · présélection automatique'} · droits non vérifiés` : 'Clip vidéo · importé'} · ${scene.videoFilename || ''}` : scene.imageUrl ? `Image de secours · ${anime.title}` : 'Visuel manquant'} · {Number(scene.seconds || 0).toFixed(2)} s</small>
+              <b>{scene.title}</b><small>{scene.videoUrl ? `${scene.videoSource === 'sakugabooru' ? `Clip Sakugabooru${scene.videoRightsConfirmed ? '' : ' · présélection automatique'} · droits non vérifiés` : scene.videoSource === 'youtube-gemini' ? `YouTube · Gemini · ${Number(scene.videoStart || 0).toFixed(1)}–${Number(scene.videoEnd || 0).toFixed(1)} s · droits confirmés` : 'Clip vidéo · importé'} · ${scene.videoFilename || ''}` : scene.imageUrl ? `Image de secours · ${anime.title}` : 'Visuel manquant'} · ${Number(scene.seconds || 0).toFixed(2)} s</small>
+              {!scene.videoUrl && <button type="button" className="secondary-action youtube-scene-action" onClick={() => findAndDownloadYoutubeClip(scene.id)} disabled={youtubeBusySceneId !== null || !youtubeSourceUrl.trim() || !youtubeRightsConfirmed || busy || renderingVideo}>{youtubeBusySceneId === scene.id ? 'Gemini analyse puis télécharge…' : 'Trouver un passage YouTube pour cette phrase'}</button>}
               {scene.videoSource === 'sakugabooru' && scene.videoPageUrl && <a className="secondary-action" href={scene.videoPageUrl} target="_blank" rel="noreferrer">Voir la source Sakugabooru · droits non vérifiés</a>}
               <label className="upload-label">Importer un extrait vidéo (MP4, WebM, MOV, OGV · 100 Mo max)<input type="file" accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/ogg" disabled={busy || renderingVideo} onChange={(event) => uploadSceneVideo(scene.id, event)} /></label>
               {scene.videoUrl && <button type="button" className="remove-clip" onClick={() => removeSceneVideo(scene.id)} disabled={busy || renderingVideo}>Retirer le clip</button>}

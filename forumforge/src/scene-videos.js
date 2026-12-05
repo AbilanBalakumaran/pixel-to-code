@@ -99,6 +99,24 @@ export function attachSceneVideo(scene, videoUrl, file = {}) {
   };
 }
 
+export function attachYoutubeClip(scene, videoUrl, { sourceUrl = '', start = 0, end = 0, score = 0 } = {}) {
+  return {
+    ...scene,
+    videoUrl,
+    videoFilename: 'forumforge-youtube-clip.webm',
+    videoMimeType: 'video/webm',
+    videoSource: 'youtube-gemini',
+    videoClipId: '',
+    videoSourceUrl: sourceUrl,
+    videoPageUrl: sourceUrl,
+    videoStart: Number(start),
+    videoEnd: Number(end),
+    videoMatchScore: Number(score),
+    videoRightsConfirmed: true,
+    videoRightsStatus: 'droits confirmés par l’utilisateur',
+  };
+}
+
 export function attachSakugabooruClip(scene, clip, mediaUrl, { rightsConfirmed = true } = {}) {
   return {
     ...scene,
@@ -163,6 +181,9 @@ export function clearSceneVideo(scene) {
     videoTags: [],
     videoRightsConfirmed: false,
     videoRightsStatus: '',
+    videoStart: 0,
+    videoEnd: 0,
+    videoMatchScore: 0,
   };
 }
 

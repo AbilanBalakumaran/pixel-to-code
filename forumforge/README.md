@@ -20,6 +20,7 @@ Ouvrir `http://localhost:3000`.
 - `GEMINI_API_KEY` active la génération d’analyse côté serveur.
 - La génération essaie Gemini, puis Groq (`GROQ_API_KEY`), OpenAI (`OPENAI_API_KEY`) et enfin Cloudflare Workers AI (`AI` binding). Les fournisseurs indisponibles, en erreur ou trop lents sont ignorés; le script reste soumis aux mêmes validations de JSON, durée minimale et répétitions.
 - `POST /api/video-clips` analyse une vidéo YouTube publique avec Gemini et renvoie jusqu’à trois passages pertinents avec `start`, `end`, `score`, `description` et `reason`. Le serveur essaie `GEMINI_VIDEO_MODEL`, puis les modèles Gemini de secours configurés.
+- Dans l’étape **Extraits vidéo**, une URL YouTube et une confirmation de droits permettent ensuite de télécharger le meilleur passage avec `POST /api/video-clips/download`. Cette seconde route est disponible sur Express local avec `yt-dlp` et `ffmpeg` installés ; elle renvoie un WebM prêt à être attaché à la phrase.
 - Sans aucune clé de génération ni le binding Cloudflare AI, l’application utilise un jeu de données de démonstration afin de rester testable.
 - La voix off essaie Gemini TTS avec `GEMINI_API_KEY`, puis Cloudflare Workers AI Aura‑2, puis une voix Google Translate gratuite sans clé. Le dernier recours est best-effort et sa disponibilité dépend du service public ; le navigateur indique lorsqu’il a été utilisé.
 - L’analyse utilise `gemini-3.5-flash-lite` par défaut. `GEMINI_MODEL` peut être réglé sur `gemini-3.8-flash` ou `gemini-3.5-flash-lite`.
@@ -34,7 +35,9 @@ curl -X POST http://localhost:3000/api/video-clips \
   -d '{"videoUrl":"https://www.youtube.com/watch?v=VIDEO_ID","sentence":"Les glaciers fondent rapidement.","durationSeconds":300}'
 ```
 
-Cette première étape choisit les timestamps, mais ne télécharge pas encore la vidéo. Le téléchargement et l’extraction FFmpeg seront ajoutés séparément pour les sources dont la licence autorise la réutilisation.
+La sélection des timestamps et le téléchargement sont séparés afin de pouvoir vérifier les droits avant toute récupération de fichier.
+
+Pour activer le téléchargement local, installez `yt-dlp` dans le serveur qui exécute Express. FFmpeg doit également être présent dans le `PATH`. Cloudflare Pages peut analyser les URLs via Gemini, mais ne peut pas exécuter ces binaires système ; utilisez alors le serveur local ou un worker de traitement dédié.
 
 Les secrets de production doivent être injectés via les variables secrètes du fournisseur d’hébergement, notamment Cloudflare. Ne jamais créer de variable `VITE_*` pour une clé privée.
 

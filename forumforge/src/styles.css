@@ -163,3 +163,14 @@
 .sakuga-use-clip{justify-self:start;min-height:32px}
 .visual-clip-ended,.sakuga-preview-ended{display:grid;align-content:center;justify-items:center;gap:9px;background:#000;color:#b7b7bd;font:10px var(--mono);text-align:center}.visual-clip-ended{position:absolute;z-index:3;inset:0}.sakuga-preview-ended{width:100%;aspect-ratio:16/9}.visual-clip-ended button,.sakuga-preview-ended button{min-height:30px;padding:0 10px;border:1px solid var(--yellow);background:transparent;color:var(--yellow);font:10px var(--body)}.visual-clip-ended button:hover,.sakuga-preview-ended button:hover{background:var(--yellow);color:#09090b}
 @media(max-width:620px){.sakuga-search{padding:11px}.sakuga-search-toolbar{align-items:stretch;flex-direction:column}.sakuga-search-toolbar button{width:100%;white-space:normal}.sakuga-candidate{grid-template-columns:1fr}.sakuga-candidate video{max-height:220px}.sakuga-use-clip{width:100%}}
+
+.youtube-clip-panel { display:grid; gap:12px; margin:18px 0 14px; padding:16px; background:#111114; border:1px solid #4b3b3b; }
+.youtube-clip-panel h3 { margin:4px 0 5px; font:600 22px/1.1 var(--display); letter-spacing:-.04em; }
+.youtube-clip-panel p { max-width:760px; margin:0; color:var(--muted); font-size:11px; line-height:1.55; }
+.youtube-clip-panel label { display:grid; gap:6px; color:var(--yellow); font:10px var(--mono); text-transform:uppercase; }
+.youtube-clip-panel input[type="text"], .youtube-clip-panel input:not([type]) { width:100%; padding:11px 12px; background:var(--bg); border:1px solid var(--line); color:var(--text); font:13px var(--body); text-transform:none; }
+.youtube-clip-panel input:focus { outline:1px solid var(--yellow); border-color:var(--yellow); }
+.youtube-rights-check { display:flex !important; grid-template-columns:none !important; align-items:center; gap:8px !important; color:var(--text) !important; text-transform:none !important; }
+.youtube-rights-check input { accent-color:var(--yellow); }
+.youtube-clip-panel small { color:var(--muted); font-size:10px; line-height:1.45; }
+.youtube-scene-action { display:block; width:100%; margin-top:9px; min-height:34px; font-size:10px; }
