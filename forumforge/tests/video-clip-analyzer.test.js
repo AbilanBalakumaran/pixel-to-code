@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeYoutubeVideo, isPublicYoutubeUrl, modelCandidates, normalizeVideoMatches, parseYoutubeStoryboard, storyboardMatchesFromSelection } from '../lib/video-clip-analyzer.js';
+import { analyzeYoutubeVideo, isPublicYoutubeUrl, modelCandidates, normalizeVideoMatches, parseYoutubeStoryboard, parseYoutubeThumbnailStoryboard, storyboardMatchesFromSelection } from '../lib/video-clip-analyzer.js';
 import { onRequestPost as analyzeRoute } from '../functions/api/video-clips/analyze.js';
 
 test('dedicated video analysis route is independent from extraction jobs', async () => {
@@ -79,6 +79,10 @@ function mockYoutubeStoryboardHtml() {
   return `<script>var ytInitialPlayerResponse = ${JSON.stringify(playerResponse)};</script>`;
 }
 
+function mockYoutubeWithoutStoryboardHtml() {
+  return `<script>var ytInitialPlayerResponse = ${JSON.stringify({ videoDetails: { lengthSeconds: '40' } })};</script>`;
+}
+
 test('uses supported Gemini defaults and excludes retired fallback IDs', () => {
   assert.deepEqual(modelCandidates({
     GEMINI_VIDEO_MODEL: 'primary-model',
@@ -99,6 +103,23 @@ test('parses YouTube storyboard grids and maps a selected tile to a bounded clip
   }] }, storyboard), [{
     start: 1, end: 5, score: 0.92, description: 'A glacier breaking apart', reason: 'Shows the narrated subject', visualQuality: 'high',
   }]);
+});
+
+test('creates approximate quarter-video thumbnail positions without a detailed storyboard', () => {
+  const storyboard = parseYoutubeThumbnailStoryboard(mockYoutubeWithoutStoryboardHtml(), 'abc123');
+  assert.equal(storyboard.source, 'thumbnail-fallback');
+  assert.equal(storyboard.durationSeconds, 40);
+  assert.equal(storyboard.pages.length, 4);
+  assert.match(storyboard.pages[2].url, /\/vi\/abc123\/2\.jpg$/);
+  assert.equal(storyboard.pages[2].startSeconds, 20);
+  assert.deepEqual(storyboardMatchesFromSelection({ matches: [{ page: 3, tile: 0, score: 0.8, description: 'A visible action', reason: 'Matches the narration', visualQuality: 'medium' }] }, storyboard)[0], {
+    start: 23,
+    end: 27,
+    score: 0.8,
+    description: 'A visible action',
+    reason: 'Matches the narration',
+    visualQuality: 'medium',
+  });
 });
 
 test('falls through Gemini errors to OpenAI storyboard analysis in provider order', async () => {
@@ -187,6 +208,37 @@ test('uses GROQ_API_KEY for Groq Vision storyboard analysis', async () => {
   assert.equal(result.model, 'qwen/qwen3.8-27b');
   assert.equal(result.matches[0].start, 11);
   assert.deepEqual(calls, [
+    'https://www.youtube.com/watch?v=abc123',
+    'https://api.groq.com/openai/v1/chat/completions',
+  ]);
+});
+
+test('uses Groq Vision with thumbnail fallback when YouTube has no storyboard', async () => {
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    calls.push(String(url));
+    if (String(url).startsWith('https://generativelanguage.googleapis.com/')) return new Response('quota', { status: 429 });
+    if (url === 'https://www.youtube.com/watch?v=abc123') return new Response(mockYoutubeWithoutStoryboardHtml(), { status: 200 });
+    if (String(url).startsWith('https://api.groq.com/openai/v1/chat/completions')) {
+      const request = JSON.parse(options.body);
+      assert.equal(request.messages[0].content.filter((part) => part.type === 'image_url').length, 3);
+      assert.match(request.messages[0].content[0].text, /approximate quarter-video positions/i);
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ matches: [{ page: 3, tile: 0, score: 0.82, description: 'A visible action', reason: 'Matches the narration', visualQuality: 'medium' }] }) } }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  };
+
+  const result = await analyzeYoutubeVideo({
+    videoUrl: 'https://www.youtube.com/watch?v=abc123', sentence: 'The glacier is melting.', durationSeconds: 40,
+    env: { GEMINI_API_KEY: 'test', GROQ_API_KEY: 'test' }, fetchImpl,
+  });
+
+  assert.equal(result.status, 'success');
+  assert.equal(result.provider, 'groq');
+  assert.equal(result.matches[0].start, 23);
+  assert.deepEqual(calls, [
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=test',
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=test',
     'https://www.youtube.com/watch?v=abc123',
     'https://api.groq.com/openai/v1/chat/completions',
   ]);

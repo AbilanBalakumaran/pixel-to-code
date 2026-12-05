@@ -210,6 +210,32 @@ export function parseYoutubeStoryboard(html, videoId) {
   };
 }
 
+export function parseYoutubeThumbnailStoryboard(html, videoId) {
+  const player = extractYoutubePlayerResponse(String(html || ''));
+  const parsedDuration = Number(player?.videoDetails?.lengthSeconds);
+  const durationSeconds = Number.isFinite(parsedDuration) && parsedDuration >= DEFAULT_MIN_CLIP_SECONDS ? parsedDuration : 60;
+  const thumbnailIndexes = [0, 1, 2, 3];
+  const frameSeconds = durationSeconds / thumbnailIndexes.length;
+  const pages = thumbnailIndexes.map((thumbnailIndex, index) => ({
+    pageIndex: thumbnailIndex,
+    pageNumber: index + 1,
+    url: `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/${thumbnailIndex}.jpg`,
+    startSeconds: Number((index * frameSeconds).toFixed(3)),
+    validTiles: 1,
+  }));
+  return {
+    videoId,
+    durationSeconds,
+    frameCount: pages.length,
+    frameSeconds,
+    columns: 1,
+    rows: 1,
+    tilesPerPage: 1,
+    pages,
+    source: 'thumbnail-fallback',
+  };
+}
+
 async function fetchYoutubeStoryboard(videoUrl, fetchImpl = fetch) {
   const videoId = youtubeVideoId(videoUrl);
   const response = await fetchImpl(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`, {
@@ -217,9 +243,8 @@ async function fetchYoutubeStoryboard(videoUrl, fetchImpl = fetch) {
     signal: AbortSignal.timeout(12_000),
   });
   if (!response.ok) throw new Error(`YouTube storyboard page returned ${response.status}`);
-  const storyboard = parseYoutubeStoryboard(await response.text(), videoId);
-  if (!storyboard) throw new Error('YouTube did not provide a public storyboard for this video.');
-  return storyboard;
+  const html = await response.text();
+  return parseYoutubeStoryboard(html, videoId) || parseYoutubeThumbnailStoryboard(html, videoId);
 }
 
 export function storyboardMatchesFromSelection(value, storyboard) {
@@ -247,7 +272,10 @@ export function storyboardMatchesFromSelection(value, storyboard) {
 
 function buildStoryboardPrompt(sentence, storyboard) {
   const imageMap = storyboard.pages.map((page, index) => `Image ${index + 1} is storyboard page ${page.pageNumber}; it starts at ${page.startSeconds.toFixed(2)} seconds and has ${page.validTiles} valid tiles.`).join('\n');
-  return `You are choosing a real B-roll moment from a YouTube storyboard contact sheet.\nTarget narration: ${JSON.stringify(String(sentence).trim())}\nVideo duration: ${storyboard.durationSeconds} seconds.\nEach attached image is a grid with ${storyboard.columns} columns and ${storyboard.rows} rows. Count tiles left-to-right, top-to-bottom, starting at tile 0. Each tile represents ${storyboard.frameSeconds.toFixed(3)} seconds of source video.\n${imageMap}\nReturn JSON only: {"matches":[{"page":1,"tile":0,"score":0.9,"description":"visible action","reason":"why it illustrates the narration","visualQuality":"medium"}]}. Page is the 1-based image number above; tile is the 0-based tile number within that image. Return at most 3 matches and use only valid tiles. Select frames that clearly show the narrated subject, not merely a similar title. Leave matches empty if none are relevant. The server will use a 4-second window centered on each chosen frame.`;
+  const sourceNote = storyboard.source === 'thumbnail-fallback'
+    ? 'These are four YouTube thumbnail images, not a detailed storyboard. Their timestamps are approximate quarter-video positions. Be conservative and return an empty list when the thumbnails do not clearly support the narration.'
+    : 'These are detailed storyboard contact sheets with reliable frame positions.';
+  return `You are choosing a real B-roll moment from YouTube images.\nTarget narration: ${JSON.stringify(String(sentence).trim())}\nVideo duration: ${storyboard.durationSeconds} seconds.\n${sourceNote}\nEach attached image is a grid with ${storyboard.columns} columns and ${storyboard.rows} rows. Count tiles left-to-right, top-to-bottom, starting at tile 0. Each tile represents ${storyboard.frameSeconds.toFixed(3)} seconds of source video.\n${imageMap}\nReturn JSON only: {"matches":[{"page":1,"tile":0,"score":0.9,"description":"visible action","reason":"why it illustrates the narration","visualQuality":"medium"}]}. Page is the 1-based image number above; tile is the 0-based tile number within that image. Return at most 3 matches and use only valid tiles. Select frames that clearly show the narrated subject, not merely a similar title. Leave matches empty if none are relevant. The server will use a 4-second window centered on each chosen frame.`;
 }
 
 function responseOutputText(data) {
@@ -363,8 +391,8 @@ export async function analyzeYoutubeVideo({ videoUrl, sentence, durationSeconds,
   }
 
   const providers = [
-    { provider: 'openai', apiKey: env.OPENAI_API_KEY, model: String(env.OPENAI_VIDEO_MODEL || 'gpt-6-luna').trim() },
     { provider: 'groq', apiKey: env.GROQ_API_KEY, model: String(env.GROQ_VIDEO_MODEL || 'qwen/qwen3.8-27b').trim() },
+    { provider: 'openai', apiKey: env.OPENAI_API_KEY, model: String(env.OPENAI_VIDEO_MODEL || 'gpt-6-luna').trim() },
     { provider: 'xai', apiKey: env.XAI_API_KEY, model: String(env.XAI_VIDEO_MODEL || 'grok-4.7').trim() },
   ].filter((provider) => provider.apiKey && provider.model);
 
@@ -374,8 +402,8 @@ export async function analyzeYoutubeVideo({ videoUrl, sentence, durationSeconds,
       storyboard = await fetchYoutubeStoryboard(videoUrl, fetchImpl);
     } catch (error) {
       const detail = String(error?.message || error).slice(0, 200);
-      for (const provider of providers) attempts.push({ provider: provider.provider, model: provider.model, status: 'failed', error: `Storyboard indisponible: ${detail}` });
-      if (!successfulEmptyResult) return { status: 'failed', matches: [], attempts, error: 'Impossible d’obtenir des images storyboard horodatées pour le repli OpenAI/Grok.' };
+      for (const provider of providers) attempts.push({ provider: provider.provider, model: provider.model, status: 'failed', error: `Images YouTube indisponibles: ${detail}` });
+      if (!successfulEmptyResult) return { status: 'failed', matches: [], attempts, error: 'Impossible d’obtenir des images YouTube pour le repli des fournisseurs IA.' };
     }
 
     if (storyboard) {
@@ -393,7 +421,7 @@ export async function analyzeYoutubeVideo({ videoUrl, sentence, durationSeconds,
   }
 
   if (successfulEmptyResult) return { status: 'success', ...successfulEmptyResult, attempts };
-  if (!env.GEMINI_API_KEY && !providers.length) return { status: 'unavailable', matches: [], attempts, error: 'Aucune clé vidéo Gemini, OpenAI ou xAI n’est configurée.' };
+  if (!env.GEMINI_API_KEY && !providers.length) return { status: 'unavailable', matches: [], attempts, error: 'Aucune clé vidéo Gemini, Groq, OpenAI ou xAI n’est configurée.' };
   return { status: 'failed', provider: 'none', matches: [], attempts, error: 'Tous les fournisseurs vidéo configurés ont échoué.' };
 }
 
