@@ -30,7 +30,7 @@ function assertDeepHeaders(response, provider, speaker) {
   assert.equal(response.headers.get('cache-control'), 'no-store');
 }
 
-test('explicit philosophy-deep selects Gemini Charon with a low masculine, composed style and verbatim transcript', async () => {
+test('explicit philosophy profile selects Gemini Charon with a moderate, warm masculine style and verbatim transcript', async () => {
   const response = await withFetch(async (url, options) => {
     assert.match(String(url), /\/v1beta\/interactions\?key=mock-key$/);
     const payload = JSON.parse(options.body);
@@ -38,8 +38,10 @@ test('explicit philosophy-deep selects Gemini Charon with a low masculine, compo
     assert.equal(payload.input[0].content[0].text, expectedText);
     const style = payload.input[0].content[0].annotations[0].style;
     assert.equal(style, PHILOSOPHY_VOICE_STYLE);
-    assert.match(style, /deep, low-pitched masculine baritone/);
-    assert.match(style, /calm, grounded/);
+    assert.match(style, /warm, clear masculine mid-low voice/);
+    assert.match(style, /not a deep baritone/);
+    assert.match(style, /avoid bass-heavy resonance/);
+    assert.match(style, /firm but humane conviction/);
     assert.match(style, /varied sentence rhythm/);
     assert.match(style, /never imitate or clone/);
     assert.match(style, /transcript verbatim/);

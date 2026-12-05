@@ -177,8 +177,8 @@ export async function onRequestPost({ request, env }) {
     const detail = [geminiError, cloudflareError].filter(Boolean).map((error) => safeErrorDetail(error, env)).join(' — ');
     return voiceError({
       error: configured
-        ? 'Les fournisseurs compatibles avec la voix masculine grave sont indisponibles. Réessayez avec Gemini (Charon) ou Cloudflare Aura-2 (Zeus) ; aucun repli Google générique n’a été utilisé.'
-        : 'La voix masculine grave nécessite GEMINI_API_KEY pour Charon ou le binding Cloudflare Workers AI (AI) pour Zeus. Google TTS gratuit ne garantit pas ce profil.',
+        ? 'Les fournisseurs compatibles avec le profil voix philosophie sont indisponibles. Réessayez avec Gemini (Charon) ou Cloudflare Aura-2 (Zeus) ; aucun repli Google générique n’a été utilisé.'
+        : 'Le profil voix philosophie nécessite GEMINI_API_KEY pour Charon ou le binding Cloudflare Workers AI (AI) pour Zeus. Google TTS gratuit ne garantit pas ce profil.',
       code: configured ? 'DEEP_VOICE_UNAVAILABLE' : 'DEEP_VOICE_NOT_CONFIGURED',
       voiceProfile: profile,
       ...(detail ? { detail } : {}),
