@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeYoutubeVideo, isPublicYoutubeUrl, normalizeVideoMatches } from '../lib/video-clip-analyzer.js';
+import { analyzeYoutubeVideo, isPublicYoutubeUrl, modelCandidates, normalizeVideoMatches, parseYoutubeStoryboard, storyboardMatchesFromSelection } from '../lib/video-clip-analyzer.js';
 import { onRequestPost as analyzeRoute } from '../functions/api/video-clips/analyze.js';
 
 test('dedicated video analysis route is independent from extraction jobs', async () => {
@@ -65,4 +65,100 @@ test('tries the configured fallback Gemini model after a failed primary call', a
   assert.equal(result.model, 'fallback-model');
   assert.equal(result.matches[0].start, 5);
   assert.equal(calls.length, 2);
+});
+
+function mockYoutubeStoryboardHtml() {
+  const playerResponse = {
+    videoDetails: { lengthSeconds: '24' },
+    storyboards: {
+      playerStoryboardSpecRenderer: {
+        spec: 'https://i.ytimg.com/sb/abc123/storyboard3_L$L/M$M.jpg?sqp=test|160#90#12#3#2#0#N0#signature',
+      },
+    },
+  };
+  return `<script>var ytInitialPlayerResponse = ${JSON.stringify(playerResponse)};</script>`;
+}
+
+test('uses supported Gemini defaults and excludes retired fallback IDs', () => {
+  assert.deepEqual(modelCandidates({
+    GEMINI_VIDEO_MODEL: 'primary-model',
+    GEMINI_FALLBACK_MODEL: 'gemini-2.5-flash',
+  }), ['primary-model', 'gemini-3.8-flash', 'gemini-3.5-flash-lite']);
+});
+
+test('parses YouTube storyboard grids and maps a selected tile to a bounded clip', () => {
+  const storyboard = parseYoutubeStoryboard(mockYoutubeStoryboardHtml(), 'abc123');
+  assert.equal(storyboard.durationSeconds, 24);
+  assert.equal(storyboard.columns, 3);
+  assert.equal(storyboard.rows, 2);
+  assert.equal(storyboard.pages.length, 2);
+  assert.match(storyboard.pages[0].url, /M0\.jpg/);
+  assert.equal(storyboard.pages[1].startSeconds, 12);
+  assert.deepEqual(storyboardMatchesFromSelection({ matches: [{
+    page: 1, tile: 1, score: 0.92, description: 'A glacier breaking apart', reason: 'Shows the narrated subject', visualQuality: 'high',
+  }] }, storyboard), [{
+    start: 1, end: 5, score: 0.92, description: 'A glacier breaking apart', reason: 'Shows the narrated subject', visualQuality: 'high',
+  }]);
+});
+
+test('falls through Gemini errors to OpenAI storyboard analysis in provider order', async () => {
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    calls.push(String(url));
+    if (String(url).startsWith('https://generativelanguage.googleapis.com/')) return new Response('quota', { status: 429 });
+    if (url === 'https://www.youtube.com/watch?v=abc123') return new Response(mockYoutubeStoryboardHtml(), { status: 200 });
+    if (url === 'https://api.openai.com/v1/responses') {
+      const request = JSON.parse(options.body);
+      assert.equal(request.model, 'gpt-6-luna');
+      assert.ok(request.input[0].content.some((part) => part.type === 'input_image'));
+      return new Response(JSON.stringify({ output_text: JSON.stringify({ matches: [{
+        page: 1, tile: 1, score: 0.94, description: 'A glacier breaking apart', reason: 'Shows the narrated subject', visualQuality: 'high',
+      }] }) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  };
+
+  const result = await analyzeYoutubeVideo({
+    videoUrl: 'https://www.youtube.com/watch?v=abc123', sentence: 'The glacier is melting.', durationSeconds: 24,
+    env: { GEMINI_API_KEY: 'test', GEMINI_VIDEO_MODEL: 'primary-model', OPENAI_API_KEY: 'test', XAI_API_KEY: 'test' }, fetchImpl,
+  });
+
+  assert.equal(result.status, 'success');
+  assert.equal(result.provider, 'openai');
+  assert.equal(result.model, 'gpt-6-luna');
+  assert.equal(result.matches[0].start, 1);
+  assert.ok(calls.slice(0, 3).every((url) => url.startsWith('https://generativelanguage.googleapis.com/')));
+  assert.equal(calls[3], 'https://www.youtube.com/watch?v=abc123');
+  assert.equal(calls[4], 'https://api.openai.com/v1/responses');
+});
+
+test('falls through to xAI/Grok when OpenAI also fails', async () => {
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    calls.push(String(url));
+    if (url === 'https://www.youtube.com/watch?v=abc123') return new Response(mockYoutubeStoryboardHtml(), { status: 200 });
+    if (url === 'https://api.openai.com/v1/responses') return new Response('temporarily unavailable', { status: 503 });
+    if (url === 'https://api.x.ai/v1/responses') {
+      assert.equal(JSON.parse(options.body).model, 'grok-4.7');
+      return new Response(JSON.stringify({ output_text: JSON.stringify({ matches: [{
+        page: 2, tile: 0, score: 0.89, description: 'A glacier in the sunlight', reason: 'Relevant visual evidence', visualQuality: 'medium',
+      }] }) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  };
+
+  const result = await analyzeYoutubeVideo({
+    videoUrl: 'https://www.youtube.com/watch?v=abc123', sentence: 'The glacier is melting.', durationSeconds: 24,
+    env: { OPENAI_API_KEY: 'test', XAI_API_KEY: 'test' }, fetchImpl,
+  });
+
+  assert.equal(result.status, 'success');
+  assert.equal(result.provider, 'xai');
+  assert.equal(result.model, 'grok-4.7');
+  assert.equal(result.matches[0].start, 11);
+  assert.deepEqual(calls, [
+    'https://www.youtube.com/watch?v=abc123',
+    'https://api.openai.com/v1/responses',
+    'https://api.x.ai/v1/responses',
+  ]);
 });

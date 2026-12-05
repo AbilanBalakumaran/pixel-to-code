@@ -1,5 +1,7 @@
 const DEFAULT_MIN_CLIP_SECONDS = 2;
 const DEFAULT_MAX_CLIP_SECONDS = 8;
+const MAX_STORYBOARD_PAGES = 8;
+const RETIRED_GEMINI_VIDEO_MODELS = new Set(['gemini-2.5-flash', 'gemini-2.0-flash']);
 
 export const VIDEO_MATCH_SCHEMA = {
   type: 'object',
@@ -33,6 +35,13 @@ export function isPublicYoutubeUrl(value) {
   } catch {
     return false;
   }
+}
+
+function youtubeVideoId(value) {
+  const url = new URL(String(value || '').trim());
+  return url.hostname.toLowerCase().replace(/^www\./, '') === 'youtu.be'
+    ? url.pathname.slice(1).split('/')[0]
+    : url.searchParams.get('v') || '';
 }
 
 function numberOrNull(value) {
@@ -78,7 +87,7 @@ function parseJson(value) {
   const cleaned = String(value || '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
   const start = cleaned.indexOf('{');
   const end = cleaned.lastIndexOf('}');
-  if (start < 0 || end <= start) throw new Error('Gemini video response is not JSON.');
+  if (start < 0 || end <= start) throw new Error('Vision model response is not JSON.');
   return JSON.parse(cleaned.slice(start, end + 1));
 }
 
@@ -87,9 +96,192 @@ function buildPrompt(sentence, durationSeconds) {
   return `You are selecting B-roll for a video editor.\n\nTarget narration sentence:\n${JSON.stringify(String(sentence).trim())}\n\n${durationHint}\nFind up to 3 visually useful moments in the supplied public YouTube video that illustrate the sentence. Inspect both visuals and audio, but reject moments that only contain a matching spoken word with no useful image. Prefer self-contained clips between 2 and 8 seconds. Return start and end in seconds, not MM:SS. Return an empty matches array when the video is not relevant. Be conservative: never invent timestamps, and do not include logos, black frames, watermarks, or low-quality footage unless unavoidable. Return JSON only.`;
 }
 
-function modelCandidates(env = {}) {
-  const configured = [env.GEMINI_VIDEO_MODEL, env.GEMINI_MODEL, env.GEMINI_FALLBACK_MODEL, 'gemini-2.5-flash', 'gemini-2.0-flash'];
-  return [...new Set(configured.map((model) => String(model || '').trim()).filter(Boolean))];
+export function modelCandidates(env = {}) {
+  const configured = [env.GEMINI_VIDEO_MODEL, env.GEMINI_MODEL, env.GEMINI_FALLBACK_MODEL];
+  return [...new Set([...configured, 'gemini-3.8-flash', 'gemini-3.5-flash-lite']
+    .map((model) => String(model || '').trim())
+    .filter((model) => model && !RETIRED_GEMINI_VIDEO_MODELS.has(model)))];
+}
+
+function parseEmbeddedJson(html, marker) {
+  const markerIndex = html.indexOf(marker);
+  if (markerIndex < 0) return null;
+  const start = html.indexOf('{', markerIndex + marker.length);
+  if (start < 0) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = start; index < html.length; index += 1) {
+    const character = html[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (character === '\\') escaped = true;
+      else if (character === '"') inString = false;
+      continue;
+    }
+    if (character === '"') inString = true;
+    else if (character === '{') depth += 1;
+    else if (character === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        try { return JSON.parse(html.slice(start, index + 1)); }
+        catch { return null; }
+      }
+    }
+  }
+  return null;
+}
+
+function extractYoutubePlayerResponse(html) {
+  for (const marker of ['ytInitialPlayerResponse =', '"ytInitialPlayerResponse":']) {
+    const response = parseEmbeddedJson(html, marker);
+    if (response) return response;
+  }
+  return null;
+}
+
+function samplePageIndices(pageCount, maxPages = MAX_STORYBOARD_PAGES) {
+  const count = Math.min(pageCount, maxPages);
+  if (count <= 0) return [];
+  if (count === 1) return [0];
+  return [...new Set(Array.from({ length: count }, (_, index) => Math.floor(index * (pageCount - 1) / (count - 1))))];
+}
+
+export function parseYoutubeStoryboard(html, videoId) {
+  const player = extractYoutubePlayerResponse(String(html || ''));
+  const durationSeconds = Number(player?.videoDetails?.lengthSeconds);
+  const spec = String(player?.storyboards?.playerStoryboardSpecRenderer?.spec || '');
+  if (!player || !Number.isFinite(durationSeconds) || durationSeconds < DEFAULT_MIN_CLIP_SECONDS || !spec) return null;
+
+  const parts = spec.split('|');
+  const baseTemplate = parts[0];
+  const rawLevels = parts.slice(1).reverse();
+  const lastLevel = rawLevels.length - 1;
+  const levels = rawLevels.map((raw, index) => {
+    const args = raw.split('#');
+    const [tileWidth, tileHeight, frameCount, columns, rows] = args.slice(0, 5).map(Number);
+    if (args.length !== 8 || ![tileWidth, tileHeight, frameCount, columns, rows].every((number) => Number.isFinite(number) && number > 0)) return null;
+    const [name, signature] = args.slice(6);
+    if (!name || !signature) return null;
+    const level = lastLevel - index;
+    const imageTemplate = baseTemplate.replaceAll('$L', String(level)).replaceAll('$N', name);
+    let imageUrl;
+    try {
+      const url = new URL(imageTemplate, 'https://i.ytimg.com');
+      if (url.protocol !== 'https:' || url.hostname !== 'i.ytimg.com') return null;
+      url.searchParams.set('sigh', signature);
+      imageUrl = url.href;
+    } catch { return null; }
+    const tilesPerPage = columns * rows;
+    const pageCount = Math.ceil(frameCount / tilesPerPage);
+    const frameSeconds = durationSeconds / frameCount;
+    return {
+      tileWidth, tileHeight, frameCount, columns, rows, tilesPerPage, pageCount, frameSeconds, imageUrl,
+    };
+  }).filter(Boolean);
+
+  const level = levels.sort((left, right) => right.tileWidth * right.tileHeight - left.tileWidth * left.tileHeight)[0];
+  if (!level) return null;
+  const samples = samplePageIndices(level.pageCount).map((pageIndex) => {
+    const validTiles = Math.min(level.tilesPerPage, level.frameCount - pageIndex * level.tilesPerPage);
+    const url = new URL(level.imageUrl);
+    const template = url.href.replace('$M', String(pageIndex));
+    if (template.includes('$M')) return null;
+    return {
+      pageIndex,
+      pageNumber: pageIndex + 1,
+      url: template,
+      startSeconds: Number((pageIndex * level.tilesPerPage * level.frameSeconds).toFixed(3)),
+      validTiles,
+    };
+  }).filter(Boolean);
+
+  if (!samples.length) return null;
+  return {
+    videoId,
+    durationSeconds,
+    frameCount: level.frameCount,
+    frameSeconds: level.frameSeconds,
+    columns: level.columns,
+    rows: level.rows,
+    tilesPerPage: level.tilesPerPage,
+    pages: samples,
+  };
+}
+
+async function fetchYoutubeStoryboard(videoUrl, fetchImpl = fetch) {
+  const videoId = youtubeVideoId(videoUrl);
+  const response = await fetchImpl(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`, {
+    headers: { Accept: 'text/html,application/xhtml+xml' },
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (!response.ok) throw new Error(`YouTube storyboard page returned ${response.status}`);
+  const storyboard = parseYoutubeStoryboard(await response.text(), videoId);
+  if (!storyboard) throw new Error('YouTube did not provide a public storyboard for this video.');
+  return storyboard;
+}
+
+export function storyboardMatchesFromSelection(value, storyboard) {
+  const rawMatches = Array.isArray(value?.matches) ? value.matches : [];
+  const mapped = rawMatches.map((match) => {
+    const pageNumber = Math.floor(Number(match?.page));
+    const tile = Math.floor(Number(match?.tile));
+    const page = storyboard.pages[pageNumber - 1];
+    const score = numberOrNull(match?.score);
+    if (!page || !Number.isInteger(tile) || tile < 0 || tile >= page.validTiles || score === null) return null;
+    const center = page.startSeconds + (tile + 0.5) * storyboard.frameSeconds;
+    const clipLength = Math.min(4, storyboard.durationSeconds);
+    const start = Math.max(0, Math.min(center - clipLength / 2, storyboard.durationSeconds - clipLength));
+    return {
+      start,
+      end: start + clipLength,
+      score,
+      description: match?.description,
+      reason: match?.reason,
+      visualQuality: match?.visualQuality || 'medium',
+    };
+  }).filter(Boolean);
+  return normalizeVideoMatches({ matches: mapped }, storyboard.durationSeconds);
+}
+
+function buildStoryboardPrompt(sentence, storyboard) {
+  const imageMap = storyboard.pages.map((page, index) => `Image ${index + 1} is storyboard page ${page.pageNumber}; it starts at ${page.startSeconds.toFixed(2)} seconds and has ${page.validTiles} valid tiles.`).join('\n');
+  return `You are choosing a real B-roll moment from a YouTube storyboard contact sheet.\nTarget narration: ${JSON.stringify(String(sentence).trim())}\nVideo duration: ${storyboard.durationSeconds} seconds.\nEach attached image is a grid with ${storyboard.columns} columns and ${storyboard.rows} rows. Count tiles left-to-right, top-to-bottom, starting at tile 0. Each tile represents ${storyboard.frameSeconds.toFixed(3)} seconds of source video.\n${imageMap}\nReturn JSON only: {"matches":[{"page":1,"tile":0,"score":0.9,"description":"visible action","reason":"why it illustrates the narration","visualQuality":"medium"}]}. Page is the 1-based image number above; tile is the 0-based tile number within that image. Return at most 3 matches and use only valid tiles. Select frames that clearly show the narrated subject, not merely a similar title. Leave matches empty if none are relevant. The server will use a 4-second window centered on each chosen frame.`;
+}
+
+function responseOutputText(data) {
+  if (typeof data?.output_text === 'string') return data.output_text;
+  return (data?.output || []).flatMap((item) => item?.content || [])
+    .filter((part) => part?.type === 'output_text' && typeof part.text === 'string')
+    .map((part) => part.text).join('\n');
+}
+
+async function providerError(response, label) {
+  const body = await response.text().catch(() => '');
+  let detail = '';
+  try {
+    const parsed = JSON.parse(body);
+    detail = String(parsed?.error?.message || parsed?.message || '');
+  } catch { detail = body; }
+  return new Error(`${label} returned ${response.status}${detail ? `: ${detail.replace(/[\r\n]+/g, ' ').slice(0, 160)}` : ''}`);
+}
+
+async function requestVisionProvider({ provider, apiKey, model, sentence, storyboard, fetchImpl = fetch }) {
+  const endpoint = provider === 'openai' ? 'https://api.openai.com/v1/responses' : 'https://api.x.ai/v1/responses';
+  const content = [{ type: 'input_text', text: buildStoryboardPrompt(sentence, storyboard) }];
+  for (const [index, page] of storyboard.pages.entries()) {
+    content.push({ type: 'input_text', text: `Image ${index + 1}: storyboard page ${page.pageNumber}, ${page.validTiles} valid tiles.` });
+    content.push({ type: 'input_image', image_url: page.url, detail: 'high' });
+  }
+  const response = await fetchImpl(endpoint, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model, input: [{ role: 'user', content }], max_output_tokens: 600 }),
+    signal: AbortSignal.timeout(35_000),
+  });
+  if (!response.ok) throw await providerError(response, `${provider} ${model}`);
+  const data = await response.json();
+  return storyboardMatchesFromSelection(parseJson(responseOutputText(data)), storyboard);
 }
 
 async function requestGemini({ apiKey, model, videoUrl, sentence, durationSeconds, fetchImpl = fetch }) {
@@ -111,29 +303,70 @@ async function requestGemini({ apiKey, model, videoUrl, sentence, durationSecond
         responseSchema: VIDEO_MATCH_SCHEMA,
       },
     }),
+    signal: AbortSignal.timeout(35_000),
   });
-  if (!response.ok) throw new Error(`Gemini ${model} returned ${response.status}`);
+  if (!response.ok) throw await providerError(response, `Gemini ${model}`);
   const data = await response.json();
   const text = data.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('') || '';
   return normalizeVideoMatches(parseJson(text), durationSeconds);
 }
 
+function hasUsefulMatch(matches) {
+  return matches.some((match) => match.score >= 0.55);
+}
+
 export async function analyzeYoutubeVideo({ videoUrl, sentence, durationSeconds, env = {}, fetchImpl = fetch }) {
   if (!isPublicYoutubeUrl(videoUrl)) throw new Error('Une URL YouTube publique valide est requise.');
   if (!String(sentence || '').trim()) throw new Error('Une phrase du script est requise.');
-  if (!env.GEMINI_API_KEY) return { status: 'unavailable', matches: [], attempts: [], error: 'GEMINI_API_KEY non configurée.' };
 
   const attempts = [];
-  for (const model of modelCandidates(env)) {
-    try {
-      const matches = await requestGemini({ apiKey: env.GEMINI_API_KEY, model, videoUrl, sentence, durationSeconds, fetchImpl });
-      attempts.push({ provider: 'gemini', model, status: 'success', matchCount: matches.length });
-      return { status: 'success', provider: 'gemini', model, matches, attempts };
-    } catch (error) {
-      attempts.push({ provider: 'gemini', model, status: 'failed', error: String(error?.message || error).slice(0, 240) });
+  let successfulEmptyResult = null;
+  if (env.GEMINI_API_KEY) {
+    for (const model of modelCandidates(env)) {
+      try {
+        const matches = await requestGemini({ apiKey: env.GEMINI_API_KEY, model, videoUrl, sentence, durationSeconds, fetchImpl });
+        attempts.push({ provider: 'gemini', model, status: 'success', matchCount: matches.length });
+        if (hasUsefulMatch(matches)) return { status: 'success', provider: 'gemini', model, matches, attempts };
+        successfulEmptyResult ||= { provider: 'gemini', model, matches: [] };
+        break;
+      } catch (error) {
+        attempts.push({ provider: 'gemini', model, status: 'failed', error: String(error?.message || error).slice(0, 240) });
+      }
     }
   }
-  return { status: 'failed', provider: 'gemini', matches: [], attempts, error: 'Aucun modèle Gemini vidéo disponible.' };
+
+  const providers = [
+    { provider: 'openai', apiKey: env.OPENAI_API_KEY, model: String(env.OPENAI_VIDEO_MODEL || 'gpt-6-luna').trim() },
+    { provider: 'xai', apiKey: env.XAI_API_KEY, model: String(env.XAI_VIDEO_MODEL || 'grok-4.7').trim() },
+  ].filter((provider) => provider.apiKey && provider.model);
+
+  if (providers.length) {
+    let storyboard;
+    try {
+      storyboard = await fetchYoutubeStoryboard(videoUrl, fetchImpl);
+    } catch (error) {
+      const detail = String(error?.message || error).slice(0, 200);
+      for (const provider of providers) attempts.push({ provider: provider.provider, model: provider.model, status: 'failed', error: `Storyboard indisponible: ${detail}` });
+      if (!successfulEmptyResult) return { status: 'failed', matches: [], attempts, error: 'Impossible d’obtenir des images storyboard horodatées pour le repli OpenAI/Grok.' };
+    }
+
+    if (storyboard) {
+      for (const provider of providers) {
+        try {
+          const matches = await requestVisionProvider({ ...provider, sentence, storyboard, fetchImpl });
+          attempts.push({ provider: provider.provider, model: provider.model, status: 'success', matchCount: matches.length });
+          if (hasUsefulMatch(matches)) return { status: 'success', provider: provider.provider, model: provider.model, matches, attempts };
+          successfulEmptyResult ||= { provider: provider.provider, model: provider.model, matches: [] };
+        } catch (error) {
+          attempts.push({ provider: provider.provider, model: provider.model, status: 'failed', error: String(error?.message || error).slice(0, 240) });
+        }
+      }
+    }
+  }
+
+  if (successfulEmptyResult) return { status: 'success', ...successfulEmptyResult, attempts };
+  if (!env.GEMINI_API_KEY && !providers.length) return { status: 'unavailable', matches: [], attempts, error: 'Aucune clé vidéo Gemini, OpenAI ou xAI n’est configurée.' };
+  return { status: 'failed', provider: 'none', matches: [], attempts, error: 'Tous les fournisseurs vidéo configurés ont échoué.' };
 }
 
-export { buildPrompt, modelCandidates };
+export { buildPrompt };
