@@ -8,7 +8,6 @@ import { attachSceneVideo, attachSakugabooruClip, attachYoutubeClip, autoAttachS
 import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 import { extractYoutubeClip } from './video-clip-cloud.js';
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
-import YoutubeSceneSearch from './youtube-scene-search.jsx';
 import { selectAnimeSources } from '../lib/source-selection.js';
 import { containsGeminiRateLimit } from '../lib/gemini-rate-limit.js';
 import { narrationGroups } from '../lib/narration.js';
@@ -1089,14 +1088,23 @@ function App() {
 
   async function autoBuildYoutubeClip(scene) {
     setYoutubeClipJobs((current) => ({ ...current, [scene.id]: 'recherche' }));
-    const searchResponse = await fetch('/api/video-clip-search', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sentence: scene.narration || scene.description, creativeCommonsOnly: true }),
-    });
-    const search = await searchResponse.json().catch(() => ({}));
-    if (!searchResponse.ok) throw new Error(search.error || 'Recherche YouTube impossible.');
-    const candidates = (search.videos || []).filter((video) => video.license === 'creativeCommon');
-    if (!candidates.length) throw new Error('Aucune vidéo YouTube Creative Commons trouvée pour cette phrase.');
+    const sentence = scene.narration || scene.description || scene.title || '';
+    let candidates = [];
+    for (const [searchIndex, searchAnime] of [anime.title, ''].entries()) {
+      setYoutubeClipJobs((current) => ({ ...current, [scene.id]: `recherche YouTube ${searchIndex + 1}/2` }));
+      const searchResponse = await fetch('/api/video-clip-search', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sentence, anime: searchAnime, creativeCommonsOnly: true }),
+      });
+      const search = await searchResponse.json().catch(() => ({}));
+      if (!searchResponse.ok) throw new Error(search.error || 'Recherche YouTube impossible.');
+      if (search.status === 'unavailable') throw new Error(search.error || 'La recherche YouTube n’est pas configurée.');
+      const licensed = (search.videos || []).filter((video) => video.license === 'creativeCommon');
+      candidates = [...new Map([...candidates, ...licensed].map((video) => [video.id, video])).values()];
+      if (candidates.length >= 3) break;
+    }
+    candidates = candidates.slice(0, 6);
+    if (!candidates.length) throw new Error('Aucun résultat YouTube Creative Commons après recherche par mots-clés, avec puis sans le titre de l’anime.');
     let best = null;
     for (let index = 0; index < candidates.length; index += 1) {
       const candidate = candidates[index];
@@ -1856,7 +1864,7 @@ function App() {
         </section>}
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 03 / EXTRAITS VIDÉO</span><h2>Un clip muet par phrase</h2>
-          <p className="step-intro">Lancez l’automatisation pour chaque phrase : l’IA cherche sur YouTube des images liées au sujet narré, sélectionne un passage pertinent, l’extrait et l’associe au plan. Le mode automatique se limite aux vidéos dont la licence Creative Commons est vérifiée par YouTube ; les autres sources restent sélectionnables manuellement.</p>
+          <p className="step-intro">Lancez l’automatisation : pour chaque phrase, ForumForge cherche des vidéos Creative Commons avec des mots-clés de l’anime et du récit, puis élargit la recherche au récit seul si nécessaire. L’IA sélectionne le passage le plus pertinent, l’extrait et l’associe automatiquement au plan ; la licence est contrôlée à nouveau avant le téléchargement.</p>
           <div className="image-search-bar video-only-status" role="status"><span>{scenes.filter((scene) => scene.videoUrl).length}/{scenes.length} clips vidéo prêts · aucun rendu image</span></div>
           <div className="youtube-auto-panel"><div><b>Montage YouTube assisté par IA</b><small>L’IA cherche des vidéos Creative Commons, analyse les passages pour chaque phrase, extrait le meilleur candidat, l’attache au storyboard puis lance le rendu final quand tous les plans sont prêts. Les licences sont revérifiées avant téléchargement. Cette opération consomme les quotas YouTube/Gemini et peut durer plusieurs minutes par plan ; le quota d’extraction cloud est limité à 20 jobs/jour par défaut.</small>{youtubeAutoProgress && <small role="status">{youtubeAutoProgress}</small>}</div><button type="button" className="main-action" onClick={() => void autoBuildMissingYoutubeClips()} disabled={busy || renderingVideo || clipSearchBusy}>{clipSearchBusy ? 'L’IA prépare les extraits…' : 'Automatiser les scènes et rendre la vidéo'}</button></div>
           <SakugabooruClipSearch key={anime.title} anime={anime.title} scenes={scenes} onUseClip={useSakugabooruClip} onAutoSelectClips={autoSelectSakugabooruClips} onClearDuplicateClips={clearRepeatedSakugabooruClips} autoSearch={false} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
@@ -1870,7 +1878,6 @@ function App() {
               <span className="scene-number">{String(scene.id).padStart(2, '0')}</span>
               {scene.videoUrl && <div className="scene-text-overlay"><span>PHRASE NARRÉE</span><p>{scene.narration || scene.description}</p></div>}</div>
               <b>{scene.title}</b><small>{scene.videoUrl ? `${scene.videoSource === 'sakugabooru' ? `Clip Sakugabooru${scene.videoRightsConfirmed ? '' : ' · présélection automatique'} · droits non vérifiés` : scene.videoSource?.startsWith('youtube') ? `Clip YouTube extrait · ${scene.videoLicense === 'creativeCommon' ? 'Creative Commons' : 'source choisie'}` : 'Clip vidéo · importé'} · ${scene.videoFilename || ''}` : youtubeClipJobs[scene.id] ? `Extraction YouTube en cours · ${youtubeClipJobs[scene.id]}` : 'Clip vidéo manquant'} · {Number(scene.seconds || 0).toFixed(2)} s</small>
-              <YoutubeSceneSearch scene={scene} anime={anime.title} disabled={busy || renderingVideo || Boolean(youtubeClipJobs[scene.id])} onChoose={(url) => void extractSceneYoutubeClip(scene.id, url)} />
               {scene.videoSource?.startsWith('youtube') && scene.videoSourceUrl && <a className="secondary-action youtube-source-link" href={scene.videoSourceUrl} target="_blank" rel="noreferrer">Voir la vidéo YouTube source · {Number(scene.videoStartSeconds || 0).toFixed(1)}–{Number(scene.videoEndSeconds || 0).toFixed(1)} s</a>}
               {scene.videoSource === 'sakugabooru' && scene.videoPageUrl && <a className="secondary-action" href={scene.videoPageUrl} target="_blank" rel="noreferrer">Voir la source Sakugabooru · droits non vérifiés</a>}
               <label className="upload-label">Importer un extrait vidéo (MP4, WebM, MOV, OGV · 100 Mo max)<input type="file" accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/ogg" disabled={busy || renderingVideo} onChange={(event) => uploadSceneVideo(scene.id, event)} /></label>

@@ -141,6 +141,13 @@ export function allocateUniqueSakugabooruSuggestions(scenes = [], clips = [], { 
   return allocations;
 }
 
+export function firstSakugabooruSuggestionAssignments(scenes = [], suggestionsByScene = {}) {
+  return scenes
+    .filter((scene) => !scene.videoUrl && !scene.videoSource && !scene.videoClipId && !scene.videoFilename)
+    .map((scene) => ({ sceneId: scene.id, clip: suggestionsByScene[String(scene.id)]?.[0] }))
+    .filter((assignment) => assignment.clip);
+}
+
 export function sakugabooruMediaProxyUrl(sourceUrl) {
   const url = new URL(String(sourceUrl || ''));
   if (url.protocol !== 'https:' || url.hostname !== 'www.sakugabooru.com' || url.search || url.hash || !/^\/data\/[a-f0-9]{32}\.(?:mp4|webm)$/i.test(url.pathname)) {

@@ -2,18 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildYoutubeSearchQuery, searchYoutubeVideos, verifyYoutubeCreativeCommons } from '../lib/video-clip-search.js';
 
-test('YouTube search is driven only by the narrated event, not generic anime B-roll', () => {
-  const query = buildYoutubeSearchQuery('The rescue operation began near the harbor.', 'One Piece');
-  assert.equal(query, 'The rescue operation began near the harbor.');
-  assert.doesNotMatch(query, /b-roll footage|One Piece/i);
+test('YouTube search uses the anime title and concise narrative keywords instead of the full sentence', () => {
+  const query = buildYoutubeSearchQuery('The rescue operation began near the harbor after the storm.', 'One Piece');
+  assert.equal(query, 'One Piece rescue operation began harbor storm');
+  assert.doesNotMatch(query, /\b(the|near|after)\b/i);
+});
+
+test('the narrative-only fallback query stays focused on useful content words', () => {
+  assert.equal(buildYoutubeSearchQuery('A flood reaches the town near the river.'), 'flood reaches town river');
 });
 
 test('returns clickable YouTube search results', async () => {
   const result = await searchYoutubeVideos({
     sentence: 'A flood reaches the town.',
+    anime: 'One Piece',
     apiKey: 'test',
     fetchImpl: async (url) => {
-      assert.match(url, /q=A\+flood\+reaches\+the\+town\./);
+      assert.match(url, /q=One\+Piece\+flood\+reaches\+town/);
       return new Response(JSON.stringify({ items: [{ id: { videoId: 'vid123' }, snippet: { title: 'Flood footage', channelTitle: 'News', thumbnails: { medium: { url: 'https://img.example/thumb.jpg' } } } }] }), { status: 200 });
     },
   });
