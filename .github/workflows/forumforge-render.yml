@@ -50,7 +50,7 @@ jobs:
               ffmpeg -y -loglevel error -loop 1 -t "$seconds" -i "$file" -vf "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=yuv420p" -r 30 "media/$index.mp4"
             else
               cut_seconds=$(awk -v seconds="$seconds" -v lead="$CUT_LEAD_SECONDS" 'BEGIN { value = seconds - lead; if (value < 0.2) value = 0.2; printf "%.6f", value }')
-              ffmpeg -y -loglevel error -stream_loop -1 -t "$seconds" -i "$file" -vf "setpts=PTS/$VIDEO_PLAYBACK_RATE,trim=duration=$cut_seconds,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=$CUT_LEAD_SECONDS,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=yuv420p" -an -r 30 "media/$index.mp4"
+              ffmpeg -y -loglevel error -stream_loop -1 -i "$file" -vf "setpts=PTS/$VIDEO_PLAYBACK_RATE,trim=duration=$cut_seconds,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=$CUT_LEAD_SECONDS,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=yuv420p" -an -r 30 -t "$seconds" "media/$index.mp4"
             fi
             printf "file '%s/%s.mp4'\n" "$PWD/media" "$index" >> concat.txt
           done < scenes.tsv
