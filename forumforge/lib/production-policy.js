@@ -10,7 +10,6 @@ export function effectiveMusicVolume(project = {}, requestedVolume = 0.08) {
 }
 
 export function effectiveVoiceProvider(project = {}, requestedProvider = 'google-translate-free') {
-  if (isPhilosophyProject(project) && requestedProvider === 'google-translate-free') return 'auto';
   return requestedProvider || 'auto';
 }
 
