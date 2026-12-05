@@ -1078,7 +1078,7 @@ function App() {
     setImagesValidated(false);
     try {
       if (!videoUrl) {
-        const searchResponse = await fetch('/api/video-clips/search', {
+        const searchResponse = await fetch('/api/video-clip-search', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ sentence: scene.narration || scene.title, anime: anime.title }),

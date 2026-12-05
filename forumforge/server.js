@@ -228,7 +228,7 @@ app.post('/api/analyze', forwardGeneration(analyzeRequest));
 app.post('/api/voice', forwardGeneration(voiceRequest));
 app.post('/api/article-images', forwardGeneration(articleImagesRequest));
 app.post('/api/video-clips', forwardGeneration(videoClipsRequest));
-app.post('/api/video-clips/search', forwardGeneration(videoClipSearchRequest));
+app.post('/api/video-clip-search', forwardGeneration(videoClipSearchRequest));
 
 app.post('/api/video-clips/download', async (req, res) => {
   try {
