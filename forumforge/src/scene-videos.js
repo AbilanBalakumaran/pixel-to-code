@@ -95,6 +95,23 @@ export function attachSceneVideo(scene, videoUrl, file = {}) {
   };
 }
 
+export function attachYoutubeClip(scene, videoUrl, { jobId = '', youtubeUrl = '', startSeconds = 0, endSeconds = 0 } = {}) {
+  return {
+    ...scene,
+    videoUrl: String(videoUrl || ''),
+    videoFilename: `YouTube-${String(jobId || 'clip')}.webm`.slice(0, 180),
+    videoMimeType: 'video/webm',
+    videoSource: 'youtube-cloud',
+    videoClipId: String(jobId || ''),
+    videoSourceUrl: String(youtubeUrl || ''),
+    videoPageUrl: String(youtubeUrl || ''),
+    videoStartSeconds: Number(startSeconds),
+    videoEndSeconds: Number(endSeconds),
+    videoRightsConfirmed: true,
+    videoRightsStatus: 'droits confirmés par l’utilisateur',
+  };
+}
+
 export function attachSakugabooruClip(scene, clip, mediaUrl, { rightsConfirmed = true } = {}) {
   return {
     ...scene,

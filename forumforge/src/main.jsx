@@ -4,8 +4,9 @@ import './styles.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, preserveSceneImages } from './scene-images.js';
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
-import { attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_SHOT_SECONDS, preloadSceneVideos, safeSceneVideo, serverRenderVideoUrl, shouldDrawSceneVideoFrame, validateSceneVideoFile } from './scene-videos.js';
+import { attachSceneVideo, attachSakugabooruClip, attachYoutubeClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_SHOT_SECONDS, preloadSceneVideos, safeSceneVideo, serverRenderVideoUrl, shouldDrawSceneVideoFrame, validateSceneVideoFile } from './scene-videos.js';
 import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
+import { extractYoutubeClip } from './video-clip-cloud.js';
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
 import { selectAnimeSources } from '../lib/source-selection.js';
 import { containsGeminiRateLimit } from '../lib/gemini-rate-limit.js';
@@ -169,6 +170,7 @@ function App() {
   const [imageSearchProgress, setImageSearchProgress] = useState('');
   const [imageSearchDone, setImageSearchDone] = useState(false);
   const [clipSearchBusy, setClipSearchBusy] = useState(false);
+  const [youtubeClipJobs, setYoutubeClipJobs] = useState({});
   const [replacingSceneIds, setReplacingSceneIds] = useState(new Set());
   const imageEpoch = useRef(0);
   const imageSearchRotation = useRef(0);
@@ -1044,6 +1046,29 @@ function App() {
     notify(`Extrait ajouté à la scène ${id} · il sera lu sans son et une seule fois.`);
   }
 
+  async function extractSceneYoutubeClip(id) {
+    const currentScene = scenes.find((scene) => scene.id === id);
+    if (!currentScene || youtubeClipJobs[id]) return;
+    const youtubeUrl = window.prompt('URL YouTube du passage à extraire :', currentScene.videoSourceUrl || '');
+    if (!youtubeUrl) return;
+    const start = window.prompt('Début du passage en secondes (ex. 12.5) :', String(currentScene.videoStartSeconds || 0));
+    const end = window.prompt('Fin du passage en secondes (30 secondes maximum) :', String(currentScene.videoEndSeconds || Math.min(10, Number(currentScene.seconds || 4))));
+    if (start === null || end === null) return;
+    if (!window.confirm('Je confirme disposer des droits nécessaires pour télécharger et utiliser ce passage YouTube.')) return;
+    setYoutubeClipJobs((current) => ({ ...current, [id]: 'queued' }));
+    try {
+      const result = await extractYoutubeClip({ sceneId: id, youtubeUrl, startSeconds: Number(start), endSeconds: Number(end), rightsConfirmed: true, onProgress: (status) => setYoutubeClipJobs((current) => ({ ...current, [id]: status.status })) });
+      setScenes((current) => current.map((scene) => scene.id === id ? attachYoutubeClip(scene, result.videoUrl, { jobId: result.id, youtubeUrl, startSeconds: Number(start), endSeconds: Number(end) }) : scene));
+      setImagesValidated(false);
+      setVideoUrl('');
+      notify(`Clip YouTube extrait et attaché à la scène ${id}.`);
+    } catch (error) {
+      notify(`Extraction YouTube impossible : ${error.message || 'réessayez.'}`);
+    } finally {
+      setYoutubeClipJobs((current) => { const next = { ...current }; delete next[id]; return next; });
+    }
+  }
+
   function useSakugabooruClip(id, clip) {
     const currentScene = scenes.find((scene) => scene.id === id);
     if (!currentScene) return;
@@ -1752,9 +1777,10 @@ function App() {
               : <div className="visual-empty">Importez un clip vidéo ou choisissez-en un dans la recherche Sakugabooru pour le plan {scene.id}.</div>}
               <span className="scene-number">{String(scene.id).padStart(2, '0')}</span>
               {scene.videoUrl && <div className="scene-text-overlay"><span>PHRASE NARRÉE</span><p>{scene.narration || scene.description}</p></div>}</div>
-              <b>{scene.title}</b><small>{scene.videoUrl ? `${scene.videoSource === 'sakugabooru' ? `Clip Sakugabooru${scene.videoRightsConfirmed ? '' : ' · présélection automatique'} · droits non vérifiés` : 'Clip vidéo · importé'} · ${scene.videoFilename || ''}` : 'Clip vidéo manquant'} · {Number(scene.seconds || 0).toFixed(2)} s</small>
+              <b>{scene.title}</b><small>{scene.videoUrl ? `${scene.videoSource === 'sakugabooru' ? `Clip Sakugabooru${scene.videoRightsConfirmed ? '' : ' · présélection automatique'} · droits non vérifiés` : scene.videoSource === 'youtube-cloud' ? 'Clip YouTube extrait dans le cloud · droits confirmés' : 'Clip vidéo · importé'} · ${scene.videoFilename || ''}` : youtubeClipJobs[scene.id] ? `Extraction YouTube en cours · ${youtubeClipJobs[scene.id]}` : 'Clip vidéo manquant'} · {Number(scene.seconds || 0).toFixed(2)} s</small>
               {scene.videoSource === 'sakugabooru' && scene.videoPageUrl && <a className="secondary-action" href={scene.videoPageUrl} target="_blank" rel="noreferrer">Voir la source Sakugabooru · droits non vérifiés</a>}
               <label className="upload-label">Importer un extrait vidéo (MP4, WebM, MOV, OGV · 100 Mo max)<input type="file" accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/ogg" disabled={busy || renderingVideo} onChange={(event) => uploadSceneVideo(scene.id, event)} /></label>
+              <button type="button" className="secondary-action" onClick={() => void extractSceneYoutubeClip(scene.id)} disabled={busy || renderingVideo || Boolean(youtubeClipJobs[scene.id])}>Extraire un passage YouTube dans le cloud</button>
               {scene.videoUrl && <button type="button" className="remove-clip" onClick={() => removeSceneVideo(scene.id)} disabled={busy || renderingVideo}>Retirer le clip</button>}
               <label className="caption-label">Phrase de voix off<textarea value={scene.narration || ''} readOnly title="Modifiez le script puis régénérez la voix off pour changer cette phrase." /></label>
             </article>;

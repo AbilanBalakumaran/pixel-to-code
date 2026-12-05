@@ -90,16 +90,21 @@ async function responseDetail(response) {
   }
 }
 
-export async function dispatchRenderWorkflow(env, jobId) {
+export async function dispatchWorkflow(env, workflowName, inputs = {}) {
   const repository = String(env.GITHUB_REPOSITORY || '').trim();
-  const workflow = String(env.GITHUB_WORKFLOW_FILE || 'forumforge-render.yml').trim();
+  const workflow = String(workflowName || '').trim();
   const ref = String(env.GITHUB_DEFAULT_REF || 'main').trim();
   if (!/^[^/]+\/[^/]+$/.test(repository)) throw new Error('GITHUB_REPOSITORY doit être owner/repository.');
+  if (!/^[A-Za-z0-9._/-]+\.yml$/.test(workflow)) throw new Error('Le fichier workflow GitHub est invalide.');
   const token = await installationToken(env);
   const response = await fetch(`https://api.github.com/repos/${repository}/actions/workflows/${encodeURIComponent(workflow)}/dispatches`, {
     method: 'POST', headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json', 'User-Agent': 'ForumForge-renderer' },
-    body: JSON.stringify({ ref, inputs: { job_id: jobId } }),
+    body: JSON.stringify({ ref, inputs }),
   });
   if (!response.ok) throw new Error(`Déclenchement GitHub Actions ${response.status}${await responseDetail(response)}`);
   return { repository, workflow, ref };
+}
+
+export async function dispatchRenderWorkflow(env, jobId) {
+  return dispatchWorkflow(env, String(env.GITHUB_WORKFLOW_FILE || 'forumforge-render.yml').trim(), { job_id: jobId });
 }
