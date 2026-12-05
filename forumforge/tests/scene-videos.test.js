@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_BYTES, MAX_SCENE_VIDEO_SHOT_SECONDS, MIN_SCENE_VIDEO_PLAYBACK_RATE, SCENE_CUT_LEAD_FRAMES, SCENE_VIDEO_FPS, serverRenderVideoUrl,
+  attachSceneVideo, attachSakugabooruClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_BYTES, MAX_SCENE_VIDEO_SHOT_SECONDS, MIN_SCENE_VIDEO_PLAYBACK_RATE, SCENE_CUT_LEAD_FRAMES, SCENE_VIDEO_FPS, serverRenderVideoUrl, shouldUseStoryboardSceneVideos,
   shouldDrawSceneVideoFrame,
   preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile,
 } from '../src/scene-videos.js';
@@ -31,6 +31,17 @@ test('scene clips play once and the final frame is not drawn after playback ends
   assert.equal(shouldDrawSceneVideoFrame(media, true), true);
   media.ended = true;
   assert.equal(shouldDrawSceneVideoFrame(media, true), false);
+});
+
+test('complete storyboard keeps the exact scene-to-clip mapping instead of recycling a playlist', () => {
+  assert.equal(shouldUseStoryboardSceneVideos([
+    { kind: 'video', media: { duration: 4 } },
+    { kind: 'video', media: { duration: 5 } },
+  ]), true);
+  assert.equal(shouldUseStoryboardSceneVideos([
+    { kind: 'video', media: { duration: 4 } },
+    { kind: 'image', media: { naturalWidth: 640, naturalHeight: 360 } },
+  ]), false);
 });
 
 test('sequential playlist keeps playable videos in order and assigns each a bounded shot duration', () => {

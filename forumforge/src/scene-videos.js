@@ -36,6 +36,10 @@ export function getSequentialPlaylistVisualIndex(videoPlaylist, activeClipIndex,
     : null;
 }
 
+export function shouldUseStoryboardSceneVideos(visuals = []) {
+  return Array.isArray(visuals) && visuals.length > 0 && visuals.every((visual) => visual?.kind === 'video');
+}
+
 export function buildSequentialSceneVideoPlaylist(visuals = [], targetDurationSeconds = 0) {
   const seenClipKeys = new Set();
   const sourceClips = visuals.flatMap((visual, index) => {
