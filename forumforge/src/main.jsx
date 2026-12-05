@@ -1071,13 +1071,24 @@ function App() {
 
   async function findAndDownloadYoutubeClip(id) {
     const scene = scenes.find((item) => item.id === id);
-    const videoUrl = youtubeSourceUrl.trim();
+    let videoUrl = youtubeSourceUrl.trim();
     if (!scene || youtubeBusySceneId !== null) return;
-    if (!videoUrl) return notify('Collez d’abord une URL YouTube publique.');
     if (!youtubeRightsConfirmed) return notify('Confirmez que vous avez le droit de réutiliser cette vidéo.');
     setYoutubeBusySceneId(id);
     setImagesValidated(false);
     try {
+      if (!videoUrl) {
+        const searchResponse = await fetch('/api/video-clips/search', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sentence: scene.narration || scene.title, anime: anime.title }),
+        });
+        const search = await searchResponse.json().catch(() => ({}));
+        if (!searchResponse.ok || !search.videos?.length) throw new Error(search.error || 'Aucune vidéo YouTube candidate trouvée. Configurez YOUTUBE_API_KEY ou collez une URL.');
+        videoUrl = search.videos[0].url;
+        setYoutubeSourceUrl(videoUrl);
+        notify(`Vidéo candidate trouvée : ${search.videos[0].title}`);
+      }
       const analysisResponse = await fetch('/api/video-clips', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1852,7 +1863,7 @@ function App() {
           <div className="image-search-bar" role="status"><span>{imageSearchBusy ? `${imageSearchProgress || `Recherche d’images de secours pour ${anime.title}…`} · ${anime.title}` : `${anime.title || 'Anime à choisir'} · mode vidéo par défaut ; les images ne sont cherchées que sur demande`}</span><button type="button" onClick={() => searchOnlineImages({ diversify: true })} disabled={imageSearchBusy || replacingSceneIds.size > 0 || !voiceReady}>Rechercher des images de secours</button></div>
           <div className="youtube-clip-panel">
             <div><span className="kicker">SOURCE YOUTUBE · GEMINI</span><h3>Trouver automatiquement un passage par phrase</h3><p>Gemini choisit le meilleur intervalle ; le serveur télécharge ensuite uniquement ce passage en WebM. Utilisez une vidéo dont vous avez les droits.</p></div>
-            <label>URL YouTube publique<input value={youtubeSourceUrl} onChange={(event) => setYoutubeSourceUrl(event.target.value)} placeholder="https://www.youtube.com/watch?v=…" disabled={youtubeBusySceneId !== null || renderingVideo} /></label>
+            <label>URL YouTube publique (facultative)<input value={youtubeSourceUrl} onChange={(event) => setYoutubeSourceUrl(event.target.value)} placeholder="Laissez vide pour rechercher automatiquement" disabled={youtubeBusySceneId !== null || renderingVideo} /></label>
             <label className="youtube-rights-check"><input type="checkbox" checked={youtubeRightsConfirmed} onChange={(event) => setYoutubeRightsConfirmed(event.target.checked)} disabled={youtubeBusySceneId !== null || renderingVideo} /> Je confirme disposer des droits de réutilisation de cette vidéo.</label>
             <small>Le téléchargement nécessite yt-dlp et FFmpeg sur le serveur local. Sur Cloudflare, cette action restera indisponible tant qu’un worker de traitement n’est pas configuré.</small>
           </div>
@@ -1869,7 +1880,7 @@ function App() {
               <span className="scene-number">{String(scene.id).padStart(2, '0')}</span><button className="replace-image" type="button" aria-label={`Changer l’image du plan ${scene.id}`} title={`Autre image de ${anime.title}`} disabled={loading} onClick={() => replaceSceneImage(scene.id)}><Icon name="refresh" size={17}/></button>
               {(scene.videoUrl || scene.imageUrl) && <div className="scene-text-overlay"><span>PHRASE NARRÉE</span><p>{scene.narration || scene.description}</p></div>}</div>
               <b>{scene.title}</b><small>{scene.videoUrl ? `${scene.videoSource === 'sakugabooru' ? `Clip Sakugabooru${scene.videoRightsConfirmed ? '' : ' · présélection automatique'} · droits non vérifiés` : scene.videoSource === 'youtube-gemini' ? `YouTube · Gemini · ${Number(scene.videoStart || 0).toFixed(1)}–${Number(scene.videoEnd || 0).toFixed(1)} s · droits confirmés` : 'Clip vidéo · importé'} · ${scene.videoFilename || ''}` : scene.imageUrl ? `Image de secours · ${anime.title}` : 'Visuel manquant'} · ${Number(scene.seconds || 0).toFixed(2)} s</small>
-              {!scene.videoUrl && <button type="button" className="secondary-action youtube-scene-action" onClick={() => findAndDownloadYoutubeClip(scene.id)} disabled={youtubeBusySceneId !== null || !youtubeSourceUrl.trim() || !youtubeRightsConfirmed || busy || renderingVideo}>{youtubeBusySceneId === scene.id ? 'Gemini analyse puis télécharge…' : 'Trouver un passage YouTube pour cette phrase'}</button>}
+              {!scene.videoUrl && <button type="button" className="secondary-action youtube-scene-action" onClick={() => findAndDownloadYoutubeClip(scene.id)} disabled={youtubeBusySceneId !== null || !youtubeRightsConfirmed || busy || renderingVideo}>{youtubeBusySceneId === scene.id ? 'Recherche, Gemini analyse puis télécharge…' : 'Rechercher et ajouter un passage YouTube'}</button>}
               {scene.videoSource === 'sakugabooru' && scene.videoPageUrl && <a className="secondary-action" href={scene.videoPageUrl} target="_blank" rel="noreferrer">Voir la source Sakugabooru · droits non vérifiés</a>}
               <label className="upload-label">Importer un extrait vidéo (MP4, WebM, MOV, OGV · 100 Mo max)<input type="file" accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/ogg" disabled={busy || renderingVideo} onChange={(event) => uploadSceneVideo(scene.id, event)} /></label>
               {scene.videoUrl && <button type="button" className="remove-clip" onClick={() => removeSceneVideo(scene.id)} disabled={busy || renderingVideo}>Retirer le clip</button>}

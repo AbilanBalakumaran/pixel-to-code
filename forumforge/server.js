@@ -10,6 +10,7 @@ import { onRequestPost as articleImagesRequest } from './functions/api/article-i
 import { onRequestGet as animeClipsRequest } from './functions/api/anime-clips.js';
 import { onRequestGet as animeClipMediaRequest } from './functions/api/anime-clip-media.js';
 import { onRequestPost as videoClipsRequest } from './functions/api/video-clips.js';
+import { onRequestPost as videoClipSearchRequest } from './functions/api/video-clip-search.js';
 import { searchAnimeArticles } from './functions/api/_lib.js';
 import { downloadYoutubeClip } from './lib/local-video-clip.js';
 
@@ -227,6 +228,7 @@ app.post('/api/analyze', forwardGeneration(analyzeRequest));
 app.post('/api/voice', forwardGeneration(voiceRequest));
 app.post('/api/article-images', forwardGeneration(articleImagesRequest));
 app.post('/api/video-clips', forwardGeneration(videoClipsRequest));
+app.post('/api/video-clips/search', forwardGeneration(videoClipSearchRequest));
 
 app.post('/api/video-clips/download', async (req, res) => {
   try {
