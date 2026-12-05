@@ -38,6 +38,8 @@ Créer dans les secrets Actions :
 
 Le callback est accepté uniquement par l’en-tête `X-Render-Callback`; le token propre au job reste destiné au navigateur et aux URLs de suivi.
 
+Si YouTube renvoie « Sign in to confirm you’re not a bot » aux adresses IP GitHub Actions, ajouter dans les secrets Actions, sans les exposer dans les logs, `YOUTUBE_COOKIES` avec un export Netscape récent des cookies YouTube. `YOUTUBE_PROXY` et `YOUTUBE_USER_AGENT` sont également acceptés en option si un proxy autorisé et son user-agent correspondant sont disponibles. Le workflow installe Deno et le solveur EJS yt-dlp automatiquement ; ces options ne contournent pas à elles seules un blocage d’adresse IP.
+
 ## Extraction de clips YouTube
 
 Depuis le storyboard, le mode automatique recherche des résultats Creative Commons, fait sélectionner à Gemini une fenêtre courte puis crée un job `video-clip-jobs/{jobId}/` et déclenche `.github/workflows/forumforge-video-clip.yml`. Le serveur revalide la licence via YouTube Data API. Le workflow installe `yt-dlp` et FFmpeg, télécharge uniquement la fenêtre sélectionnée (30 secondes maximum), encode un WebM VP9, puis envoie le fichier à `/api/video-clips/{jobId}/result`. Pages vérifie le secret, stocke le fichier dans `RENDER_BUCKET` et fournit au storyboard une URL `/media?token=...` protégée.

@@ -40,13 +40,18 @@ jobs:
       END_SECONDS: ${{ inputs.endSeconds }}
       CALLBACK_URL: ${{ inputs.callbackUrl }}
       CALLBACK_SECRET: ${{ secrets.FORUMFORGE_CALLBACK_SECRET }}
+      YOUTUBE_COOKIES: ${{ secrets.YOUTUBE_COOKIES }}
+      YOUTUBE_PROXY: ${{ secrets.YOUTUBE_PROXY }}
+      YOUTUBE_USER_AGENT: ${{ secrets.YOUTUBE_USER_AGENT }}
     steps:
       - name: Install yt-dlp and FFmpeg
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg python3-pip
-          python3 -m pip install --disable-pip-version-check --no-cache-dir yt-dlp
+          python3 -m pip install --disable-pip-version-check --no-cache-dir 'yt-dlp[default]'
+          curl -fsSL https://deno.land/install.sh | sh -s -- -y
+          echo "$HOME/.deno/bin" >> "$GITHUB_PATH"
       - name: Validate extraction window
         run: |
           set -euo pipefail
@@ -61,14 +66,29 @@ jobs:
       - name: Download selected YouTube segment
         run: |
           set -euo pipefail
-          yt-dlp \
-            --no-playlist \
-            --download-sections "*${START_SECONDS}-${END_SECONDS}" \
-            --force-keyframes-at-cuts \
-            --merge-output-format mp4 \
-            --no-part \
-            -f 'bv*[height<=720]+ba/b[height<=720]/b' \
-            -o 'source.%(ext)s' \
+          yt_args=(
+            --no-playlist
+            --js-runtimes deno
+            --remote-components ejs:github
+            --download-sections "*${START_SECONDS}-${END_SECONDS}"
+            --force-keyframes-at-cuts
+            --merge-output-format mp4
+            --no-part
+            -f 'bv*[height<=720]+ba/b[height<=720]/b'
+            -o 'source.%(ext)s'
+          )
+          if [ -n "${YOUTUBE_COOKIES:-}" ]; then
+            printf '%s\n' "$YOUTUBE_COOKIES" > youtube-cookies.txt
+            chmod 600 youtube-cookies.txt
+            yt_args+=(--cookies youtube-cookies.txt)
+          fi
+          if [ -n "${YOUTUBE_PROXY:-}" ]; then
+            yt_args+=(--proxy "$YOUTUBE_PROXY")
+          fi
+          if [ -n "${YOUTUBE_USER_AGENT:-}" ]; then
+            yt_args+=(--user-agent "$YOUTUBE_USER_AGENT")
+          fi
+          yt-dlp "${yt_args[@]}" \
             "$YOUTUBE_URL"
           source_file=$(find . -maxdepth 1 -type f -name 'source.*' ! -name 'source.webm' | head -n 1)
           test -n "$source_file"
