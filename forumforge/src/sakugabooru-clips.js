@@ -141,10 +141,21 @@ export function allocateUniqueSakugabooruSuggestions(scenes = [], clips = [], { 
   return allocations;
 }
 
-export function firstSakugabooruSuggestionAssignments(scenes = [], suggestionsByScene = {}) {
+export function firstSakugabooruSuggestionAssignments(scenes = [], suggestionsByScene = {}, { includeAutomatic = false, rotationByScene = {} } = {}) {
   return scenes
-    .filter((scene) => !scene.videoUrl && !scene.videoSource && !scene.videoClipId && !scene.videoFilename)
-    .map((scene) => ({ sceneId: scene.id, clip: suggestionsByScene[String(scene.id)]?.[0] }))
+    .filter((scene) => {
+      if (scene.videoLocked) return false;
+      const empty = !scene.videoUrl && !scene.videoSource && !scene.videoClipId && !scene.videoFilename;
+      const automatic = includeAutomatic && scene.videoSource === 'sakugabooru' && scene.videoRightsConfirmed === false && Boolean(scene.videoClipId);
+      return empty || automatic;
+    })
+    .map((scene) => {
+      const suggestions = suggestionsByScene[String(scene.id)] || [];
+      const automatic = scene.videoSource === 'sakugabooru' && scene.videoRightsConfirmed === false && Boolean(scene.videoClipId);
+      const cycle = Math.max(0, Math.floor(Number(rotationByScene[String(scene.id)]) || 0));
+      const index = automatic && cycle > 0 && suggestions.length ? (cycle - 1) % suggestions.length : 0;
+      return { sceneId: scene.id, clip: suggestions[index] };
+    })
     .filter((assignment) => assignment.clip);
 }
 
