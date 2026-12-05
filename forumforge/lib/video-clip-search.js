@@ -1,5 +1,8 @@
-export function buildYoutubeSearchQuery(sentence, anime = '') {
-  return [String(anime || '').trim(), String(sentence || '').trim(), 'b-roll footage'].filter(Boolean).join(' ').slice(0, 240);
+export function buildYoutubeSearchQuery(sentence) {
+  const narration = String(sentence || '').replace(/\s+/g, ' ').trim();
+  // Search exactly what the narration discusses; a series-name suffix can
+  // bias YouTube back toward generic anime edits instead of the stated event.
+  return narration.slice(0, 240);
 }
 
 export async function searchYoutubeVideos({ sentence, anime, apiKey, fetchImpl = fetch }) {
