@@ -7,10 +7,13 @@ export async function onRequestPost({ request, env }) {
   catch { return json({ error: 'Corps de requête JSON invalide.' }, 400); }
   const videoUrl = String(body?.videoUrl || '').trim();
   const sentence = String(body?.sentence || '').trim();
+  const articleTitle = String(body?.articleTitle || '').trim().slice(0, 300);
+  const articleContext = String(body?.articleContext || '').trim().slice(0, 1400);
+  const animeTitle = String(body?.animeTitle || '').trim().slice(0, 200);
   const durationSeconds = Number.isFinite(Number(body?.durationSeconds)) ? Number(body.durationSeconds) : undefined;
   if (!videoUrl || !sentence) return json({ error: 'videoUrl et sentence sont requis.' }, 400);
   try {
-    const result = await analyzeYoutubeVideo({ videoUrl, sentence, durationSeconds, env });
+    const result = await analyzeYoutubeVideo({ videoUrl, sentence, durationSeconds, articleTitle, articleContext, animeTitle, env });
     return json(result, result.status === 'failed' ? 502 : 200);
   } catch (error) {
     const requestId = crypto.randomUUID();

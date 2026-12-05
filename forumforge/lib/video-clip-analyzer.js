@@ -92,9 +92,12 @@ function parseJson(value) {
   return JSON.parse(cleaned.slice(start, end + 1));
 }
 
-function buildPrompt(sentence, durationSeconds) {
+function buildPrompt(sentence, durationSeconds, context = {}) {
   const durationHint = Number.isFinite(Number(durationSeconds)) ? `The video duration is ${Number(durationSeconds)} seconds.` : 'The video duration is unknown.';
-  return `You are selecting B-roll for a video editor.\n\nTarget narration sentence:\n${JSON.stringify(String(sentence).trim())}\n\n${durationHint}\nFind up to 3 visually useful moments in the supplied public YouTube video that illustrate the sentence. Inspect both visuals and audio, but reject moments that only contain a matching spoken word with no useful image. Prefer self-contained clips between 2 and 8 seconds. Return start and end in seconds, not MM:SS. Return an empty matches array when the video is not relevant. Be conservative: never invent timestamps, and do not include logos, black frames, watermarks, or low-quality footage unless unavoidable. Return JSON only.`;
+  const articleTitle = String(context.articleTitle || '').trim();
+  const articleContext = String(context.articleContext || '').trim().slice(0, 1200);
+  const animeTitle = String(context.animeTitle || '').trim();
+  return `You are selecting factual B-roll for an editorial anime explainer.\n\nGlobal topic / article title:\n${JSON.stringify(articleTitle || animeTitle || 'Not provided')}\n\nAnime / subject:\n${JSON.stringify(animeTitle || 'Not provided')}\n\nArticle context:\n${JSON.stringify(articleContext || 'Not provided')}\n\nExact target narration sentence for this scene:\n${JSON.stringify(String(sentence).trim())}\n\n${durationHint}\nYour first priority is the exact idea in the target narration sentence. Your second priority is consistency with the global article title and context. Find up to 3 moments that visibly show, demonstrate, or directly illustrate the narrated event, subject, action, place, object, or claim. A generic anime close-up, fight, sword pose, glowing eyes, reaction shot, atmosphere, or dramatic scene is NOT relevant unless the sentence explicitly describes it. Do not infer relevance from the video title alone. Inspect both visuals and audio, but reject a moment that only contains a matching spoken word when the visuals do not illustrate the idea. Return an empty matches array when the video does not directly support the sentence, even if it is from the same anime or has a similar mood. Prefer self-contained clips between 2 and 8 seconds. Return start and end in seconds, not MM:SS. Be conservative: never invent timestamps, and do not include logos, black frames, watermarks, or low-quality footage unless unavoidable. Score 0.85+ only when the visible moment directly illustrates the exact sentence; score below 0.55 when it is merely thematic. Return JSON only.`;
 }
 
 export function modelCandidates(env = {}) {
@@ -270,12 +273,15 @@ export function storyboardMatchesFromSelection(value, storyboard) {
   return normalizeVideoMatches({ matches: mapped }, storyboard.durationSeconds);
 }
 
-function buildStoryboardPrompt(sentence, storyboard) {
+function buildStoryboardPrompt(sentence, storyboard, context = {}) {
   const imageMap = storyboard.pages.map((page, index) => `Image ${index + 1} is storyboard page ${page.pageNumber}; it starts at ${page.startSeconds.toFixed(2)} seconds and has ${page.validTiles} valid tiles.`).join('\n');
   const sourceNote = storyboard.source === 'thumbnail-fallback'
     ? 'These are four YouTube thumbnail images, not a detailed storyboard. Their timestamps are approximate quarter-video positions. Be conservative and return an empty list when the thumbnails do not clearly support the narration.'
     : 'These are detailed storyboard contact sheets with reliable frame positions.';
-  return `You are choosing a real B-roll moment from YouTube images.\nTarget narration: ${JSON.stringify(String(sentence).trim())}\nVideo duration: ${storyboard.durationSeconds} seconds.\n${sourceNote}\nEach attached image is a grid with ${storyboard.columns} columns and ${storyboard.rows} rows. Count tiles left-to-right, top-to-bottom, starting at tile 0. Each tile represents ${storyboard.frameSeconds.toFixed(3)} seconds of source video.\n${imageMap}\nReturn JSON only: {"matches":[{"page":1,"tile":0,"score":0.9,"description":"visible action","reason":"why it illustrates the narration","visualQuality":"medium"}]}. Page is the 1-based image number above; tile is the 0-based tile number within that image. Return at most 3 matches and use only valid tiles. Select frames that clearly show the narrated subject, not merely a similar title. Leave matches empty if none are relevant. The server will use a 4-second window centered on each chosen frame.`;
+  const articleTitle = String(context.articleTitle || context.animeTitle || 'Not provided').trim();
+  const articleContext = String(context.articleContext || 'Not provided').trim().slice(0, 1200);
+  const animeTitle = String(context.animeTitle || 'Not provided').trim();
+  return `You are choosing a real B-roll moment from YouTube images for an editorial anime explainer.\nGlobal article title: ${JSON.stringify(articleTitle)}\nAnime / subject: ${JSON.stringify(animeTitle)}\nArticle context: ${JSON.stringify(articleContext)}\nExact target narration: ${JSON.stringify(String(sentence).trim())}\nVideo duration: ${storyboard.durationSeconds} seconds.\n${sourceNote}\nEach attached image is a grid with ${storyboard.columns} columns and ${storyboard.rows} rows. Count tiles left-to-right, top-to-bottom, starting at tile 0. Each tile represents ${storyboard.frameSeconds.toFixed(3)} seconds of source video.\n${imageMap}\nOnly select a frame when it directly illustrates the exact target narration and remains consistent with the global article title. Generic anime close-ups, fights, glowing eyes, sword poses, reactions, atmosphere, or dramatic frames are irrelevant unless the sentence explicitly describes them. Do not infer relevance from the video title or anime alone. Leave matches empty when the sentence is not visibly supported. Score 0.85+ only for direct support; score below 0.55 for merely thematic images. Return JSON only: {"matches":[{"page":1,"tile":0,"score":0.9,"description":"visible action","reason":"why it directly illustrates the narration","visualQuality":"medium"}]}. Page is the 1-based image number above; tile is the 0-based tile number within that image. Return at most 3 matches and use only valid tiles. The server will use a 4-second window centered on each chosen frame.`;
 }
 
 function responseOutputText(data) {
@@ -295,14 +301,14 @@ async function providerError(response, label) {
   return new Error(`${label} returned ${response.status}${detail ? `: ${detail.replace(/[\r\n]+/g, ' ').slice(0, 160)}` : ''}`);
 }
 
-async function requestVisionProvider({ provider, apiKey, model, sentence, storyboard, fetchImpl = fetch }) {
+async function requestVisionProvider({ provider, apiKey, model, sentence, storyboard, context = {}, fetchImpl = fetch }) {
   const pages = provider === 'groq' ? storyboard.pages.slice(0, MAX_GROQ_VISION_PAGES) : storyboard.pages;
   const visionStoryboard = pages.length === storyboard.pages.length ? storyboard : { ...storyboard, pages };
   const endpoint = provider === 'groq'
     ? 'https://api.groq.com/openai/v1/chat/completions'
     : provider === 'openai' ? 'https://api.openai.com/v1/responses' : 'https://api.x.ai/v1/responses';
   if (provider === 'groq') {
-    const content = [{ type: 'text', text: buildStoryboardPrompt(sentence, visionStoryboard) }];
+    const content = [{ type: 'text', text: buildStoryboardPrompt(sentence, visionStoryboard, context) }];
     for (const [index, page] of visionStoryboard.pages.entries()) {
       content.push({ type: 'text', text: `Image ${index + 1}: storyboard page ${page.pageNumber}, ${page.validTiles} valid tiles.` });
       content.push({ type: 'image_url', image_url: { url: page.url } });
@@ -323,7 +329,7 @@ async function requestVisionProvider({ provider, apiKey, model, sentence, storyb
     const data = await response.json();
     return storyboardMatchesFromSelection(parseJson(data?.choices?.[0]?.message?.content), visionStoryboard);
   }
-  const content = [{ type: 'input_text', text: buildStoryboardPrompt(sentence, storyboard) }];
+  const content = [{ type: 'input_text', text: buildStoryboardPrompt(sentence, storyboard, context) }];
   for (const [index, page] of storyboard.pages.entries()) {
     content.push({ type: 'input_text', text: `Image ${index + 1}: storyboard page ${page.pageNumber}, ${page.validTiles} valid tiles.` });
     content.push({ type: 'input_image', image_url: page.url, detail: 'high' });
@@ -339,7 +345,7 @@ async function requestVisionProvider({ provider, apiKey, model, sentence, storyb
   return storyboardMatchesFromSelection(parseJson(responseOutputText(data)), storyboard);
 }
 
-async function requestGemini({ apiKey, model, videoUrl, sentence, durationSeconds, fetchImpl = fetch }) {
+async function requestGemini({ apiKey, model, videoUrl, sentence, durationSeconds, context = {}, fetchImpl = fetch }) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const response = await fetchImpl(endpoint, {
     method: 'POST',
@@ -349,7 +355,7 @@ async function requestGemini({ apiKey, model, videoUrl, sentence, durationSecond
         role: 'user',
         parts: [
           { file_data: { file_uri: videoUrl, mime_type: 'video/mp4' } },
-          { text: buildPrompt(sentence, durationSeconds) },
+          { text: buildPrompt(sentence, durationSeconds, context) },
         ],
       }],
       generationConfig: {
@@ -370,16 +376,17 @@ function hasUsefulMatch(matches) {
   return matches.some((match) => match.score >= 0.55);
 }
 
-export async function analyzeYoutubeVideo({ videoUrl, sentence, durationSeconds, env = {}, fetchImpl = fetch }) {
+export async function analyzeYoutubeVideo({ videoUrl, sentence, durationSeconds, articleTitle = '', articleContext = '', animeTitle = '', env = {}, fetchImpl = fetch }) {
   if (!isPublicYoutubeUrl(videoUrl)) throw new Error('Une URL YouTube publique valide est requise.');
   if (!String(sentence || '').trim()) throw new Error('Une phrase du script est requise.');
 
   const attempts = [];
+  const context = { articleTitle, articleContext, animeTitle };
   let successfulEmptyResult = null;
   if (env.GEMINI_API_KEY) {
     for (const model of modelCandidates(env)) {
       try {
-        const matches = await requestGemini({ apiKey: env.GEMINI_API_KEY, model, videoUrl, sentence, durationSeconds, fetchImpl });
+        const matches = await requestGemini({ apiKey: env.GEMINI_API_KEY, model, videoUrl, sentence, durationSeconds, context, fetchImpl });
         attempts.push({ provider: 'gemini', model, status: 'success', matchCount: matches.length });
         if (hasUsefulMatch(matches)) return { status: 'success', provider: 'gemini', model, matches, attempts };
         successfulEmptyResult ||= { provider: 'gemini', model, matches: [] };
@@ -409,7 +416,7 @@ export async function analyzeYoutubeVideo({ videoUrl, sentence, durationSeconds,
     if (storyboard) {
       for (const provider of providers) {
         try {
-          const matches = await requestVisionProvider({ ...provider, sentence, storyboard, fetchImpl });
+          const matches = await requestVisionProvider({ ...provider, sentence, storyboard, context, fetchImpl });
           attempts.push({ provider: provider.provider, model: provider.model, status: 'success', matchCount: matches.length });
           if (hasUsefulMatch(matches)) return { status: 'success', provider: provider.provider, model: provider.model, matches, attempts };
           successfulEmptyResult ||= { provider: provider.provider, model: provider.model, matches: [] };

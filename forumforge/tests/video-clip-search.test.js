@@ -8,6 +8,10 @@ test('YouTube search uses the anime title and concise narrative keywords instead
   assert.doesNotMatch(query, /\b(the|near|after)\b/i);
 });
 
+test('YouTube search combines the article topic with the scene sentence', () => {
+  assert.equal(buildYoutubeSearchQuery('The rules must lead somewhere.', 'One Piece', 'Why the ending divides fans'), 'One Piece ending divides fans rules must lead somewhere');
+});
+
 test('the narrative-only fallback query stays focused on useful content words', () => {
   assert.equal(buildYoutubeSearchQuery('A flood reaches the town near the river.'), 'flood reaches town river');
 });

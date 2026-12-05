@@ -6,7 +6,6 @@ import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive 
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
 import { attachSceneVideo, attachSakugabooruClip, attachYoutubeClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_SHOT_SECONDS, preloadSceneVideos, safeSceneVideo, SCENE_CUT_LEAD_FRAMES, SCENE_VIDEO_FPS, serverRenderVideoUrl, shouldDrawSceneVideoFrame, shouldUseStoryboardSceneVideos, validateSceneVideoFile } from './scene-videos.js';
 import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
-import { extractYoutubeClip } from './video-clip-cloud.js';
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
 import { selectAnimeSources } from '../lib/source-selection.js';
 import { containsGeminiRateLimit } from '../lib/gemini-rate-limit.js';
@@ -1093,29 +1092,6 @@ function App() {
     notify(`Extrait ajouté à la scène ${id} · il sera lu sans son et une seule fois.`);
   }
 
-  async function extractSceneYoutubeClip(id, selectedUrl = '') {
-    const currentScene = scenes.find((scene) => scene.id === id);
-    if (!currentScene || youtubeClipJobs[id]) return;
-    const youtubeUrl = selectedUrl || window.prompt('URL YouTube du passage à extraire :', currentScene.videoSourceUrl || '');
-    if (!youtubeUrl) return;
-    const start = window.prompt('Début du passage en secondes (ex. 12.5) :', String(currentScene.videoStartSeconds || 0));
-    const end = window.prompt('Fin du passage en secondes (30 secondes maximum) :', String(currentScene.videoEndSeconds || Math.min(10, Number(currentScene.seconds || 4))));
-    if (start === null || end === null) return;
-    if (!window.confirm('Je confirme disposer des droits nécessaires pour télécharger et utiliser ce passage YouTube.')) return;
-    setYoutubeClipJobs((current) => ({ ...current, [id]: 'queued' }));
-    try {
-      const result = await extractYoutubeClip({ sceneId: id, youtubeUrl, startSeconds: Number(start), endSeconds: Number(end), rightsConfirmed: true, onProgress: (status) => setYoutubeClipJobs((current) => ({ ...current, [id]: status.status })) });
-      setScenes((current) => current.map((scene) => scene.id === id ? attachYoutubeClip(scene, result.videoUrl, { jobId: result.id, youtubeUrl, startSeconds: Number(start), endSeconds: Number(end) }) : scene));
-      setImagesValidated(false);
-      setVideoUrl('');
-      notify(`Clip YouTube extrait et attaché à la scène ${id}.`);
-    } catch (error) {
-      notify(`Extraction YouTube impossible : ${error.message || 'réessayez.'}`);
-    } finally {
-      setYoutubeClipJobs((current) => { const next = { ...current }; delete next[id]; return next; });
-    }
-  }
-
   async function autoBuildYoutubeClip(scene) {
     setYoutubeClipJobs((current) => ({ ...current, [scene.id]: 'recherche' }));
     const sentence = scene.narration || scene.description || scene.title || '';
@@ -1124,7 +1100,7 @@ function App() {
       setYoutubeClipJobs((current) => ({ ...current, [scene.id]: `recherche YouTube ${searchIndex + 1}/2` }));
       const searchResponse = await fetch('/api/video-clip-search', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sentence, anime: searchAnime, creativeCommonsOnly: true }),
+        body: JSON.stringify({ sentence, anime: searchAnime, articleTitle: selectedArticle?.title || articleContext, creativeCommonsOnly: true }),
       });
       const search = await searchResponse.json().catch(() => ({}));
       if (!searchResponse.ok) throw new Error(search.error || 'Recherche YouTube impossible.');
@@ -1142,7 +1118,13 @@ function App() {
       setYoutubeClipJobs((current) => ({ ...current, [scene.id]: `analyse IA ${index + 1}/${candidates.length}` }));
       const analysisResponse = await fetch('/api/video-clips/analyze', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ videoUrl: candidate.url, sentence: scene.narration || scene.description }),
+        body: JSON.stringify({
+          videoUrl: candidate.url,
+          sentence: scene.narration || scene.description,
+          articleTitle: selectedArticle?.title || videoTitle || '',
+          articleContext,
+          animeTitle: anime.title,
+        }),
       });
       const analysis = await analysisResponse.json().catch(() => ({}));
       if (!analysisResponse.ok) continue;
@@ -1899,7 +1881,6 @@ function App() {
               {scene.videoSource?.startsWith('youtube') && scene.videoSourceUrl && <a className="secondary-action youtube-source-link" href={scene.videoSourceUrl} target="_blank" rel="noreferrer">Voir la vidéo YouTube source · {Number(scene.videoStartSeconds || 0).toFixed(1)}–{Number(scene.videoEndSeconds || 0).toFixed(1)} s</a>}
               {scene.videoSource === 'sakugabooru' && scene.videoPageUrl && <a className="secondary-action" href={scene.videoPageUrl} target="_blank" rel="noreferrer">Voir la source Sakugabooru · droits non vérifiés</a>}
               <label className="upload-label">Importer un extrait vidéo (MP4, WebM, MOV, OGV · 100 Mo max)<input type="file" accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/ogg" disabled={busy || renderingVideo} onChange={(event) => uploadSceneVideo(scene.id, event)} /></label>
-              <button type="button" className="secondary-action" onClick={() => void extractSceneYoutubeClip(scene.id)} disabled={busy || renderingVideo || Boolean(youtubeClipJobs[scene.id])}>Extraction YouTube cloud (option avancée)</button>
               {scene.videoUrl && <button type="button" className="remove-clip" onClick={() => removeSceneVideo(scene.id)} disabled={busy || renderingVideo}>Retirer le clip</button>}
               <label className="caption-label">Phrase de voix off<textarea value={scene.narration || ''} readOnly title="Modifiez le script puis régénérez la voix off pour changer cette phrase." /></label>
             </article>;

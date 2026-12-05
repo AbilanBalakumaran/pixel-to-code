@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeYoutubeVideo, isPublicYoutubeUrl, modelCandidates, normalizeVideoMatches, parseYoutubeStoryboard, parseYoutubeThumbnailStoryboard, storyboardMatchesFromSelection } from '../lib/video-clip-analyzer.js';
+import { analyzeYoutubeVideo, buildPrompt, isPublicYoutubeUrl, modelCandidates, normalizeVideoMatches, parseYoutubeStoryboard, parseYoutubeThumbnailStoryboard, storyboardMatchesFromSelection } from '../lib/video-clip-analyzer.js';
 import { onRequestPost as analyzeRoute } from '../functions/api/video-clips/analyze.js';
 
 test('dedicated video analysis route is independent from extraction jobs', async () => {
@@ -12,6 +12,18 @@ test('dedicated video analysis route is independent from extraction jobs', async
   const result = await response.json();
   assert.equal(result.status, 'unavailable');
   assert.deepEqual(result.matches, []);
+});
+
+test('video prompt prioritizes the exact scene idea inside the article topic', () => {
+  const prompt = buildPrompt('The debate focuses on narrative consistency.', 20, {
+    articleTitle: 'Why this anime ending divides fans',
+    articleContext: 'The article compares emotional and mechanical readings of the finale.',
+    animeTitle: 'One Piece',
+  });
+  assert.match(prompt, /Why this anime ending divides fans/);
+  assert.match(prompt, /narrative consistency/);
+  assert.match(prompt, /generic anime close-up/i);
+  assert.match(prompt, /Return an empty matches array/);
 });
 
 test('accepts public YouTube watch and short URLs only', () => {

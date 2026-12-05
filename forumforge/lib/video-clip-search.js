@@ -3,18 +3,33 @@ const SEARCH_STOP_WORDS = new Set(`
   le la les un une des du de d d' et ou mais est sont était était été être a au aux avec dans sur sous par pour en vers près proche cette ce ces son sa ses il elle ils elles leur leurs qui que quoi quand comme comment après avant pendant entre depuis
 `.trim().split(/\s+/u));
 
-export function buildYoutubeSearchQuery(sentence, anime = '') {
+export function buildYoutubeSearchQuery(sentence, anime = '', articleTitle = '') {
   const narration = String(sentence || '').replace(/\s+/g, ' ').trim();
   const animeTitle = String(anime || '').replace(/\s+/g, ' ').trim();
-  const words = narration.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) || [];
+  const title = String(articleTitle || '').replace(/\s+/g, ' ').trim();
   const keywords = [];
   const seen = new Set();
-  for (const word of words) {
-    const key = word.normalize('NFKC').toLocaleLowerCase();
-    if (key.length < 3 || SEARCH_STOP_WORDS.has(key) || seen.has(key)) continue;
-    seen.add(key);
-    keywords.push(word);
-    if (keywords.length >= 6) break;
+  const addKeywords = (text, limit) => {
+    const words = text.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) || [];
+    for (const word of words) {
+      const key = word.normalize('NFKC').toLocaleLowerCase();
+      if (key.length < 3 || SEARCH_STOP_WORDS.has(key) || seen.has(key)) continue;
+      seen.add(key);
+      keywords.push(word);
+      if (keywords.length >= limit) break;
+    }
+  };
+  addKeywords(title, 4);
+  addKeywords(narration, 10);
+  /*
+   * The title establishes the editorial subject; the narration then narrows
+   * the search to the exact scene idea. Without a title, keep the historical
+   * query shape unchanged for callers and tests.
+   */
+  if (!title) {
+    keywords.length = 0;
+    seen.clear();
+    addKeywords(narration, 6);
   }
   // Short semantic queries are more effective than sending a full narration
   // sentence. Keep the anime title as context, but search content keywords
@@ -22,9 +37,9 @@ export function buildYoutubeSearchQuery(sentence, anime = '') {
   return [...(animeTitle ? [animeTitle] : []), ...keywords].join(' ').slice(0, 120);
 }
 
-export async function searchYoutubeVideos({ sentence, anime, apiKey, creativeCommonsOnly = false, fetchImpl = fetch }) {
+export async function searchYoutubeVideos({ sentence, anime, articleTitle = '', apiKey, creativeCommonsOnly = false, fetchImpl = fetch }) {
   if (!apiKey) return { status: 'unavailable', videos: [], error: 'YOUTUBE_API_KEY non configurée.' };
-  const query = buildYoutubeSearchQuery(sentence, anime);
+  const query = buildYoutubeSearchQuery(sentence, anime, articleTitle);
   const params = new URLSearchParams({
     part: 'snippet',
     type: 'video',
