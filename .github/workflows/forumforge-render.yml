@@ -43,19 +43,27 @@ jobs:
             test -n "$url"
             media_path="${url%%\?*}"
             ext=mp4
-            case "$media_path" in *.webm) ext=webm;; *.mov) ext=mov;; *.m4v) ext=m4v;; *.ogv) ext=ogv;; esac
+            case "$media_path" in
+              *.jpg|*.jpeg) ext=jpg;;
+              *.png) ext=png;;
+              *.webp) ext=webp;;
+              *.webm) ext=webm;;
+              *.mov) ext=mov;;
+              *.m4v) ext=m4v;;
+              *.ogv) ext=ogv;;
+            esac
             input_file="media/$index.$ext"
             output_file="media/$index-render.mp4"
             curl --fail --location --retry 3 --max-time 60 "$url" -o "$input_file"
-            if [ "$ext" = jpg ]; then
-              ffmpeg -nostdin -y -loglevel error -loop 1 -t "$seconds" -i "$input_file" -vf "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=yuv420p" -r 30 "$output_file"
+            if [ "$ext" = jpg ] || [ "$ext" = png ] || [ "$ext" = webp ]; then
+              ffmpeg -nostdin -y -loglevel error -loop 1 -framerate 30 -i "$input_file" -vf "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=30,format=yuv420p" -t "$seconds" -fps_mode cfr "$output_file"
             else
               cut_seconds=$(awk -v seconds="$seconds" -v lead="$CUT_LEAD_SECONDS" 'BEGIN { value = seconds - lead; if (value < 0.2) value = 0.2; printf "%.6f", value }')
-              ffmpeg -nostdin -y -loglevel error -stream_loop -1 -i "$input_file" -vf "setpts=PTS/$VIDEO_PLAYBACK_RATE,trim=duration=$cut_seconds,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=$CUT_LEAD_SECONDS,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=yuv420p" -an -r 30 -t "$seconds" "$output_file"
+              ffmpeg -nostdin -y -loglevel error -stream_loop -1 -i "$input_file" -vf "setpts=PTS/$VIDEO_PLAYBACK_RATE,fps=30,trim=duration=$cut_seconds,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=$CUT_LEAD_SECONDS,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=yuv420p" -an -t "$seconds" -fps_mode cfr "$output_file"
             fi
             printf "file '%s/%s-render.mp4'\n" "$PWD/media" "$index" >> concat.txt
           done < scenes.tsv
-          ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -map 0:v:0 -map 1:a:0 -c:v libx264 -preset veryfast -crf 22 -pix_fmt yuv420p -c:a aac -b:a 160k -shortest render.mp4
+          ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -map 0:v:0 -map 1:a:0 -c:v libx264 -preset veryfast -crf 22 -pix_fmt yuv420p -fps_mode cfr -c:a aac -b:a 160k -shortest render.mp4
       - name: Upload result and mark complete
         run: |
           set -euo pipefail
