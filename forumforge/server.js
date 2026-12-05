@@ -9,6 +9,7 @@ import { onRequestPost as voiceRequest } from './functions/api/voice.js';
 import { onRequestPost as articleImagesRequest } from './functions/api/article-images.js';
 import { onRequestGet as animeClipsRequest } from './functions/api/anime-clips.js';
 import { onRequestGet as animeClipMediaRequest } from './functions/api/anime-clip-media.js';
+import { onRequestPost as videoClipsRequest } from './functions/api/video-clips.js';
 import { searchAnimeArticles } from './functions/api/_lib.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -224,6 +225,7 @@ const forwardGeneration = (handler) => async (req, res) => {
 app.post('/api/analyze', forwardGeneration(analyzeRequest));
 app.post('/api/voice', forwardGeneration(voiceRequest));
 app.post('/api/article-images', forwardGeneration(articleImagesRequest));
+app.post('/api/video-clips', forwardGeneration(videoClipsRequest));
 
 const forwardPageGet = (handler) => async (req, res) => {
   try {

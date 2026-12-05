@@ -19,11 +19,22 @@ Ouvrir `http://localhost:3000`.
 - `TAVILY_API_KEY` active la collecte réelle des résultats web côté serveur.
 - `GEMINI_API_KEY` active la génération d’analyse côté serveur.
 - La génération essaie Gemini, puis Groq (`GROQ_API_KEY`), OpenAI (`OPENAI_API_KEY`) et enfin Cloudflare Workers AI (`AI` binding). Les fournisseurs indisponibles, en erreur ou trop lents sont ignorés; le script reste soumis aux mêmes validations de JSON, durée minimale et répétitions.
+- `POST /api/video-clips` analyse une vidéo YouTube publique avec Gemini et renvoie jusqu’à trois passages pertinents avec `start`, `end`, `score`, `description` et `reason`. Le serveur essaie `GEMINI_VIDEO_MODEL`, puis les modèles Gemini de secours configurés.
 - Sans aucune clé de génération ni le binding Cloudflare AI, l’application utilise un jeu de données de démonstration afin de rester testable.
 - La voix off essaie Gemini TTS avec `GEMINI_API_KEY`, puis Cloudflare Workers AI Aura‑2, puis une voix Google Translate gratuite sans clé. Le dernier recours est best-effort et sa disponibilité dépend du service public ; le navigateur indique lorsqu’il a été utilisé.
 - L’analyse utilise `gemini-3.5-flash-lite` par défaut. `GEMINI_MODEL` peut être réglé sur `gemini-3.8-flash` ou `gemini-3.5-flash-lite`.
 - La route `/api/health` indique dans l’interface si Tavily, Gemini ou le fournisseur audio sont configurés.
 - Sakugabooru est une source facultative de cuts vidéo du même anime. Chaque candidat est prévisualisé puis confirmé manuellement ; les droits ne sont pas vérifiés. Voir [la documentation des clips](docs/anime-clips.md).
+
+Exemple de requête :
+
+```bash
+curl -X POST http://localhost:3000/api/video-clips \
+  -H 'Content-Type: application/json' \
+  -d '{"videoUrl":"https://www.youtube.com/watch?v=VIDEO_ID","sentence":"Les glaciers fondent rapidement.","durationSeconds":300}'
+```
+
+Cette première étape choisit les timestamps, mais ne télécharge pas encore la vidéo. Le téléchargement et l’extraction FFmpeg seront ajoutés séparément pour les sources dont la licence autorise la réutilisation.
 
 Les secrets de production doivent être injectés via les variables secrètes du fournisseur d’hébergement, notamment Cloudflare. Ne jamais créer de variable `VITE_*` pour une clé privée.
 
