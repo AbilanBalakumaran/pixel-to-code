@@ -4,6 +4,7 @@ const API_BASE = 'https://www.sakugabooru.com';
 const USER_AGENT = 'ForumForge/0.2 (+https://forumforge.pages.dev)';
 const MAX_CLIPS = 300;
 const RESULT_PAGES = [1, 2, 3];
+const EXTENDED_RESULT_PAGES = Array.from({ length: 10 }, (_, index) => index + 1);
 const UPSTREAM_EXCLUSIONS = ['fighting', 'impact_frames', 'explosions'];
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
 const MIXED_SEARCH_TAGS = ['character_acting', 'walking', 'background_animation', 'wind', 'hair', 'animals'];
@@ -149,7 +150,37 @@ export async function searchAnimeClips(anime, fetchImpl = fetch) {
   };
 }
 
-export async function searchMixedAnimeClips(fetchImpl = fetch) {
+export async function searchMixedAnimeClips(fetchImpl = fetch, { exhaustive = false, refresh = false } = {}) {
+  if (exhaustive) {
+    const order = refresh ? 'order:random' : 'order:score';
+    const tags = `${UPSTREAM_EXCLUSIONS.map((excluded) => `-${excluded}`).join(' ')} ${order}`;
+    const pages = await Promise.all(EXTENDED_RESULT_PAGES.map((page) => api('/post.json', { tags, limit: 100, page }, fetchImpl)));
+    const seenIds = new Set();
+    const clips = [];
+    for (const posts of pages) {
+      for (const post of Array.isArray(posts) ? posts : []) {
+        const id = String(post?.id ?? '');
+        if (!id || seenIds.has(id) || !usablePost(post) || !isChillSakugabooruClip({ tags: post.tags })) continue;
+        seenIds.add(id);
+        clips.push({ ...toClip(post), searchTag: 'catalogue-global' });
+      }
+    }
+    clips.splice(1000);
+    return {
+      status: 200,
+      body: {
+        anime: 'Catalogue Sakugabooru complet',
+        mode: 'mixed',
+        exhaustive: true,
+        refreshed: refresh,
+        total: clips.length,
+        source: 'Sakugabooru',
+        searchTags: ['catalogue-global'],
+        rightsNotice: 'La licence de réutilisation n’est pas vérifiée par Sakugabooru ni par ForumForge. Vérifiez la source avant chaque utilisation.',
+        clips,
+      },
+    };
+  }
   const searches = await Promise.allSettled(MIXED_SEARCH_TAGS.map(async (tag) => {
     const tags = `${tag} ${UPSTREAM_EXCLUSIONS.map((excluded) => `-${excluded}`).join(' ')} order:score`;
     const posts = await api('/post.json', { tags, limit: 100, page: 1 }, fetchImpl);
@@ -187,7 +218,7 @@ export async function onRequestGet({ request }) {
   const url = new URL(request.url);
   try {
     const result = url.searchParams.get('mode') === 'mixed'
-      ? await searchMixedAnimeClips()
+      ? await searchMixedAnimeClips(fetch, { exhaustive: url.searchParams.get('all') === '1', refresh: Boolean(url.searchParams.get('refresh')) })
       : await searchAnimeClips(url.searchParams.get('anime'));
     return json(result.body, result.status);
   } catch (error) {
