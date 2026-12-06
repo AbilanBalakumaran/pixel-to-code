@@ -13,11 +13,6 @@ export function configureOneShotSceneVideo(media) {
   return media;
 }
 
-export function configureLoopingSceneVideo(media) {
-  if (media) media.loop = true;
-  return media;
-}
-
 export function shouldDrawSceneVideoFrame(media, playbackStarted) {
   if (!playbackStarted) return true;
   const frameReady = !Number.isFinite(Number(media?.readyState)) || Number(media.readyState) >= 2;

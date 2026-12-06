@@ -86,10 +86,9 @@ jobs:
               ffmpeg -nostdin -y -loglevel error -loop 1 -framerate "$SCENE_VIDEO_FPS" -i "$input_file" -vf "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=$SCENE_VIDEO_FPS,$motion_filter,trim=end_frame=$frame_count,setpts=N/($SCENE_VIDEO_FPS*TB),format=yuv420p" -frames:v "$frame_count" -fps_mode cfr -avoid_negative_ts make_zero -video_track_timescale "$SCENE_VIDEO_FPS" "$output_file"
             else
               cut_seconds=$(awk -v seconds="$seconds" -v lead="$CUT_LEAD_SECONDS" 'BEGIN { value = seconds - lead; if (value < 0.2) value = 0.2; printf "%.6f", value }')
-              # Bound the looped input so tpad receives EOF and can clone the
-              # last decoded frame through the cut lead instead of leaving a gap.
-              source_seconds=$(awk -v cut="$cut_seconds" -v rate="$VIDEO_PLAYBACK_RATE" -v lead="$CUT_LEAD_SECONDS" 'BEGIN { printf "%.6f", cut * rate + lead }')
-              ffmpeg -nostdin -y -loglevel error -stream_loop -1 -t "$source_seconds" -i "$input_file" -vf "fps=$SCENE_VIDEO_FPS,setpts=N/($SCENE_VIDEO_FPS*$VIDEO_PLAYBACK_RATE)/TB,trim=duration=$cut_seconds,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=$CUT_LEAD_SECONDS,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,$motion_filter,trim=end_frame=$frame_count,setpts=N/($SCENE_VIDEO_FPS*TB),format=yuv420p" -an -frames:v "$frame_count" -fps_mode cfr -avoid_negative_ts make_zero -video_track_timescale "$SCENE_VIDEO_FPS" "$output_file"
+              # Decode each video source once. If it ends before the narrated
+              # shot, clone its last frame to fill the remaining CFR frames.
+              ffmpeg -nostdin -y -loglevel error -i "$input_file" -vf "fps=$SCENE_VIDEO_FPS,setpts=N/($SCENE_VIDEO_FPS*$VIDEO_PLAYBACK_RATE)/TB,tpad=stop_mode=clone:stop_duration=$seconds,trim=duration=$cut_seconds,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=$CUT_LEAD_SECONDS,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,$motion_filter,trim=end_frame=$frame_count,setpts=N/($SCENE_VIDEO_FPS*TB),format=yuv420p" -an -frames:v "$frame_count" -fps_mode cfr -avoid_negative_ts make_zero -video_track_timescale "$SCENE_VIDEO_FPS" "$output_file"
             fi
             scene_frame_count=$(ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=nb_read_frames -of default=noprint_wrappers=1:nokey=1 "$output_file")
             if [ "$scene_frame_count" != "$frame_count" ]; then

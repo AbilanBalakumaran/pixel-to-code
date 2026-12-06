@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  attachSceneVideo, attachSakugabooruClip, attachYoutubeClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureLoopingSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_BYTES, MAX_SCENE_VIDEO_SHOT_SECONDS, MIN_SCENE_VIDEO_PLAYBACK_RATE, SCENE_CUT_LEAD_FRAMES, SCENE_VIDEO_FPS, serverRenderVideoUrl, shouldUseStoryboardSceneVideos,
+  attachSceneVideo, attachSakugabooruClip, attachYoutubeClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_BYTES, MAX_SCENE_VIDEO_SHOT_SECONDS, MIN_SCENE_VIDEO_PLAYBACK_RATE, SCENE_CUT_LEAD_FRAMES, SCENE_VIDEO_FPS, serverRenderVideoUrl, shouldUseStoryboardSceneVideos,
   shouldDrawSceneVideoFrame,
   preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile,
 } from '../src/scene-videos.js';
@@ -41,10 +41,9 @@ test('removing a scene clip clears its measured source duration', () => {
   assert.equal(clearSceneVideo(attached).videoSourceDurationSeconds, 0);
 });
 
-test('scene clips can loop during a shot and the final frame is not drawn after playback ends', () => {
+test('scene clips play once and the final frame is not redrawn after playback ends', () => {
   const media = { loop: true, ended: false };
   assert.equal(configureOneShotSceneVideo(media).loop, false);
-  assert.equal(configureLoopingSceneVideo(media).loop, true);
   assert.equal(shouldDrawSceneVideoFrame(media, false), true);
   assert.equal(shouldDrawSceneVideoFrame(media, true), true);
   media.readyState = 1;
