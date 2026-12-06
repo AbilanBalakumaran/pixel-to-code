@@ -9,7 +9,8 @@ import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
 import { selectAnimeSources } from '../lib/source-selection.js';
 import { containsGeminiRateLimit } from '../lib/gemini-rate-limit.js';
-import { narrationGroups } from '../lib/narration.js';
+import { MAX_NARRATION_SEGMENT_SECONDS, narrationGroups } from '../lib/narration.js';
+import { synthesizeBoundedNarration } from '../lib/bounded-narration-audio.js';
 import { spokenNarration as cleanNarration } from '../lib/narration-text.js';
 import { countScriptWords, DEFAULT_NARRATION_WPM, meetsMinimumVoiceDuration, minimumNarrationWords, minimumVoiceDurationSeconds } from '../lib/script-duration.js';
 import { assembleSentenceAudio, encodeMonoWav, shotAtTime } from './audio-timeline.js';
@@ -32,7 +33,7 @@ const VOICE_PROVIDER_OPTIONS = [
 const ARTICLE_PAGE_SIZE = 10;
 const THEME_PAGE_SIZE = 6;
 const ARTICLE_RESULT_LIMIT = 60;
-const GROWTH_THEME_SOURCE = { label: 'Dry Creek Wrangler School · YouTube', url: 'https://www.youtube.com/@DryCreekWranglerSchool/videos' };
+const GROWTH_THEME_SOURCE = { label: 'Dry Creek Wrangler School · YouTube', url: 'https://www.youtube.com/@DryCreekWranglerSchool/videos', publicationDate: null };
 const formatVideoDuration = (seconds) => seconds < 60 ? `${seconds} secondes`
   : seconds % 60 === 0 ? `${seconds / 60} ${seconds === 60 ? 'minute' : 'minutes'}`
     : `${Math.floor(seconds / 60)} min ${seconds % 60}`;
@@ -841,13 +842,14 @@ function App() {
     setImagesValidated(false);
     setVoiceReady(false);
     setVoiceArchiveSaved(false);
-    setVoiceProgress(`0 / ${groups.length} phrases`);
+    setVoiceProgress(`0 / ${groups.length} phrases · maximum ${MAX_NARRATION_SEGMENT_SECONDS} s chacune`);
     try {
       audioContext = new AudioContext({ sampleRate: 24000 });
       let tracks = new Array(groups.length);
       let generationProvider = null;
       let cursor = 1;
       let completed = 0;
+      let expectedSegments = groups.length;
       let primaryWorkerError = null;
       const requestTrack = async (text, provider = null) => {
         const cacheKey = `${requiredVoiceProfile}:${provider || selectedVoiceProvider}:${text}`;
@@ -880,21 +882,29 @@ function App() {
         voiceCache.current.set(cacheKey, track);
         return track;
       };
+      const requestBoundedTrack = (text, provider = null) => synthesizeBoundedNarration(text, requestTrack, {
+        maxSeconds: MAX_NARRATION_SEGMENT_SECONDS,
+        provider,
+        errorMessage: `Une phrase vocale dépasse ${MAX_NARRATION_SEGMENT_SECONDS} secondes même après plusieurs découpages. Modifiez cette phrase puis relancez la voix off.`,
+        onSplit: ({ duration, pieces }) => {
+          expectedSegments += pieces.length - 1;
+          if (epoch === imageEpoch.current) setVoiceProgress(`Phrase de ${duration.toFixed(1)} s · découpage automatique pour rester sous ${MAX_NARRATION_SEGMENT_SECONDS} s`);
+        },
+        onComplete: () => {
+          completed++;
+          if (epoch === imageEpoch.current) setVoiceProgress(`${completed} / ${expectedSegments} phrases · maximum ${MAX_NARRATION_SEGMENT_SECONDS} s chacune`);
+        },
+      });
       // Resolve the compatible philosophy voice once, then keep that provider for every phrase.
       // Generic Google TTS is never used for philosophy, including cached phrases.
-      tracks[0] = await requestTrack(groups[0], selectedVoiceProvider);
-      generationProvider = tracks[0].provider;
-      completed = 1;
-      if (epoch === imageEpoch.current) setVoiceProgress(`${completed} / ${groups.length} phrases`);
+      tracks[0] = await requestBoundedTrack(groups[0], selectedVoiceProvider);
+      generationProvider = tracks[0][0].provider;
       // Two bounded requests, never a request for every phrase at once.
       const worker = async () => {
         while (cursor < groups.length && !controller.signal.aborted) {
           const index = cursor++;
           const text = groups[index];
-          const track = await requestTrack(text, generationProvider);
-          tracks[index] = track;
-          completed++;
-          if (epoch === imageEpoch.current) setVoiceProgress(`${completed} / ${groups.length} phrases`);
+          tracks[index] = await requestBoundedTrack(text, generationProvider);
         }
       };
       const workers = Array.from({ length: Math.min(2, Math.max(0, groups.length - 1)) }, () => worker().catch((error) => {
@@ -908,7 +918,11 @@ function App() {
       const failed = results.find((result) => result.status === 'rejected');
       if (failed) throw failed.reason;
       if (epoch !== imageEpoch.current) return;
-      let assembled = assembleSentenceAudio(tracks);
+      const boundedTracks = tracks.flat();
+      if (boundedTracks.some((track) => track.samples.length / track.sampleRate > MAX_NARRATION_SEGMENT_SECONDS)) {
+        throw new Error(`Une piste vocale dépasse la limite stricte de ${MAX_NARRATION_SEGMENT_SECONDS} secondes. Relancez la génération.`);
+      }
+      let assembled = assembleSentenceAudio(boundedTracks);
       if (!meetsMinimumVoiceDuration(assembled.duration, targetDurationSeconds)) {
         throw new Error(`La voix couvre ${Math.floor(assembled.duration)} s au lieu des ${requiredVoiceSeconds} s minimum. Le texte n’a pas été répété ; développez-le avec des idées distinctes ou choisissez une durée plus courte.`);
       }
@@ -1978,9 +1992,9 @@ function App() {
           {!scriptReady && <>
             <section className="growth-themes" aria-label="Thèmes de scripts de philosophie et développement personnel">
               <div className="growth-themes-heading"><span className="growth-themes-eyebrow">CHOISIR UN THÈME DE SCRIPT</span><p>Choisissez directement un angle de vidéo. Chaque thème produit une réflexion complète, utile et originale.</p><a className="growth-theme-source-link" href={GROWTH_THEME_SOURCE.url} target="_blank" rel="noreferrer">Source d’inspiration : {GROWTH_THEME_SOURCE.label} <Icon name="link" size={12}/></a></div>
-              <div className="growth-themes-grid">{visibleGrowthThemes.map((theme, index) => <button type="button" key={theme.id} className={`growth-theme-card ${editorialTheme === theme.id ? 'is-selected' : ''}`} onClick={() => void makeThematicScript(theme)} disabled={busy || renderingVideo} aria-pressed={editorialTheme === theme.id}>
-                <span className="growth-theme-number">RÉFLEXION {String((themePage - 1) * THEME_PAGE_SIZE + index + 1).padStart(2, '0')}</span><span className="growth-theme-copy"><strong>{theme.title}</strong><small>{theme.description}</small></span><span className="growth-theme-source">Source · {GROWTH_THEME_SOURCE.label}</span><span className="growth-theme-action">Générer <Icon name="arrow" size={14}/></span>
-              </button>)}</div>
+              <div className="growth-themes-grid">{visibleGrowthThemes.map((theme, index) => <article key={theme.id} className={`growth-theme-card ${editorialTheme === theme.id ? 'is-selected' : ''}`}>
+                <span className="growth-theme-number">RÉFLEXION {String((themePage - 1) * THEME_PAGE_SIZE + index + 1).padStart(2, '0')}</span><span className="growth-theme-copy"><strong>{theme.title}</strong><small>{theme.description}</small></span><a className="growth-theme-source" href={theme.sourceUrl || GROWTH_THEME_SOURCE.url} target="_blank" rel="noreferrer"><span>Consulter · {GROWTH_THEME_SOURCE.label}</span><small>Date de publication : {theme.sourceDate || GROWTH_THEME_SOURCE.publicationDate || 'indisponible — aucune vidéo précise n’est associée à ce thème'}</small></a><button type="button" className="growth-theme-action" onClick={() => void makeThematicScript(theme)} disabled={busy || renderingVideo} aria-pressed={editorialTheme === theme.id}>Générer <Icon name="arrow" size={14}/></button>
+              </article>)}</div>
               {themePageCount > 1 && <nav className="article-pagination theme-pagination" aria-label="Pages des thèmes de script"><button type="button" onClick={() => setThemePage((page) => Math.max(1, page - 1))} disabled={themePage === 1}>Précédent</button>{Array.from({ length: themePageCount }, (_, index) => index + 1).map((page) => <button type="button" key={page} aria-current={page === themePage ? 'page' : undefined} className={page === themePage ? 'current' : ''} onClick={() => setThemePage(page)}>{page}</button>)}<span>Page {themePage} / {themePageCount}</span><button type="button" onClick={() => setThemePage((page) => Math.min(themePageCount, page + 1))} disabled={themePage === themePageCount}>Suivant</button></nav>}
               <small className="growth-themes-note">La leçon reste complète sans connaître d’anime. Les extraits variés sont uniquement illustratifs ; aucune scène, citation ou épisode précis n’est inventé.</small>
             </section>

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanNarration, narrationGroups } from '../lib/narration.js';
+import { cleanNarration, MAX_NARRATION_GROUP_WORDS, narrationGroups, splitNarrationGroup } from '../lib/narration.js';
 
 test('both APIs return arrays and accept empty input', () => {
   for (const value of ['', '   ', null, undefined, '\r\n']) {
@@ -132,4 +132,21 @@ test('cleaning is idempotent and grouping preserves the complete cleaned narrati
   const clean = cleanNarration(script);
   assert.deepEqual(cleanNarration(clean.join(' ')), clean);
   assert.equal(narrationGroups(script).join(' '), clean.join(' '));
+});
+
+test('long narration groups are split below the safe word target without losing words', () => {
+  const sentence = Array.from({ length: 75 }, (_, index) => `mot${index + 1}`).join(' ') + '.';
+  const groups = narrationGroups(sentence);
+  assert.ok(groups.length > 1);
+  assert.ok(groups.every((group) => (group.match(/\S+/gu) || []).length <= MAX_NARRATION_GROUP_WORDS));
+  assert.deepEqual(groups.join(' ').match(/mot\d+/gu), sentence.match(/mot\d+/gu));
+});
+
+test('explicit split prefers a nearby clause boundary and retains all words', () => {
+  const words = Array.from({ length: 20 }, (_, index) => `mot${index + 1}`);
+  words[7] += ',';
+  const pieces = splitNarrationGroup(words.join(' '), 10);
+  assert.ok(pieces.length >= 2);
+  assert.match(pieces[0], /mot8,$/u);
+  assert.equal(pieces.join(' ').match(/mot\d+/gu).length, 20);
 });

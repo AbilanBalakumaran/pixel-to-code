@@ -7,6 +7,8 @@ const TITLES = new Set(['mr.', 'mrs.', 'ms.', 'dr.', 'prof.', 'sr.', 'jr.', 'st.
 const ABBREVIATIONS = new Set(['e.g.', 'i.e.', 'etc.', 'vs.', 'cf.', 'approx.', 'fig.', 'figs.', 'vol.', 'no.', 'nos.', 'inc.', 'ltd.', 'co.', 'corp.', 'dept.', 'a.m.', 'p.m.']);
 const SENTENCE_START = /^(?:I|He|She|It|We|You|They|This|That|These|Those|The|A|An|But|And|However|There|Why|What|How|In|On|After|Before|Meanwhile|Next|Il|Elle|Ils|Elles|Nous|Vous|Ce|Cette|Ces|Le|La|Les|Un|Une|Mais|Pourquoi|Comment)\b/u;
 const CLOSER = /["'’”»\)\]\}]/u;
+export const MAX_NARRATION_SEGMENT_SECONDS = 20;
+export const MAX_NARRATION_GROUP_WORDS = 30;
 
 function stripMarkdown(line) {
   return line
@@ -116,6 +118,34 @@ function wordCount(sentence) {
   return (sentence.match(/[\p{L}\p{N}]+(?:[’'.-][\p{L}\p{N}]+)*/gu) || []).length;
 }
 
+/** Split a long spoken segment at a safe word limit, preferring clause breaks. */
+export function splitNarrationGroup(text, maxWords = MAX_NARRATION_GROUP_WORDS) {
+  const value = String(text || '').trim();
+  const words = value.match(/\S+/gu) || [];
+  const limit = Math.max(1, Math.floor(Number(maxWords) || MAX_NARRATION_GROUP_WORDS));
+  if (words.length <= limit) return value ? [value] : [];
+
+  const chunks = [];
+  let start = 0;
+  while (start < words.length) {
+    let end = Math.min(start + limit, words.length);
+    if (end < words.length) {
+      const earliestClause = Math.max(start + 1, end - Math.floor(limit * 0.35));
+      for (let index = end - 1; index >= earliestClause; index--) {
+        if (/[,;:—–]$/u.test(words[index])) {
+          end = index + 1;
+          break;
+        }
+      }
+    }
+    let chunk = words.slice(start, end).join(' ');
+    if (end < words.length && !/[.!?,;:…—–]["'’”»\)\]\}]?$/u.test(chunk)) chunk += ',';
+    chunks.push(chunk);
+    start = end;
+  }
+  return chunks;
+}
+
 /**
  * Return image narration groups as string[]. Normally one sentence per group;
  * every sentence of at most three words attaches to the following sentence.
@@ -136,5 +166,5 @@ export function narrationGroups(script) {
     if (groups.length) groups[groups.length - 1] += ` ${trailing}`;
     else groups.push(trailing);
   }
-  return groups;
+  return groups.flatMap((group) => splitNarrationGroup(group));
 }
