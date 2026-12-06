@@ -38,6 +38,10 @@ test('normalizeManifest turns a local imported clip into a token-protected HTTPS
 
   assert.equal(uploads.length, 1);
   assert.equal(manifest.musicVolume, 0.08);
+  assert.equal(manifest.frameRate, 30);
+  assert.equal(manifest.frameCount, 120);
+  assert.equal(manifest.durationSeconds, 4);
+  assert.equal(manifest.scenes[0].frameCount, 120);
   assert.equal(uploads[0].mediaId, MEDIA_ID);
   assert.match(manifest.scenes[0].videoUrl, /^https:\/\/forumforge\.pages\.dev\/api\/render\/jobs\//);
   assert.equal(new URL(manifest.scenes[0].videoUrl).searchParams.get('token'), TOKEN);
@@ -53,6 +57,19 @@ test('normalizeManifest preserves supported camera motion and replaces arbitrary
 
   assert.equal(manifest.scenes[0].motion, 'pan-left');
   assert.equal(manifest.scenes[1].motion, 'zoom-in');
+});
+
+test('normalizeManifest allocates fractional scene frames on one shared timeline', () => {
+  const { manifest } = normalizeManifest({ scenes: [
+    { videoUrl: 'https://media.example.test/one.mp4', seconds: 1.01 },
+    { videoUrl: 'https://media.example.test/two.mp4', seconds: 1.01 },
+    { videoUrl: 'https://media.example.test/three.mp4', seconds: 1.01 },
+  ] }, new Request('https://forumforge.pages.dev/api/render/jobs'), JOB_ID, TOKEN);
+
+  assert.equal(manifest.frameRate, 30);
+  assert.deepEqual(manifest.scenes.map((scene) => scene.frameCount), [30, 31, 30]);
+  assert.equal(manifest.frameCount, 91);
+  assert.equal(manifest.durationSeconds, 91 / 30);
 });
 
 test('normalizeManifest clamps invalid background music levels to the supported range', () => {

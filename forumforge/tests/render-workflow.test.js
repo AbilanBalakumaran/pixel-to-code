@@ -5,25 +5,26 @@ import { fileURLToPath } from 'node:url';
 
 const workflowPath = fileURLToPath(new URL('../../.github/workflows/forumforge-render.yml', import.meta.url));
 const workflow = readFileSync(workflowPath, 'utf8');
-const renderStep = workflow.split('      - name: Render scenes with FFmpeg\n')[1]?.split('      - name: Upload result and mark complete\n')[0] || '';
+const renderStep = workflow.split('      - name: Render scenes with FFmpeg\n')[1]?.split('      - name: Verify exact output frame count\n')[0] || '';
+const verifyStep = workflow.split('      - name: Verify exact output frame count\n')[1]?.split('      - name: Upload result and mark complete\n')[0] || '';
 
-test('GitHub render bounds looped sources, pads each cut and writes exact contiguous CFR frame counts', () => {
+test('GitHub render bounds looped sources and writes exact contiguous CFR frame counts', () => {
   assert.ok(renderStep, 'the FFmpeg render step must exist');
   assert.match(renderStep, /ffmpeg -nostdin .* -loop 1/);
   assert.match(renderStep, /-stream_loop -1 -t "\$source_seconds" -i "\$input_file"/);
   assert.match(renderStep, /ffmpeg -nostdin .* -f concat/);
-  assert.match(renderStep, /frame_count=.*int\(seconds \* fps \+ 0\.999999\)/);
+  assert.match(workflow, /\.manifest\.scenes\[\] \| \[\.seconds, \.frameCount, \.videoUrl, \.motion\] \| @tsv/);
+  assert.match(renderStep, /while IFS=\$'\\t' read -r seconds frame_count video_url motion/);
+  assert.doesNotMatch(renderStep, /int\(seconds \* fps \+ 0\.999999\)/);
   assert.match(renderStep, /-frames:v "\$frame_count"/);
-  assert.match(workflow, /\.manifest\.scenes\[\] \| \[\.seconds, \.videoUrl, \.motion\] \| @tsv/);
   assert.match(workflow, /music_volume=\$\(jq -r '\.manifest\.musicVolume \/\/ 0' job\.json\)/);
   assert.match(workflow, /forumforge-ambient-bed\.mp3/);
-  assert.match(renderStep, /while IFS=\$'\\t' read -r seconds video_url motion/);
   assert.match(renderStep, /source_seconds=.*cut \* rate \+ lead/);
   assert.match(renderStep, /tpad=stop_mode=clone:stop_duration=\$CUT_LEAD_SECONDS/);
   assert.match(renderStep, /-stream_loop -1 -i ambient\.mp3/);
   assert.match(renderStep, /amix=inputs=2:duration=first/);
-  assert.match(renderStep, /volume=\$music_volume,atrim=duration=\$render_duration/);
-  assert.match(renderStep, /atrim=duration=\$render_duration,afade=t=in:st=0:d=0\.65/);
+  assert.match(renderStep, /volume=\$music_volume,atrim=duration=\$OUTPUT_DURATION/);
+  assert.match(renderStep, /atrim=duration=\$OUTPUT_DURATION,afade=t=in:st=0:d=0\.65/);
   assert.match(renderStep, /afade=t=out:st=\$fade_out_start:d=\$fade_out_duration/);
   assert.match(renderStep, /zoom_expression="1\.05\+0\.09\*\$motion_ease"/);
   assert.match(renderStep, /zoom-out\) zoom_expression="1\.14-0\.09\*\$motion_ease"/);
@@ -37,4 +38,15 @@ test('GitHub render bounds looped sources, pads each cut and writes exact contig
   assert.match(renderStep, /-preset medium -crf "\$VIDEO_QUALITY_CRF"/);
   assert.match(renderStep, /-b:a 192k -movflags \+faststart/);
   assert.match(renderStep, /-video_track_timescale "\$SCENE_VIDEO_FPS" "\$output_file"/);
+  assert.match(renderStep, /-t "\$OUTPUT_DURATION" -frames:v "\$TOTAL_FRAME_COUNT" render\.mp4/);
+  assert.match(renderStep, /aresample=48000,apad,atrim=duration=\$OUTPUT_DURATION/);
+  assert.match(renderStep, /scene_frame_count=\$\(ffprobe .*nb_read_frames/);
+});
+
+test('GitHub render refuses an incomplete or non-CFR encoded output before upload', () => {
+  assert.ok(verifyStep, 'the output frame-count verification step must exist');
+  assert.match(verifyStep, /ffprobe .*nb_read_frames/);
+  assert.match(verifyStep, /actual_fps=\$\(ffprobe .*avg_frame_rate/);
+  assert.match(verifyStep, /actual_frames.*expected_frames/);
+  assert.match(verifyStep, /expected_fps\/1/);
 });
