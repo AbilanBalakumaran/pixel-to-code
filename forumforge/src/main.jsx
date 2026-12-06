@@ -21,6 +21,7 @@ import { paginateArticleResults, sortArticleResults } from './article-results.js
 import { findPersonalGrowthTheme, PERSONAL_GROWTH_THEMES } from '../lib/personal-growth-themes.js';
 import { effectiveMusicVolume, effectiveVoiceProvider, isPhilosophyProject, PHILOSOPHY_VOICE_PROFILE, requiresPhilosophyMediaRefresh } from '../lib/production-policy.js';
 import { prepareBackgroundMusic } from './background-music.js';
+import { createLocalRenderVisibilityHandler } from './local-render-visibility.js';
 
 const VIDEO_DURATION_OPTIONS = [20, 30, 45, 60, 90, 120, 180, 240, 300];
 const VOICE_PROVIDER_OPTIONS = [
@@ -1223,7 +1224,7 @@ function App() {
     let musicUnavailable = false;
     let loadedVisuals = [];
     setRenderingVideo(true);
-    notify('Rendu vidéo lancé · vous pouvez changer d’onglet, le rendu continue en arrière-plan.');
+    notify('Rendu local lancé. Gardez cet onglet visible : s’il est masqué, le rendu se mettra en pause et reprendra à votre retour.');
     try {
       audioContext = new AudioContext();
       await audioContext.resume();
@@ -1433,13 +1434,6 @@ function App() {
         };
         recorder.onerror = () => reject(new Error('Le navigateur a interrompu le rendu vidéo.'));
       });
-      visibilityHandler = () => {
-        if (recorder.state === 'inactive') return;
-        void audioContext.resume();
-        const activeMedia = activeClipIndex >= 0 ? loadedVisuals[activeClipIndex]?.media : null;
-        if (activeMedia?.paused) void activeMedia.play().catch(() => {});
-      };
-      document.addEventListener('visibilitychange', visibilityHandler);
       recorder.start();
       const started = audioContext.currentTime;
       if (musicSource && musicGain) {
@@ -1466,8 +1460,8 @@ function App() {
         } else if (recorder.state !== 'inactive') recorder.stop();
       };
       const animate = () => {
-        // The audio clock drives every cut. A timer keeps the canvas advancing
-        // when requestAnimationFrame is throttled or a video loses a play event.
+        // The audio clock drives every cut; visibility handling suspends the
+        // clock, recorder and active clip together instead of dropping frames.
         draw(Math.max(0, audioContext.currentTime - started));
         if (recorder.state === 'inactive' && animationTimer) {
           window.clearInterval(animationTimer);
@@ -1476,9 +1470,52 @@ function App() {
       };
       animationTimer = window.setInterval(animate, 1000 / 30);
       animate();
+      let watchdogRemainingMs = (renderAudioBuffer.duration + 15) * 1000;
+      let watchdogStartedAt = 0;
+      let rejectRenderWatchdog;
+      const armRenderWatchdog = () => {
+        if (watchdogTimer || !rejectRenderWatchdog) return;
+        watchdogStartedAt = performance.now();
+        watchdogTimer = window.setTimeout(() => {
+          watchdogTimer = null;
+          watchdogRemainingMs = 0;
+          rejectRenderWatchdog(new Error('Le rendu vidéo a dépassé le délai de sécurité. Vérifiez que la voix se termine correctement puis réessayez.'));
+        }, watchdogRemainingMs);
+      };
+      const pauseRenderWatchdog = () => {
+        if (!watchdogTimer) return;
+        window.clearTimeout(watchdogTimer);
+        watchdogTimer = null;
+        watchdogRemainingMs = Math.max(0, watchdogRemainingMs - (performance.now() - watchdogStartedAt));
+      };
       const renderWatchdog = new Promise((_, reject) => {
-        watchdogTimer = window.setTimeout(() => reject(new Error('Le rendu vidéo a dépassé le délai de sécurité. Vérifiez que la voix se termine correctement puis réessayez.')), (renderAudioBuffer.duration + 15) * 1000);
+        rejectRenderWatchdog = reject;
+        armRenderWatchdog();
       });
+      const localRenderVisibility = createLocalRenderVisibilityHandler({
+        getHidden: () => document.hidden,
+        recorder,
+        audioContext,
+        getActiveMedia: () => activeClipIndex >= 0 ? loadedVisuals[activeClipIndex]?.media : null,
+        pauseAnimation: () => {
+          if (animationTimer) window.clearInterval(animationTimer);
+          animationTimer = null;
+        },
+        resumeAnimation: () => {
+          if (!animationTimer) animationTimer = window.setInterval(animate, 1000 / 30);
+        },
+        drawFrame: animate,
+        pauseWatchdog: pauseRenderWatchdog,
+        resumeWatchdog: armRenderWatchdog,
+        onPaused: () => notify('Rendu local en pause tant que cet onglet est masqué.'),
+        onResumed: () => notify('Rendu local repris et resynchronisé.'),
+        onVideoResumeError: () => {
+          if (activeClipIndex >= 0) failedClipIndexes.add(activeClipIndex);
+        },
+      });
+      visibilityHandler = () => { void localRenderVisibility().catch(failRender); };
+      document.addEventListener('visibilitychange', visibilityHandler);
+      if (document.hidden) visibilityHandler();
       const blob = await Promise.race([videoReady, renderWatchdog]);
       if (watchdogTimer) { window.clearTimeout(watchdogTimer); watchdogTimer = null; }
       if (videoUrl) URL.revokeObjectURL(videoUrl);
@@ -1968,7 +2005,7 @@ function App() {
           {philosophyMode && <p className="step-note">{renderMusicVolume > 0 ? 'La musique de fond est de nouveau disponible en philosophie, discrètement sous la voix. Elle boucle automatiquement pour couvrir toute la durée du montage ; son niveau par défaut est de 8 %.' : 'Le volume musical est à zéro ; augmentez-le ci-dessous pour ajouter la musique aux vidéos philosophie.'}</p>}
           <p className="step-intro">La musique est mixée sous la voix, boucle si nécessaire et s’atténue avant la fin de la narration. Le curseur s’applique aux rendus local et GitHub Actions.</p>
           <label className="music-control">Niveau de la musique de fond <span>{Math.round(renderMusicVolume * 100)} %</span><input type="range" min="0" max="20" step="1" value={Math.round(renderMusicVolume * 100)} onChange={(event) => setMusicVolume(Number(event.target.value) / 100)} aria-label="Volume de la musique de fond" /></label>
-          {!videoUrl && <><p className="step-note">Pour continuer même si l’onglet est masqué ou fermé, lancez le rendu GitHub Actions : le calcul s’exécute sur un serveur indépendant. Le rendu local reste lié au navigateur et n’est pas garanti en arrière-plan.</p><button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? `Rendu serveur${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : '…'}` : 'Rendre en arrière-plan · GitHub Actions'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>Rendu local · onglet ouvert</button></>}
+          {!videoUrl && <><p className="step-note">Le rendu local se met en pause quand l’onglet est masqué, pour éviter les images perdues et garder la voix synchronisée; il reprend à votre retour. Pour qu’il continue sans garder l’onglet visible ou après sa fermeture, lancez le rendu GitHub Actions, exécuté sur un serveur indépendant.</p><button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? `Rendu serveur${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : '…'}` : 'Rendre en arrière-plan · GitHub Actions'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>Rendu local · onglet visible</button></>}
           {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(renderMusicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a>
           </> : <p className="step-note">La vidéo finale s’affichera ici après le rendu.</p>}
         </section>}
