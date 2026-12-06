@@ -1369,7 +1369,7 @@ function App() {
         if (!Number.isFinite(media.currentTime) || media.paused || isSceneVideoTimeStalled(lastFrameMediaTime, media.currentTime, stallThreshold)) unchangedMediaTimeSamples++;
         else unchangedMediaTimeSamples = 0;
         if (Number.isFinite(media.currentTime)) lastFrameMediaTime = media.currentTime;
-        return unchangedMediaTimeSamples >= 4;
+        return unchangedMediaTimeSamples >= 12;
       };
       const startNextVideo = (seconds = 0) => {
         if (activeClipIndex >= 0) loadedVisuals[activeClipIndex].media.pause();
