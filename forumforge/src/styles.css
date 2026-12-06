@@ -201,3 +201,6 @@
 .render-task-progress small{color:var(--muted);font:10px var(--mono);white-space:nowrap}
 @keyframes render-status-pulse{50%{opacity:.4;box-shadow:0 0 0 6px rgba(250,204,21,.05)}}
 @media(max-width:600px){.render-task-progress{grid-template-columns:1fr}.render-task-progress small{white-space:normal}}
+
+/* Publication dates are editorial metadata: keep them prominent on desktop and mobile. */
+.growth-theme-date{display:block;width:fit-content;margin-top:3px;padding:4px 7px;border-left:3px solid #c4b5fd;background:#2a2237;color:#f0eaff;font:600 11px/1.35 var(--mono);letter-spacing:.015em}.growth-theme-date.is-undated{border-left-color:#786c89;background:#1b1820;color:#c2b8cc}.growth-theme-source small{font-size:10px}
