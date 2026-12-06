@@ -280,7 +280,6 @@ function App() {
   }
 
   const selectedSources = useMemo(() => sources.filter((source) => selectedIds.has(source.id)), [sources, selectedIds]);
-  const selectedArticle = selectedSources[0] || null;
   const orderedSources = useMemo(() => sortArticleResults(sources), [sources]);
   const articlePage = useMemo(() => paginateArticleResults(orderedSources, sourcePage, ARTICLE_PAGE_SIZE), [orderedSources, sourcePage]);
   const animeChoices = useMemo(() => [...new Set(sources.map((source) => source.anime).filter(Boolean))], [sources]);
@@ -1951,10 +1950,6 @@ function App() {
       <section className="wizard-anime without-cover philosophy-hero">
         <div><span className="kicker">PHILOSOPHIE · DÉVELOPPEMENT PERSONNEL</span><h1>Des idées qui restent.</h1><p>Choisissez une réflexion récente ou un thème de développement personnel, développez-le en enseignement original, puis illustrez-le avec des extraits vidéo variés.</p></div>
       </section>
-      {selectedArticle && <section className="selected-article-card" aria-label="Article sélectionné">
-        <div><span className="kicker">ARTICLE SOURCE</span><h2>{selectedArticle.title || 'Article sélectionné'}</h2><p>{selectedArticle.excerpt || articleContext || 'Article utilisé pour construire la narration de cette production.'}</p><small>{selectedArticle.domain || (() => { try { return new URL(selectedArticle.url).hostname; } catch { return ''; } })()} {selectedArticle.date ? `· ${selectedArticle.date}` : ''}</small></div>
-        {selectedArticle.url && <a className="secondary-action" href={selectedArticle.url} target="_blank" rel="noreferrer">Consulter l’article original <Icon name="arrow" size={14}/></a>}
-      </section>}
       {projectReady && <div className="production-sheet">
         <section id="production-step-script" className={`wizard-step ${wizardStep === 'script' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 01 / SCRIPT</span><h2>Choisir un script · Philosophie &amp; développement personnel</h2>
