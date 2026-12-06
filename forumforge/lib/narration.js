@@ -146,6 +146,33 @@ export function splitNarrationGroup(text, maxWords = MAX_NARRATION_GROUP_WORDS) 
   return chunks;
 }
 
+/** Split narration at word boundaries while respecting a provider character limit. */
+export function splitNarrationByCharacterLimit(text, maxCharacters = 180) {
+  const value = String(text || '').trim();
+  const limit = Math.max(1, Math.floor(Number(maxCharacters) || 180));
+  if (!value) return [];
+  const words = value.match(/\S+/gu) || [];
+  const chunks = [];
+  let current = '';
+  for (const word of words) {
+    if (word.length > limit) {
+      if (current) chunks.push(current);
+      current = '';
+      for (let start = 0; start < word.length; start += limit) chunks.push(word.slice(start, start + limit));
+      continue;
+    }
+    const next = current ? `${current} ${word}` : word;
+    if (current && next.length > limit) {
+      chunks.push(current);
+      current = word;
+    } else {
+      current = next;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
+
 /**
  * Return image narration groups as string[]. Normally one sentence per group;
  * every sentence of at most three words attaches to the following sentence.

@@ -3,6 +3,11 @@ import { PHILOSOPHY_CLOUDFLARE_SPEAKER, PHILOSOPHY_GEMINI_VOICE, PHILOSOPHY_VOIC
 import { json } from './_lib.js';
 
 const DEFAULT_VOICE_STYLE = 'Conversational English addressed directly to anime fans, engaging and clear, as if speaking to an audience rather than reading a script. Consistent warm tone and lively but unhurried pace. Speak only the supplied transcript verbatim; never add stage labels or section titles.';
+const GROQ_ORPHEUS_VOICES = Object.freeze({
+  autumn: 'feminine', diana: 'feminine', hannah: 'feminine',
+  austin: 'masculine', daniel: 'masculine', troy: 'masculine',
+});
+const GROQ_MAX_INPUT_CHARACTERS = 200;
 
 async function providerError(response, label) {
   const payload = await response.json().catch(() => ({}));
@@ -40,8 +45,9 @@ function voiceError(payload, status, profile) {
 
 function safeErrorDetail(error, env) {
   let detail = String(error?.message || 'Erreur vocale inconnue');
-  if (env.GEMINI_API_KEY) {
-    for (const secret of new Set([String(env.GEMINI_API_KEY), encodeURIComponent(env.GEMINI_API_KEY)])) {
+  for (const value of [env.GEMINI_API_KEY, env.GROQ_API_KEY, env.OPENAI_API_KEY]) {
+    if (!value) continue;
+    for (const secret of new Set([String(value), encodeURIComponent(value)])) {
       detail = detail.split(secret).join('[clé masquée]');
     }
   }
@@ -78,6 +84,26 @@ async function generateCloudflare(text, env, profile) {
   const audio = await env.AI.run('@cf/deepgram/aura-2-en', { text, speaker, encoding: 'mp3' });
   if (!audio) throw new Error('Cloudflare Aura-2 n’a renvoyé aucune piste audio.');
   return audioResponse(audio, 'audio/mpeg', 'cloudflare-aura-2', profile, speaker);
+}
+
+async function generateGroqOrpheus(text, env, profile, voice) {
+  const provider = `groq-orpheus-${voice}`;
+  const input = profile === PHILOSOPHY_VOICE_PROFILE ? `[warm confidently] ${text}` : text;
+  if (input.length > GROQ_MAX_INPUT_CHARACTERS) {
+    const error = new Error(`Groq Orpheus accepte au maximum ${GROQ_MAX_INPUT_CHARACTERS} caractères par requête, direction vocale incluse.`);
+    error.status = 413;
+    throw error;
+  }
+  const response = await fetch('https://api.groq.com/openai/v1/audio/speech', {
+    method: 'POST',
+    signal: AbortSignal.timeout(55_000),
+    headers: { Authorization: `Bearer ${env.GROQ_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'canopylabs/orpheus-v1-english', voice, input, response_format: 'wav' }),
+  });
+  if (!response.ok) throw await providerError(response, 'Groq Orpheus TTS');
+  const contentType = response.headers.get('content-type') || 'audio/wav';
+  if (!contentType.startsWith('audio/')) throw new Error('Groq Orpheus n’a pas renvoyé de piste audio.');
+  return audioResponse(new Uint8Array(await response.arrayBuffer()), contentType, provider, profile, voice);
 }
 
 function splitFreeTtsText(text, maxLength = 180) {
@@ -129,14 +155,18 @@ export async function onRequestPost({ request, env }) {
   const profile = resolveVoiceProfile(body);
   const text = cleanNarration(body.text);
   const requestedProvider = String(body.provider || '').trim();
+  const groqVoiceMatch = requestedProvider.match(/^groq-orpheus-(autumn|diana|hannah|austin|daniel|troy)$/u);
   const philosophyVoice = profile === PHILOSOPHY_VOICE_PROFILE;
   if (!text) return voiceError({ error: 'Le script est vide.' }, 400, profile);
   if (text.length > 12000) return voiceError({ error: 'Le script est trop long pour une seule génération vocale. Réduisez-le à 12 000 caractères maximum.' }, 413, profile);
   if (body.voiceProfile != null && !['', 'standard', 'default', PHILOSOPHY_VOICE_PROFILE].includes(body.voiceProfile)) {
     return voiceError({ error: 'Profil vocal invalide. Utilisez philosophy-deep ou standard.' }, 400, profile);
   }
-  if (requestedProvider && !['auto', 'gemini', 'cloudflare-aura-2', 'google-translate-free'].includes(requestedProvider)) {
+  if (requestedProvider && !['auto', 'gemini', 'cloudflare-aura-2', 'google-translate-free'].includes(requestedProvider) && !groqVoiceMatch) {
     return voiceError({ error: 'Fournisseur vocal invalide.' }, 400, profile);
+  }
+  if (groqVoiceMatch && philosophyVoice && GROQ_ORPHEUS_VOICES[groqVoiceMatch[1]] !== 'masculine') {
+    return voiceError({ error: 'Le profil philosophie exige une voix masculine ; choisissez Austin, Daniel ou Troy pour Groq Orpheus.' }, 400, profile);
   }
 
   // Explicit provider choices are honored. Google TTS has no speaker or pitch
@@ -144,6 +174,11 @@ export async function onRequestPost({ request, env }) {
   if (requestedProvider === 'gemini') {
     if (!env.GEMINI_API_KEY) return voiceError({ error: 'Gemini n’est pas configuré pour cette génération.' }, 503, profile);
     try { return await generateGemini(text, env, profile); } catch (error) { return voiceError({ error: 'Le fournisseur vocal sélectionné est indisponible.', detail: safeErrorDetail(error, env) }, Number(error?.status) || 502, profile); }
+  }
+  if (groqVoiceMatch) {
+    if (!env.GROQ_API_KEY) return voiceError({ error: 'Groq Orpheus n’est pas configuré pour cette génération. Ajoutez GROQ_API_KEY.' }, 503, profile);
+    if (text.length > GROQ_MAX_INPUT_CHARACTERS) return voiceError({ error: `Groq Orpheus accepte au maximum ${GROQ_MAX_INPUT_CHARACTERS} caractères par requête. Le texte doit être découpé avant la synthèse.` }, 413, profile);
+    try { return await generateGroqOrpheus(text, env, profile, groqVoiceMatch[1]); } catch (error) { return voiceError({ error: 'Le fournisseur vocal sélectionné est indisponible.', detail: safeErrorDetail(error, env) }, Number(error?.status) || 502, profile); }
   }
   if (requestedProvider === 'cloudflare-aura-2') {
     try { return await generateCloudflare(text, env, profile); } catch (error) { return voiceError({ error: 'Le fournisseur vocal sélectionné est indisponible.', detail: safeErrorDetail(error, env) }, 502, profile); }
@@ -172,18 +207,28 @@ export async function onRequestPost({ request, env }) {
     }
   }
 
+  let groqError = null;
+  if (env.GROQ_API_KEY) {
+    try {
+      // Auto uses a fixed masculine voice so philosophy projects stay compatible.
+      return await generateGroqOrpheus(text, env, profile, 'austin');
+    } catch (fallbackError) {
+      groqError = fallbackError;
+    }
+  }
+
   // Fail closed: never label an uncontrolled Google voice as philosophy-deep.
   if (philosophyVoice) {
-    const configured = Boolean(env.GEMINI_API_KEY || env.AI?.run);
-    const detail = [geminiError, cloudflareError].filter(Boolean).map((error) => safeErrorDetail(error, env)).join(' — ');
+    const configured = Boolean(env.GEMINI_API_KEY || env.AI?.run || env.GROQ_API_KEY);
+    const detail = [geminiError, cloudflareError, groqError].filter(Boolean).map((error) => safeErrorDetail(error, env)).join(' — ');
     return voiceError({
       error: configured
-        ? 'Les fournisseurs compatibles avec le profil voix philosophie sont indisponibles. Réessayez avec Gemini (Puck) ou Cloudflare Aura-2 (Zeus) ; aucun repli Google générique n’a été utilisé.'
-        : 'Le profil voix philosophie nécessite GEMINI_API_KEY pour Puck ou le binding Cloudflare Workers AI (AI) pour Zeus. Google TTS gratuit ne garantit pas ce profil.',
+        ? 'Les fournisseurs compatibles avec le profil voix philosophie sont indisponibles. Réessayez avec Gemini (Puck), Cloudflare Aura-2 (Zeus) ou Groq Orpheus (voix masculine) ; aucun repli Google générique n’a été utilisé.'
+        : 'Le profil voix philosophie nécessite GEMINI_API_KEY pour Puck, le binding Cloudflare Workers AI (AI) pour Zeus ou GROQ_API_KEY pour une voix masculine Orpheus. Google TTS gratuit ne garantit pas ce profil.',
       code: configured ? 'DEEP_VOICE_UNAVAILABLE' : 'DEEP_VOICE_NOT_CONFIGURED',
       voiceProfile: profile,
       ...(detail ? { detail } : {}),
-      compatibleProviders: ['gemini', 'cloudflare-aura-2'],
+      compatibleProviders: ['gemini', 'cloudflare-aura-2', 'groq-orpheus-austin', 'groq-orpheus-daniel', 'groq-orpheus-troy'],
     }, configured ? 502 : 503, profile);
   }
 
@@ -193,8 +238,9 @@ export async function onRequestPost({ request, env }) {
     const detail = [
       geminiError && safeErrorDetail(geminiError, env),
       cloudflareError && `Cloudflare Aura-2 : ${safeErrorDetail(cloudflareError, env)}`,
+      groqError && `Groq Orpheus : ${safeErrorDetail(groqError, env)}`,
       `Google TTS gratuit : ${safeErrorDetail(freeError, env)}`,
     ].filter(Boolean).join(' — ');
-    return voiceError({ error: 'Les trois moteurs de voix sont indisponibles.', detail }, 502, profile);
+    return voiceError({ error: 'Les fournisseurs de voix configurés sont indisponibles.', detail }, 502, profile);
   }
 }

@@ -259,3 +259,71 @@ test('ordinary series still uses Aura luna rather than imposing the philosophica
   assert.equal(response.headers.get('x-voice-profile'), 'default');
   assert.equal(response.headers.get('x-voice-speaker'), 'luna');
 });
+
+test('Groq Orpheus sends the selected voice, English model, WAV format and exact narration', async () => {
+  const response = await withFetch(async (url, options) => {
+    assert.equal(String(url), 'https://api.groq.com/openai/v1/audio/speech');
+    assert.equal(options.method, 'POST');
+    assert.equal(options.headers.Authorization, 'Bearer groq-key');
+    const payload = JSON.parse(options.body);
+    assert.deepEqual(payload, { model: 'canopylabs/orpheus-v1-english', voice: 'diana', input: expectedText, response_format: 'wav' });
+    return new Response(audioBytes, { headers: { 'content-type': 'audio/wav' } });
+  }, () => voice({ request: request({ contentMode: 'series', editorialTheme: '', voiceProfile: 'standard', provider: 'groq-orpheus-diana' }), env: { GROQ_API_KEY: 'groq-key' } }));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'audio/wav');
+  assert.equal(response.headers.get('x-voice-provider'), 'groq-orpheus-diana');
+  assert.equal(response.headers.get('x-voice-speaker'), 'diana');
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), audioBytes);
+});
+
+test('Groq Orpheus uses a male voice and a supported vocal direction in philosophy mode', async () => {
+  const response = await withFetch(async (_url, options) => {
+    const payload = JSON.parse(options.body);
+    assert.equal(payload.voice, 'troy');
+    assert.equal(payload.input, `[warm confidently] ${expectedText}`);
+    return new Response(audioBytes, { headers: { 'content-type': 'audio/wav' } });
+  }, () => voice({ request: request({ editorialTheme: 'discipline', provider: 'groq-orpheus-troy' }), env: { GROQ_API_KEY: 'groq-key' } }));
+  assert.equal(response.status, 200);
+  assertPhilosophyHeaders(response, 'groq-orpheus-troy', 'troy');
+});
+
+test('Groq female voices are rejected for philosophy and missing Groq configuration returns 503', async () => {
+  const female = await withFetch(noFetch, () => voice({ request: request({ editorialTheme: 'discipline', provider: 'groq-orpheus-hannah' }), env: { GROQ_API_KEY: 'groq-key' } }));
+  assert.equal(female.status, 400);
+  assert.match((await female.json()).error, /voix masculine/);
+
+  const missingKey = await withFetch(noFetch, () => voice({ request: request({ contentMode: 'series', provider: 'groq-orpheus-austin' }), env: {} }));
+  assert.equal(missingKey.status, 503);
+  assert.match((await missingKey.json()).error, /GROQ_API_KEY/);
+});
+
+test('Groq rejects inputs longer than 200 characters before making a request', async () => {
+  const response = await withFetch(noFetch, () => voice({ request: request({ text: 'x'.repeat(201), contentMode: 'series', provider: 'groq-orpheus-austin' }), env: { GROQ_API_KEY: 'groq-key' } }));
+  assert.equal(response.status, 413);
+  assert.match((await response.json()).error, /200 caractères/);
+});
+
+test('auto falls back to Groq Orpheus Austin after Gemini and Aura-2 fail in philosophy mode', async () => {
+  let calls = 0;
+  const response = await withFetch(async (url, options) => {
+    calls++;
+    if (String(url).includes('generativelanguage.googleapis.com')) return Response.json({ error: { message: 'Gemini unavailable.' } }, { status: 503 });
+    assert.equal(String(url), 'https://api.groq.com/openai/v1/audio/speech');
+    const payload = JSON.parse(options.body);
+    assert.equal(payload.voice, 'austin');
+    assert.equal(payload.input, `[warm confidently] ${expectedText}`);
+    return new Response(audioBytes, { headers: { 'content-type': 'audio/wav' } });
+  }, () => voice({ request: request({ editorialTheme: 'discipline', provider: 'auto' }), env: { GEMINI_API_KEY: 'gemini-key', GROQ_API_KEY: 'groq-key', AI: { async run() { throw new Error('Aura unavailable.'); } } } }));
+  assert.equal(calls, 2);
+  assert.equal(response.status, 200);
+  assertPhilosophyHeaders(response, 'groq-orpheus-austin', 'austin');
+});
+
+test('Groq provider errors redact the configured API key', async () => {
+  const key = 'groq-private/key+value';
+  const response = await withFetch(async () => { throw new Error(`Rejected ${key}`); }, () => voice({ request: request({ contentMode: 'series', provider: 'groq-orpheus-austin' }), env: { GROQ_API_KEY: key } }));
+  assert.equal(response.status, 502);
+  const payload = JSON.stringify(await response.json());
+  assert.doesNotMatch(payload, /groq-private\/key\+value|groq-private%2Fkey%2Bvalue/);
+  assert.match(payload, /clé masquée/);
+});

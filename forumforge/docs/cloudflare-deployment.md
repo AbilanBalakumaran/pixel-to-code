@@ -22,6 +22,7 @@ Dans les variables secrètes du projet Pages, ajouter les clés lues par les Fun
 ```text
 TAVILY_API_KEY
 GEMINI_API_KEY
+GROQ_API_KEY              # optionnel : Groq Orpheus TTS et voix Orpheus supplémentaires
 YOUTUBE_API_KEY
 GEMINI_MODEL=gemini-3.6-flash
 VOICE_PROVIDER_API_KEY   # optionnel

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanNarration, MAX_NARRATION_GROUP_WORDS, narrationGroups, splitNarrationGroup } from '../lib/narration.js';
+import { cleanNarration, MAX_NARRATION_GROUP_WORDS, narrationGroups, splitNarrationByCharacterLimit, splitNarrationGroup } from '../lib/narration.js';
 
 test('both APIs return arrays and accept empty input', () => {
   for (const value of ['', '   ', null, undefined, '\r\n']) {
@@ -149,4 +149,12 @@ test('explicit split prefers a nearby clause boundary and retains all words', ()
   assert.ok(pieces.length >= 2);
   assert.match(pieces[0], /mot8,$/u);
   assert.equal(pieces.join(' ').match(/mot\d+/gu).length, 20);
+});
+
+test('character-limited narration splits at spaces and handles a single oversized token', () => {
+  const source = `${'longword '.repeat(25)}${'z'.repeat(205)}`.trim();
+  const pieces = splitNarrationByCharacterLimit(source, 180);
+  assert.ok(pieces.length >= 3);
+  assert.ok(pieces.every((piece) => piece.length <= 180));
+  assert.equal(pieces.join('').replace(/\s/gu, ''), source.replace(/\s/gu, ''));
 });

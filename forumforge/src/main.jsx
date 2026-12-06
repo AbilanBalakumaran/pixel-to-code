@@ -9,7 +9,7 @@ import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
 import { selectAnimeSources } from '../lib/source-selection.js';
 import { containsGeminiRateLimit } from '../lib/gemini-rate-limit.js';
-import { MAX_NARRATION_SEGMENT_SECONDS, narrationGroups } from '../lib/narration.js';
+import { MAX_NARRATION_SEGMENT_SECONDS, narrationGroups, splitNarrationByCharacterLimit } from '../lib/narration.js';
 import { synthesizeBoundedNarration } from '../lib/bounded-narration-audio.js';
 import { spokenNarration as cleanNarration } from '../lib/narration-text.js';
 import { countScriptWords, DEFAULT_NARRATION_WPM, meetsMinimumVoiceDuration, minimumNarrationWords, minimumVoiceDurationSeconds } from '../lib/script-duration.js';
@@ -25,10 +25,16 @@ import { createLocalRenderClock } from './local-render-visibility.js';
 
 const VIDEO_DURATION_OPTIONS = [20, 30, 45, 60, 90, 120, 180, 240, 300];
 const VOICE_PROVIDER_OPTIONS = [
-  { id: 'auto', label: 'Automatique (Gemini puis Aura-2)' },
+  { id: 'auto', label: 'Automatique (Gemini, Aura-2, Orpheus ; Google hors philosophie)' },
   { id: 'google-translate-free', label: 'Google TTS (gratuit · timbre non réglable)' },
   { id: 'gemini', label: 'Gemini TTS' },
   { id: 'cloudflare-aura-2', label: 'Cloudflare Aura-2' },
+  { id: 'groq-orpheus-autumn', label: 'Groq Orpheus · Autumn (féminine)' },
+  { id: 'groq-orpheus-diana', label: 'Groq Orpheus · Diana (féminine)' },
+  { id: 'groq-orpheus-hannah', label: 'Groq Orpheus · Hannah (féminine)' },
+  { id: 'groq-orpheus-austin', label: 'Groq Orpheus · Austin (masculine)' },
+  { id: 'groq-orpheus-daniel', label: 'Groq Orpheus · Daniel (masculine)' },
+  { id: 'groq-orpheus-troy', label: 'Groq Orpheus · Troy (masculine)' },
 ];
 const ARTICLE_PAGE_SIZE = 10;
 const THEME_PAGE_SIZE = 6;
@@ -215,7 +221,7 @@ function App() {
   const [thumbnailBusy, setThumbnailBusy] = useState(false);
   const [renderingVideo, setRenderingVideo] = useState(false);
   const [asyncRenderJob, setAsyncRenderJob] = useState(null);
-  const [providers, setProviders] = useState({ tavily: false, gemini: false, voice: false });
+  const [providers, setProviders] = useState({ tavily: false, gemini: false, groq: false, openai: false, voice: false });
   const [hydrated, setHydrated] = useState(false);
   const [generationHistory, setGenerationHistory] = useState([]);
   const [imageUseHistory, setImageUseHistory] = useState({});
@@ -833,6 +839,9 @@ function App() {
       return notify(`Le script contient ${countScriptWords(spokenText)} mots ; il en faut au moins ${minimumWords} pour cette durée. Il ne sera pas répété automatiquement : ajoutez des idées distinctes ou choisissez une durée plus courte.`);
     }
     let groups = narrationGroups(spokenText);
+    if (selectedVoiceProvider === 'auto' || selectedVoiceProvider.startsWith('groq-orpheus-')) {
+      groups = groups.flatMap((group) => splitNarrationByCharacterLimit(group, 180));
+    }
     if (!groups.length) return notify('Écrivez la narration avant de générer la voix off.');
     const epoch = imageEpoch.current;
     const controller = new AbortController();
@@ -2005,8 +2014,8 @@ function App() {
           <span className="kicker">ÉTAPE 02 / VOIX OFF</span><h2>Préparer et lisser la voix off</h2>
           <p className="step-intro">La durée audio réelle est mesurée. Si le débit vocal est rapide, le texte est complété et resynthétisé ; le rendu reste bloqué tant que la voix ne couvre pas au moins {targetDurationSeconds - 10} secondes. Les petits blancs sont raccourcis prudemment sans couper les mots.</p>
           {!scriptReady && <p className="step-note">Générez d’abord le script à l’étape 1.</p>}
-          <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={selectedVoiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{VOICE_PROVIDER_OPTIONS.map((option) => <option value={option.id} key={option.id}>{option.id === 'gemini' && philosophyMode ? 'Gemini TTS (Puck · upbeat)' : option.label}</option>)}</select></label><button className="voice-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying ? 'pause' : 'play'}/> {voicePlaying ? 'Pause' : voicePaused ? 'Reprendre' : 'Écouter'}</button><span>Anglais · {wordCount} mots</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onLoadedMetadata={(event) => setVoiceDuration(Number(event.currentTarget.duration) || 0)} onTimeUpdate={(event) => setVoicePosition(Number(event.currentTarget.currentTime) || 0)} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); setVoicePosition(0); }} preload="auto" /></div><div className="inline-task-log" aria-live="polite">{taskLogs.filter((task) => task.label === 'Traitement de la demande').slice(0, 1).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : 'Terminé'}</small></div>)}</div>{voiceReady && <div className="voice-timeline" aria-label="Timeline de la voix off"><div className="voice-timeline-head"><b>Timeline voix off</b><span>{voicePosition.toFixed(1)} s / {(voiceDuration || voiceTimeline.at(-1)?.end || 0).toFixed(1)} s</span></div><input type="range" min="0" max={voiceDuration || voiceTimeline.at(-1)?.end || 1} step="0.01" value={Math.min(voicePosition, voiceDuration || voiceTimeline.at(-1)?.end || 1)} onChange={(event) => { const next = Number(event.target.value); setVoicePosition(next); if (voiceAudioRef.current) voiceAudioRef.current.currentTime = next; }} aria-label="Naviguer dans la voix off"/><div className="voice-timeline-scenes">{voiceTimeline.map((segment, index) => <button type="button" key={`${segment.start}-${index}`} onClick={() => { if (voiceAudioRef.current) voiceAudioRef.current.currentTime = segment.start; setVoicePosition(segment.start); }} className={voicePosition >= segment.start && voicePosition < segment.end ? 'is-active' : ''}><span>0{index + 1}</span><small>{segment.text}</small></button>)}</div></div>}
-          {philosophyMode && <p className="step-note">Google TTS est sélectionné par défaut en philosophie. Les quatre options restent disponibles ; vous pouvez choisir Gemini TTS (Puck) ou Aura-2 à la place. Puck est une voix TTS préconstruite décrite comme « upbeat » ; le style lui demande un registre médian, moins grave. Orbit n’étant pas une voix préconstruite de l’API TTS, Puck est utilisé comme alternative disponible. Le mode Automatique choisit Gemini puis Aura-2. Le script reste original, sans imitation de la voix de référence.</p>}
+          <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={selectedVoiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{VOICE_PROVIDER_OPTIONS.map((option) => { const groqVoice = option.id.startsWith('groq-orpheus-') ? option.id.split('-').at(-1) : ''; const femaleGroqVoice = ['autumn', 'diana', 'hannah'].includes(groqVoice); const disabled = groqVoice && (!providers.groq || (philosophyMode && femaleGroqVoice)); const suffix = groqVoice && !providers.groq ? ' · clé GROQ_API_KEY requise' : philosophyMode && femaleGroqVoice ? ' · indisponible en philosophie' : ''; return <option value={option.id} key={option.id} disabled={Boolean(disabled)}>{option.id === 'gemini' && philosophyMode ? 'Gemini TTS (Puck · upbeat)' : option.label}{suffix}</option>; })}</select></label><button className="voice-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying ? 'pause' : 'play'}/> {voicePlaying ? 'Pause' : voicePaused ? 'Reprendre' : 'Écouter'}</button><span>Anglais · {wordCount} mots</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onLoadedMetadata={(event) => setVoiceDuration(Number(event.currentTarget.duration) || 0)} onTimeUpdate={(event) => setVoicePosition(Number(event.currentTarget.currentTime) || 0)} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); setVoicePosition(0); }} preload="auto" /></div><div className="inline-task-log" aria-live="polite">{taskLogs.filter((task) => task.label === 'Traitement de la demande').slice(0, 1).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : 'Terminé'}</small></div>)}</div>{voiceReady && <div className="voice-timeline" aria-label="Timeline de la voix off"><div className="voice-timeline-head"><b>Timeline voix off</b><span>{voicePosition.toFixed(1)} s / {(voiceDuration || voiceTimeline.at(-1)?.end || 0).toFixed(1)} s</span></div><input type="range" min="0" max={voiceDuration || voiceTimeline.at(-1)?.end || 1} step="0.01" value={Math.min(voicePosition, voiceDuration || voiceTimeline.at(-1)?.end || 1)} onChange={(event) => { const next = Number(event.target.value); setVoicePosition(next); if (voiceAudioRef.current) voiceAudioRef.current.currentTime = next; }} aria-label="Naviguer dans la voix off"/><div className="voice-timeline-scenes">{voiceTimeline.map((segment, index) => <button type="button" key={`${segment.start}-${index}`} onClick={() => { if (voiceAudioRef.current) voiceAudioRef.current.currentTime = segment.start; setVoicePosition(segment.start); }} className={voicePosition >= segment.start && voicePosition < segment.end ? 'is-active' : ''}><span>0{index + 1}</span><small>{segment.text}</small></button>)}</div></div>}
+          {philosophyMode && <p className="step-note">Google TTS reste disponible mais ne garantit pas un timbre masculin. Pour un timbre masculin, choisissez Gemini (Puck), Aura-2 (Zeus) ou Groq Orpheus (Austin, Daniel ou Troy) ; les voix Groq féminines restent réservées aux autres profils. Orpheus applique un style chaleureux et assuré, mais n’offre pas les mêmes contrôles fins que Gemini. Automatique essaie Gemini, puis Aura-2, puis Orpheus. Le script reste original, sans imitation de voix réelle.</p>}
           {voiceReady && <button className="main-action" onClick={validateVoice} disabled={busy}>Valider la voix et continuer <Icon name="arrow"/></button>}
         </section>}
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>
