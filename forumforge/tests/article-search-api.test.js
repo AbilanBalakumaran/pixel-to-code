@@ -46,3 +46,19 @@ test('Cloudflare article search returns up to thirty dated proposals', async () 
     globalThis.fetch = originalFetch;
   }
 });
+
+test('philosophy search discloses Tavily quota failures instead of silently showing only permanent themes', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ error: { message: 'Quota exceeded.' } }, { status: 429 });
+  try {
+    const response = await onRequestPost({ request: searchRequest({ mode: 'philosophy', query: 'philosophie développement personnel' }), env: { TAVILY_API_KEY: 'test-key' } });
+    const payload = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(payload.mode, 'fallback');
+    assert.deepEqual(payload.sources, []);
+    assert.match(payload.warning, /Limite ou quota Tavily atteint \(HTTP 429\)/);
+    assert.doesNotMatch(JSON.stringify(payload), /test-key|Quota exceeded/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

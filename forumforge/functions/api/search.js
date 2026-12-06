@@ -14,6 +14,16 @@ export async function onRequestPost({ request, env }) {
     return json({ mode: 'tavily', query, updatedAt: new Date().toISOString(), sources });
   } catch (error) {
     console.error('[search]', error?.message || error);
-    return json({ mode: 'fallback', query, warning: 'Tavily indisponible.', sources: [] });
+    const status = Number(error?.status) || Number(String(error?.message || '').match(/Tavily\s+(\d{3})/u)?.[1]) || 0;
+    const warning = status === 401 || status === 403
+      ? `Tavily a refusé la clé API (HTTP ${status}) ; vérifiez TAVILY_API_KEY.`
+      : status === 429
+        ? 'Limite ou quota Tavily atteint (HTTP 429) ; réessayez plus tard ou vérifiez le quota.'
+        : status >= 500
+          ? `Tavily rencontre une panne temporaire (HTTP ${status}) ; réessayez plus tard.`
+          : status
+            ? `Tavily indisponible (HTTP ${status}).`
+            : 'Tavily indisponible ; vérifiez la connexion et la configuration de TAVILY_API_KEY.';
+    return json({ mode: 'fallback', query, warning, sources: [] });
   }
 }

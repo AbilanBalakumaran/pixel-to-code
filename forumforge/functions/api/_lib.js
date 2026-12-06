@@ -36,7 +36,11 @@ export function cleanSource(item, index) {
 
 export async function tavilySearch(query, apiKey, fetchImpl = fetch, options = {}) {
   const response = await fetchImpl('https://api.tavily.com/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: apiKey, query, search_depth: 'basic', topic: options.topic || 'general', ...(options.timeRange ? { time_range: options.timeRange } : {}), include_answer: false, include_raw_content: false, max_results: 20 }) });
-  if (!response.ok) throw new Error(`Tavily ${response.status}`);
+  if (!response.ok) {
+    const error = new Error(`Tavily ${response.status}`);
+    error.status = response.status;
+    throw error;
+  }
   const data = await response.json();
   return (data.results || []).map(cleanSource);
 }
