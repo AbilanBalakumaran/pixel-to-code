@@ -17,7 +17,7 @@ import { assembleSentenceAudio, encodeMonoWav, shotAtTime } from './audio-timeli
 import { buildNarrationScenes, avoidAdjacentDuplicates } from './narration-scenes.js';
 import { imageMotionRect, motionForShot } from './image-motion.js';
 import { buildThumbnailSvg, fallbackVideoTitle } from './thumbnail.js';
-import { paginateArticleResults, sortArticleResults } from './article-results.js';
+import { buildGrowthThemeFeed, paginateArticleResults, sortArticleResults } from './article-results.js';
 import { findPersonalGrowthTheme, PERSONAL_GROWTH_THEMES } from '../lib/personal-growth-themes.js';
 import { effectiveMusicVolume, effectiveVoiceProvider, isPhilosophyProject, PHILOSOPHY_VOICE_PROFILE, requiresPhilosophyMediaRefresh } from '../lib/production-policy.js';
 import { prepareBackgroundMusic } from './background-music.js';
@@ -292,8 +292,9 @@ function App() {
   const selectedSources = useMemo(() => sources.filter((source) => selectedIds.has(source.id)), [sources, selectedIds]);
   const orderedSources = useMemo(() => sortArticleResults(sources), [sources]);
   const articlePage = useMemo(() => paginateArticleResults(orderedSources, sourcePage, ARTICLE_PAGE_SIZE), [orderedSources, sourcePage]);
-  const themePageCount = Math.max(1, Math.ceil(PERSONAL_GROWTH_THEMES.length / THEME_PAGE_SIZE));
-  const visibleGrowthThemes = useMemo(() => PERSONAL_GROWTH_THEMES.slice((themePage - 1) * THEME_PAGE_SIZE, themePage * THEME_PAGE_SIZE), [themePage]);
+  const growthThemeFeed = useMemo(() => buildGrowthThemeFeed(orderedSources, PERSONAL_GROWTH_THEMES), [orderedSources]);
+  const themePageCount = Math.max(1, Math.ceil(growthThemeFeed.length / THEME_PAGE_SIZE));
+  const visibleGrowthThemes = useMemo(() => growthThemeFeed.slice((themePage - 1) * THEME_PAGE_SIZE, themePage * THEME_PAGE_SIZE), [growthThemeFeed, themePage]);
   const animeChoices = useMemo(() => [...new Set(sources.map((source) => source.anime).filter(Boolean))], [sources]);
   const visibleSources = useMemo(() => {
     const selectedTypes = new Set(SOURCE_FILTERS.filter((filter) => activeFilters.has(filter.id)).flatMap((filter) => filter.types));
@@ -1797,6 +1798,7 @@ function App() {
         setSelectedIds(new Set(unique.map((source) => source.id)));
       }
       if (!background) setSourcePage(1);
+      setThemePage(1);
       const updatedAt = data.updatedAt || new Date().toISOString();
       setSourceUpdatedAt(updatedAt);
       setSourceStatus(data.warning ? `${unique.length} proposition${unique.length > 1 ? 's' : ''} · ${data.warning}` : `${unique.length} proposition${unique.length > 1 ? 's' : ''} · actualisé le ${new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(updatedAt))}`);
@@ -2000,9 +2002,9 @@ function App() {
           </div>}
           {!scriptReady && <>
             <section className="growth-themes" aria-label="Thèmes de scripts de philosophie et développement personnel">
-              <div className="growth-themes-heading"><span className="growth-themes-eyebrow">CHOISIR UN THÈME DE SCRIPT</span><p>Choisissez directement un angle de vidéo. Chaque thème produit une réflexion complète, utile et originale.</p><a className="growth-theme-source-link" href={GROWTH_THEME_SOURCE.url} target="_blank" rel="noreferrer">Source d’inspiration : {GROWTH_THEME_SOURCE.label} <Icon name="link" size={12}/></a></div>
+              <div className="growth-themes-heading"><span className="growth-themes-eyebrow">CHOISIR UN THÈME DE SCRIPT</span><p>Les articles les plus récents apparaissent en premier avec leur source et leur date de publication. Les thèmes permanents restent disponibles ensuite.</p></div>
               <div className="growth-themes-grid">{visibleGrowthThemes.map((theme, index) => <article key={theme.id} className={`growth-theme-card ${editorialTheme === theme.id ? 'is-selected' : ''}`}>
-                <span className="growth-theme-number">RÉFLEXION {String((themePage - 1) * THEME_PAGE_SIZE + index + 1).padStart(2, '0')}</span><span className="growth-theme-copy"><strong>{theme.title}</strong><small>{theme.description}</small></span><a className="growth-theme-source" href={theme.sourceUrl || GROWTH_THEME_SOURCE.url} target="_blank" rel="noreferrer"><span>Consulter · {GROWTH_THEME_SOURCE.label}</span><small>Date de publication : {theme.sourceDate || GROWTH_THEME_SOURCE.publicationDate || 'indisponible — aucune vidéo précise n’est associée à ce thème'}</small></a><button type="button" className="growth-theme-action" onClick={() => void makeThematicScript(theme)} disabled={busy || renderingVideo} aria-pressed={editorialTheme === theme.id}>Générer <Icon name="arrow" size={14}/></button>
+                <span className="growth-theme-number">{theme.articleSource ? 'ARTICLE RÉCENT' : 'THÈME PERMANENT'} · {String((themePage - 1) * THEME_PAGE_SIZE + index + 1).padStart(2, '0')}</span><span className="growth-theme-copy"><strong>{theme.title}</strong><small>{theme.articleSource ? (theme.excerpt || 'Article d’actualité sélectionné pour inspirer une réflexion originale.').slice(0, 220) : theme.description}</small></span>{theme.articleSource ? <a className="growth-theme-source" href={theme.articleSource.url} target="_blank" rel="noreferrer"><span>Source · {theme.articleSource.domain || 'article'}</span><small>Date de publication : {theme.articleSource.date || 'date inconnue'}</small></a> : <span className="growth-theme-source"><span>Thème éditorial permanent</span><small>Date de publication : aucune date/source d’article associée</small></span>}<button type="button" className="growth-theme-action" onClick={() => theme.articleSource ? void makeScript(theme.articleSource) : void makeThematicScript(theme)} disabled={busy || renderingVideo} aria-pressed={editorialTheme === theme.id}>Générer <Icon name="arrow" size={14}/></button>
               </article>)}</div>
               {themePageCount > 1 && <nav className="article-pagination theme-pagination" aria-label="Pages des thèmes de script"><button type="button" onClick={() => setThemePage((page) => Math.max(1, page - 1))} disabled={themePage === 1}>Précédent</button>{Array.from({ length: themePageCount }, (_, index) => index + 1).map((page) => <button type="button" key={page} aria-current={page === themePage ? 'page' : undefined} className={page === themePage ? 'current' : ''} onClick={() => setThemePage(page)}>{page}</button>)}<span>Page {themePage} / {themePageCount}</span><button type="button" onClick={() => setThemePage((page) => Math.min(themePageCount, page + 1))} disabled={themePage === themePageCount}>Suivant</button></nav>}
               <small className="growth-themes-note">La leçon reste complète sans connaître d’anime. Les extraits variés sont uniquement illustratifs ; aucune scène, citation ou épisode précis n’est inventé.</small>

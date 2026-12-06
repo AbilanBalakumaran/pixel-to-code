@@ -30,7 +30,7 @@ export function cleanSource(item, index) {
   try { domain = new URL(url).hostname.replace(/^www\./, ''); } catch {}
   const type = domain.includes('reddit') || domain.includes('forum') || domain.includes('myanimelist') ? 'Forum' : domain.includes('youtube') || domain.includes('tiktok') ? 'Commentaires' : 'Article';
   const dateValue = item.published_date ? new Date(item.published_date) : null;
-  const date = dateValue && !Number.isNaN(dateValue.getTime()) ? dateValue.toLocaleDateString('fr-FR') : 'source récente';
+  const date = dateValue && !Number.isNaN(dateValue.getTime()) ? dateValue.toLocaleDateString('fr-FR') : 'date inconnue';
   return { id: item.id || `source-${index + 1}`, title: item.title || 'Article sans titre', domain, url, excerpt: String(item.raw_content || item.content || item.snippet || 'Extrait indisponible.').slice(0, 4000), date, publishedAt: dateValue && !Number.isNaN(dateValue.getTime()) ? dateValue.toISOString() : '', type };
 }
 

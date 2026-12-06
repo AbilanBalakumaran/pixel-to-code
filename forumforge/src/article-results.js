@@ -21,3 +21,12 @@ export function paginateArticleResults(sources = [], page = 1, pageSize = 10) {
     items: sources.slice((safePage - 1) * safePageSize, safePage * safePageSize),
   };
 }
+
+export function buildGrowthThemeFeed(articles = [], fallbackThemes = []) {
+  const datedArticles = sortArticleResults(articles).map((article) => ({
+    ...article,
+    id: `article:${article.id || article.url}`,
+    articleSource: article,
+  }));
+  return [...datedArticles, ...fallbackThemes.map((theme) => ({ ...theme, articleSource: null }))];
+}

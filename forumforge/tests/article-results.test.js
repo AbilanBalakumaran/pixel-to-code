@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { paginateArticleResults, sortArticleResults } from '../src/article-results.js';
-import { searchAnimeArticles } from '../functions/api/_lib.js';
+import { buildGrowthThemeFeed, paginateArticleResults, sortArticleResults } from '../src/article-results.js';
+import { cleanSource, searchAnimeArticles } from '../functions/api/_lib.js';
 
 test('article list sorts dated publications newest to oldest and leaves undated items last', () => {
   const sorted = sortArticleResults([
@@ -21,6 +21,22 @@ test('article pagination exposes ten items per page and clamps the requested pag
   assert.deepEqual(second.items.map((item) => item.id), Array.from({ length: 10 }, (_, index) => index + 11));
   assert.equal(paginateArticleResults(articles, 99, 10).page, 3);
   assert.deepEqual(paginateArticleResults([], 2, 10).items, []);
+});
+
+test('new article themes lead the permanent theme feed in strict publication-date order', () => {
+  const feed = buildGrowthThemeFeed([
+    { id: 'old', title: 'Older', publishedAt: '2025-02-01T00:00:00Z' },
+    { id: 'unknown', title: 'Undated' },
+    { id: 'new', title: 'Newest', publishedAt: '2026-11-20T00:00:00Z' },
+  ], [{ id: 'evergreen', title: 'Permanent' }]);
+  assert.deepEqual(feed.map((item) => item.id), ['article:new', 'article:old', 'article:unknown', 'evergreen']);
+  assert.equal(feed[0].articleSource.id, 'new');
+  assert.equal(feed.at(-1).articleSource, null);
+});
+
+test('article without a valid publication date is not labeled recent', () => {
+  assert.equal(cleanSource({ title: 'Undated', url: 'https://example.org/story' }, 0).date, 'date inconnue');
+  assert.equal(cleanSource({ title: 'Invalid date', url: 'https://example.org/story', published_date: 'not-a-date' }, 0).publishedAt, '');
 });
 
 test('anime search requests fresh results, deduplicates, sorts and caps output at thirty', async () => {
