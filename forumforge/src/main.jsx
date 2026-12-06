@@ -1726,7 +1726,10 @@ function App() {
 
   function goToStep(id) {
     setWizardStep(id);
-    requestAnimationFrame(() => document.getElementById(`production-step-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    requestAnimationFrame(() => {
+      const activeStep = document.querySelector('.production-sheet .wizard-step.step-current');
+      if (activeStep) activeStep.scrollTop = 0;
+    });
   }
 
   function jumpToStep(id) {

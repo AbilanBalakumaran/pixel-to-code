@@ -69,10 +69,10 @@
 .caption-label textarea[readonly] { color: var(--muted); cursor: default; }
 @media (prefers-reduced-motion: reduce) { .visual-image { animation: none; transform: scale(1.05); } }
 
-/* Production stays on one page: numbered anchors scroll between persistent sections. */
+/* Keep one stage visible in a fixed viewport; long content scrolls inside the stage. */
 .production-sheet { display: grid; gap: 14px; }
-.production-sheet .wizard-step { scroll-margin-top: 18px; transition: border-color .2s, box-shadow .2s; }
-.production-sheet .wizard-step.step-current { border-color: #66570f; box-shadow: 0 0 0 1px rgba(250,204,21,.1), 0 20px 55px rgba(0,0,0,.25); }
+.production-sheet .wizard-step { display: none; height: clamp(380px, 64vh, 720px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scroll-margin-top: 18px; transition: border-color .2s, box-shadow .2s; }
+.production-sheet .wizard-step.step-current { display: block; border-color: #66570f; box-shadow: 0 0 0 1px rgba(250,204,21,.1), 0 20px 55px rgba(0,0,0,.25); }
 .step-note, .step-gate { color: var(--muted); font-size: 13px; line-height: 1.55; }
 .step-gate { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px; background: var(--bg); border: 1px solid var(--line); }
 .step-gate p { margin: 0; }
