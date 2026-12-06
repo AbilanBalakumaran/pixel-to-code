@@ -8,6 +8,6 @@
     </filter>
   </defs>
   <rect x="0" y="691.556" width="1280" height="28.444" fill="#E63946"/>
-  <rect x="1082.667" y="42.667" width="161.778" height="52.148" rx="14.222" fill="#E63946" filter="url(#shadow)"/>
-  <text x="1101.63" y="73.63" fill="#FFFFFF" font-family="DejaVu Sans, Arial, sans-serif" font-size="28.444" font-weight="700" dominant-baseline="middle">SukiAMV</text>
+  <rect x="1092" y="35" width="144" height="44" rx="12" fill="#E63946" filter="url(#shadow)"/>
+  <text x="1108" y="57" fill="#FFFFFF" font-family="DejaVu Sans, Arial, sans-serif" font-size="24" font-weight="700" dominant-baseline="middle">SukiAMV</text>
 </svg>
