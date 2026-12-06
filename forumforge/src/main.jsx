@@ -4,7 +4,7 @@ import './styles.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, preserveSceneImages } from './scene-images.js';
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
-import { attachSceneVideo, attachSakugabooruClip, attachYoutubeClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureLoopingSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_SHOT_SECONDS, preloadSceneVideos, safeSceneVideo, SCENE_CUT_LEAD_FRAMES, SCENE_VIDEO_FPS, serverRenderVideoUrl, shouldDrawSceneVideoFrame, shouldUseStoryboardSceneVideos, validateSceneVideoFile } from './scene-videos.js';
+import { attachSceneVideo, attachSakugabooruClip, attachYoutubeClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_SHOT_SECONDS, preloadSceneVideos, safeSceneVideo, SCENE_CUT_LEAD_FRAMES, SCENE_VIDEO_FPS, serverRenderVideoUrl, shouldDrawSceneVideoFrame, shouldUseStoryboardSceneVideos, validateSceneVideoFile } from './scene-videos.js';
 import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
 import { selectAnimeSources } from '../lib/source-selection.js';
@@ -1260,7 +1260,7 @@ function App() {
       // scene-to-clip mapping. The sequential playlist is only a fallback
       // for legacy projects that do not have a complete scene storyboard.
       const storyboardUsesSceneVideos = shouldUseStoryboardSceneVideos(loadedVisuals);
-      for (const visual of loadedVisuals) if (visual?.kind === 'video') configureLoopingSceneVideo(visual.media);
+      for (const visual of loadedVisuals) if (visual?.kind === 'video') configureOneShotSceneVideo(visual.media);
       const videoPlaylist = storyboardUsesSceneVideos
         ? { clips: [], sourceDuration: 0, targetDuration: renderDuration, playbackRate: 1, requiredClipCount: 0, coveragePossible: true, maxShotDuration: MAX_SCENE_VIDEO_SHOT_SECONDS }
         : buildSequentialSceneVideoPlaylist(loadedVisuals, renderDuration);
@@ -1342,7 +1342,7 @@ function App() {
           clip.shotDuration = shotDuration;
           clip.playbackRate = adjustedPlaybackRate;
           slowestPlaybackRate = Math.min(slowestPlaybackRate, adjustedPlaybackRate);
-          configureLoopingSceneVideo(nextMedia);
+          configureOneShotSceneVideo(nextMedia);
           if (Number(nextMedia.currentTime) > 0.05 || nextMedia.ended) { try { nextMedia.currentTime = 0; } catch {} }
           nextMedia.muted = true;
           nextMedia.playbackRate = adjustedPlaybackRate;
@@ -1398,7 +1398,7 @@ function App() {
           } else {
             if (playClips && activeClipIndex !== index) {
               if (activeClipIndex >= 0) loadedVisuals[activeClipIndex].media.pause();
-              configureLoopingSceneVideo(media);
+              configureOneShotSceneVideo(media);
               if (Number(media.currentTime) > 0.05 || media.ended) { try { media.currentTime = 0; } catch {} }
               media.muted = true;
               failedClipIndexes.delete(index);
@@ -1939,7 +1939,7 @@ function App() {
         </section>}
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 03 / EXTRAITS VIDÉO</span><h2>Un clip muet par phrase</h2>
-          <p className="step-intro">Choisissez un extrait Sakugabooru ou importez un clip pour chaque phrase. Vérifiez vous-même la correspondance entre l’image et la narration ainsi que les droits de réutilisation.</p>
+          <p className="step-intro">Choisissez un extrait Sakugabooru ou importez un clip pour chaque phrase. Vérifiez vous-même la correspondance entre l’image et la narration ainsi que les droits de réutilisation. Chaque clip vidéo est lu une seule fois ; s’il se termine avant la phrase, sa dernière image reste affichée jusqu’au plan suivant.</p>
           <div className="image-search-bar video-only-status" role="status"><span>{scenes.filter((scene) => scene.videoUrl).length}/{scenes.length} clips vidéo prêts · aucun rendu image</span></div>
           <SakugabooruClipSearch key={`${contentMode}:${anime.title}`} anime={isGeneralMode ? '' : anime.title} mode={isGeneralMode ? 'mixed' : 'series'} scenes={scenes} onUseClip={useSakugabooruClip} onAutoSelectClips={autoSelectSakugabooruClips} onClearDuplicateClips={clearRepeatedSakugabooruClips} autoSearch={false} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
           <div className="visual-grid">{scenes.map((scene) => {
