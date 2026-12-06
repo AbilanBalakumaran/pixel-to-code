@@ -20,12 +20,16 @@ test('GitHub render plays each video source once, pads its last frame, and write
   assert.doesNotMatch(renderStep, /int\(seconds \* fps \+ 0\.999999\)/);
   assert.match(renderStep, /-frames:v "\$frame_count"/);
   assert.match(workflow, /music_volume=\$\(jq -r '\.manifest\.musicVolume \/\/ 0' job\.json\)/);
+  assert.match(workflow, /MUSIC_VOLUME=\$music_volume/);
   assert.match(workflow, /forumforge-ambient-bed\.mp3/);
+  assert.match(renderStep, /GRAPHICS_FILTER=.*drawbox/);
+  assert.match(renderStep, /drawtext=.*text='SukiAMV'/);
+  assert.match(renderStep, /-vf "\$GRAPHICS_FILTER"/);
   assert.match(renderStep, /tpad=stop_mode=clone:stop_duration=\$seconds,trim=duration=\$cut_seconds/);
   assert.match(renderStep, /tpad=stop_mode=clone:stop_duration=\$CUT_LEAD_SECONDS/);
   assert.match(renderStep, /-stream_loop -1 -i ambient\.mp3/);
   assert.match(renderStep, /amix=inputs=2:duration=first/);
-  assert.match(renderStep, /volume=\$music_volume,atrim=duration=\$OUTPUT_DURATION/);
+  assert.match(renderStep, /volume=\$MUSIC_VOLUME,atrim=duration=\$OUTPUT_DURATION/);
   assert.match(renderStep, /atrim=duration=\$OUTPUT_DURATION,afade=t=in:st=0:d=0\.65/);
   assert.match(renderStep, /afade=t=out:st=\$fade_out_start:d=\$fade_out_duration/);
   assert.match(renderStep, /zoom_expression="1\.05\+0\.09\*\$motion_ease"/);
