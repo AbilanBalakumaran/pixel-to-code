@@ -5,22 +5,16 @@ import { fileURLToPath } from 'node:url';
 
 const workflowPath = fileURLToPath(new URL('../../.github/workflows/forumforge-render.yml', import.meta.url));
 const workflow = readFileSync(workflowPath, 'utf8');
-const logoOverlayPath = fileURLToPath(new URL('../../forumforge/public/branding/suki-logo-overlay.png', import.meta.url));
-const bannerOverlayPath = fileURLToPath(new URL('../../forumforge/public/branding/suki-banner-overlay.png', import.meta.url));
-const logoOverlay = readFileSync(logoOverlayPath);
-const bannerOverlay = readFileSync(bannerOverlayPath);
+const watermarkPath = fileURLToPath(new URL('../../forumforge/public/branding/framewatermarksukiamv-1280x720.png', import.meta.url));
+const watermark = readFileSync(watermarkPath);
 const renderStep = workflow.split('      - name: Render scenes with FFmpeg\n')[1]?.split('      - name: Verify exact output frame count\n')[0] || '';
 const verifyStep = workflow.split('      - name: Verify exact output frame count\n')[1]?.split('      - name: Upload result and mark complete\n')[0] || '';
 
-test('the GitHub branding overlays are transparent PNG assets with explicit sizes', () => {
-  for (const asset of [logoOverlay, bannerOverlay]) {
-    assert.deepEqual([...asset.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
-    assert.equal(asset[25], 6, 'PNG must use RGBA color type');
-  }
-  assert.equal(logoOverlay.readUInt32BE(16), 239);
-  assert.equal(logoOverlay.readUInt32BE(20), 112);
-  assert.equal(bannerOverlay.readUInt32BE(16), 1280);
-  assert.equal(bannerOverlay.readUInt32BE(20), 43);
+test('the shared GitHub/local watermark is a transparent 1280x720 RGBA PNG', () => {
+  assert.deepEqual([...watermark.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+  assert.equal(watermark.readUInt32BE(16), 1280);
+  assert.equal(watermark.readUInt32BE(20), 720);
+  assert.equal(watermark[25], 6, 'PNG must use RGBA color type');
 });
 
 test('GitHub render plays each video source once, pads its last frame, and writes exact CFR frame counts', () => {
@@ -37,10 +31,8 @@ test('GitHub render plays each video source once, pads its last frame, and write
   assert.match(workflow, /music_volume=\$\(jq -r '\.manifest\.musicVolume \/\/ 0' job\.json\)/);
   assert.match(workflow, /MUSIC_VOLUME=\$music_volume/);
   assert.match(workflow, /forumforge-ambient-bed\.mp3/);
-  assert.match(renderStep, /OVERLAY_LOGO="\$PWD\/forumforge\/public\/branding\/suki-logo-overlay\.png"/);
-  assert.match(renderStep, /OVERLAY_BANNER="\$PWD\/forumforge\/public\/branding\/suki-banner-overlay\.png"/);
-  assert.match(renderStep, /overlay=main_w-overlay_w-12:0/);
-  assert.match(renderStep, /overlay=0:main_h-overlay_h:format=auto/);
+  assert.match(renderStep, /OVERLAY_FILE="\$PWD\/forumforge\/public\/branding\/framewatermarksukiamv-1280x720\.png"/);
+  assert.match(renderStep, /overlay=0:0:format=auto/);
   assert.match(renderStep, /tpad=stop_mode=clone:stop_duration=\$seconds,trim=duration=\$cut_seconds/);
   assert.match(renderStep, /tpad=stop_mode=clone:stop_duration=\$CUT_LEAD_SECONDS/);
   assert.match(renderStep, /-stream_loop -1 -i ambient\.mp3/);
