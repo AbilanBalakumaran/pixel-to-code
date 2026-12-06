@@ -30,7 +30,9 @@ const VOICE_PROVIDER_OPTIONS = [
   { id: 'cloudflare-aura-2', label: 'Cloudflare Aura-2' },
 ];
 const ARTICLE_PAGE_SIZE = 10;
+const THEME_PAGE_SIZE = 6;
 const ARTICLE_RESULT_LIMIT = 60;
+const GROWTH_THEME_SOURCE = { label: 'Dry Creek Wrangler School · YouTube', url: 'https://www.youtube.com/@DryCreekWranglerSchool/videos' };
 const formatVideoDuration = (seconds) => seconds < 60 ? `${seconds} secondes`
   : seconds % 60 === 0 ? `${seconds / 60} ${seconds === 60 ? 'minute' : 'minutes'}`
     : `${Math.floor(seconds / 60)} min ${seconds % 60}`;
@@ -148,6 +150,7 @@ function App() {
   const [articleImages, setArticleImages] = useState([]);
   const [articleContext, setArticleContext] = useState('');
   const [sourcePage, setSourcePage] = useState(1);
+  const [themePage, setThemePage] = useState(1);
   const [sourceRefreshing, setSourceRefreshing] = useState(false);
   const [sourceUpdatedAt, setSourceUpdatedAt] = useState('');
   const [sourceStatus, setSourceStatus] = useState('');
@@ -282,6 +285,8 @@ function App() {
   const selectedSources = useMemo(() => sources.filter((source) => selectedIds.has(source.id)), [sources, selectedIds]);
   const orderedSources = useMemo(() => sortArticleResults(sources), [sources]);
   const articlePage = useMemo(() => paginateArticleResults(orderedSources, sourcePage, ARTICLE_PAGE_SIZE), [orderedSources, sourcePage]);
+  const themePageCount = Math.max(1, Math.ceil(PERSONAL_GROWTH_THEMES.length / THEME_PAGE_SIZE));
+  const visibleGrowthThemes = useMemo(() => PERSONAL_GROWTH_THEMES.slice((themePage - 1) * THEME_PAGE_SIZE, themePage * THEME_PAGE_SIZE), [themePage]);
   const animeChoices = useMemo(() => [...new Set(sources.map((source) => source.anime).filter(Boolean))], [sources]);
   const visibleSources = useMemo(() => {
     const selectedTypes = new Set(SOURCE_FILTERS.filter((filter) => activeFilters.has(filter.id)).flatMap((filter) => filter.types));
@@ -1970,10 +1975,11 @@ function App() {
           </div>}
           {!scriptReady && <>
             <section className="growth-themes" aria-label="Thèmes de scripts de philosophie et développement personnel">
-              <div className="growth-themes-heading"><span className="growth-themes-eyebrow">CHOISIR UN THÈME DE SCRIPT</span><p>Choisissez directement un angle de vidéo. Chaque thème produit une réflexion complète, utile et originale.</p></div>
-              <div className="growth-themes-grid">{PERSONAL_GROWTH_THEMES.map((theme, index) => <button type="button" key={theme.id} className={`growth-theme-card ${editorialTheme === theme.id ? 'is-selected' : ''}`} onClick={() => void makeThematicScript(theme)} disabled={busy || renderingVideo} aria-pressed={editorialTheme === theme.id}>
-                <span className="growth-theme-number">RÉFLEXION 0{index + 1}</span><strong>{theme.title}</strong><span className="growth-theme-description">{theme.description}</span><span className="growth-theme-action">Générer cette réflexion <Icon name="arrow" size={14}/></span>
+              <div className="growth-themes-heading"><span className="growth-themes-eyebrow">CHOISIR UN THÈME DE SCRIPT</span><p>Choisissez directement un angle de vidéo. Chaque thème produit une réflexion complète, utile et originale.</p><a className="growth-theme-source-link" href={GROWTH_THEME_SOURCE.url} target="_blank" rel="noreferrer">Source d’inspiration : {GROWTH_THEME_SOURCE.label} <Icon name="link" size={12}/></a></div>
+              <div className="growth-themes-grid">{visibleGrowthThemes.map((theme, index) => <button type="button" key={theme.id} className={`growth-theme-card ${editorialTheme === theme.id ? 'is-selected' : ''}`} onClick={() => void makeThematicScript(theme)} disabled={busy || renderingVideo} aria-pressed={editorialTheme === theme.id}>
+                <span className="growth-theme-number">RÉFLEXION {String((themePage - 1) * THEME_PAGE_SIZE + index + 1).padStart(2, '0')}</span><span className="growth-theme-copy"><strong>{theme.title}</strong><small>{theme.description}</small></span><span className="growth-theme-source">Source · {GROWTH_THEME_SOURCE.label}</span><span className="growth-theme-action">Générer <Icon name="arrow" size={14}/></span>
               </button>)}</div>
+              {themePageCount > 1 && <nav className="article-pagination theme-pagination" aria-label="Pages des thèmes de script"><button type="button" onClick={() => setThemePage((page) => Math.max(1, page - 1))} disabled={themePage === 1}>Précédent</button>{Array.from({ length: themePageCount }, (_, index) => index + 1).map((page) => <button type="button" key={page} aria-current={page === themePage ? 'page' : undefined} className={page === themePage ? 'current' : ''} onClick={() => setThemePage(page)}>{page}</button>)}<span>Page {themePage} / {themePageCount}</span><button type="button" onClick={() => setThemePage((page) => Math.min(themePageCount, page + 1))} disabled={themePage === themePageCount}>Suivant</button></nav>}
               <small className="growth-themes-note">La leçon reste complète sans connaître d’anime. Les extraits variés sont uniquement illustratifs ; aucune scène, citation ou épisode précis n’est inventé.</small>
             </section>
           </>}
