@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="239" height="112" viewBox="0 0 239 112">
+  <defs>
+    <filter id="shadow" x="-20%" y="-30%" width="140%" height="180%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="4" result="blur"/>
+      <feOffset dy="3" result="offset"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.72"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect x="31" y="30" width="178" height="53" rx="14" fill="#E63946" filter="url(#shadow)"/>
+  <text x="52" y="66" fill="#FFFFFF" font-family="DejaVu Sans, Arial, sans-serif" font-size="25" font-weight="700">SukiAMV</text>
+</svg>
