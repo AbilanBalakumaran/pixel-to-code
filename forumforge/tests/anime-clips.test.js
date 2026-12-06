@@ -28,7 +28,7 @@ function mockFetch(posts) {
   return { fetchImpl, calls };
 }
 
-const clip = (id, tags, score = 10) => ({ id: String(id), tags: tags.split(' '), score, height: 480 });
+const clip = (id, tags, score = 10, durationSeconds = 12) => ({ id: String(id), tags: tags.split(' '), score, height: 480, durationSeconds });
 
 test('searchAnimeClips resolves One Piece, searches three pages and deduplicates calm results', async () => {
   const { fetchImpl, calls } = mockFetch([post()]);
@@ -62,7 +62,7 @@ test('mixed anime search uses calm categories without a unique copyright tag and
   assert.ok(result.body.clips.some((candidate) => candidate.tags.includes('one_piece')));
   assert.ok(result.body.clips.some((candidate) => candidate.tags.includes('naruto')));
   assert.ok(result.body.clips.every((candidate) => candidate.pageUrl.includes('/post/show/')));
-  assert.equal(calls.length, 6);
+  assert.equal(calls.length, 12);
   assert.ok(calls.every((call) => !call.url.searchParams.get('tags').includes('one_piece')));
   assert.ok(calls.every((call) => call.url.searchParams.get('page') === '1'));
   assert.match(result.body.rightsNotice, /licence de réutilisation n’est pas vérifiée/i);
@@ -132,15 +132,42 @@ test('scene ranking returns calm candidates from distinct categories, never comb
 });
 
 test('scene ranking prefers measured source clips whose duration is closest to the narrated phrase', () => {
-  const scene = { narration: 'A character watches the ocean.', seconds: 5 };
+  const scene = { narration: 'A character watches the ocean.', seconds: 12 };
   const ranked = rankSakugabooruClips([
-    { ...clip(41, 'character_acting dialogue'), durationSeconds: 9, randomOrder: 0 },
-    { ...clip(42, 'background_animation wind'), durationSeconds: 5.2, randomOrder: 0.9 },
-    { ...clip(43, 'food eating'), randomOrder: 0.1 },
+    { ...clip(41, 'character_acting dialogue'), durationSeconds: 15, randomOrder: 0 },
+    { ...clip(42, 'background_animation wind'), durationSeconds: 12.2, randomOrder: 0.9 },
+    { ...clip(43, 'food eating'), durationSeconds: 9.9, randomOrder: 0.1 },
   ], scene, { limit: 3 });
   assert.equal(ranked[0].id, '42');
-  assert.equal(ranked[0].durationSeconds, 5.2);
-  assert.equal(ranked[1].id, '43', 'an unmeasured fallback outranks a known duration far outside tolerance');
+  assert.equal(ranked[0].durationSeconds, 12.2);
+  assert.equal(ranked.length, 2, 'a clip below the hard 10-second minimum is never suggested');
+});
+
+
+
+test('ranking rejects every unmeasured or sub-10-second clip', () => {
+  const scene = { narration: 'A student talks in class.' };
+  const ranked = rankSakugabooruClips([
+    { ...clip(70, 'school_life classroom character_acting'), durationSeconds: 9.99 },
+    { ...clip(71, 'school_life classroom character_acting'), durationSeconds: 10 },
+    { id: '72', tags: ['school_life', 'classroom', 'character_acting'] },
+  ], scene);
+  assert.deepEqual(ranked.map(({ id }) => id), ['71']);
+});
+
+test('sport and school narration prioritize matching anime-theme tags', () => {
+  const sports = rankSakugabooruClips([
+    clip(80, 'character_acting dialogue'),
+    clip(81, 'sports soccer character_acting'),
+  ], { narration: 'L’équipe prépare son match de football.' });
+  assert.deepEqual(sports.map(({ id }) => id), ['81']);
+  assert.ok(sceneActionTags({ narration: 'Match de sport.' }).length >= 0);
+
+  const school = rankSakugabooruClips([
+    clip(82, 'character_acting dialogue'),
+    clip(83, 'school_life classroom character_acting'),
+  ], { narration: 'Les élèves arrivent dans leur salle de classe.' });
+  assert.deepEqual(school.map(({ id }) => id), ['83']);
 });
 
 test('random order changes the default choice even when another clip has a higher score', () => {
@@ -194,6 +221,15 @@ test('suggestion allocation gives plans unique clips even when all calm candidat
   assert.ok(rotated['20'].every((candidate) => !['9', '6', '3'].includes(candidate.id)));
   const rotatedIds = Object.values(rotated).flatMap((suggestions) => suggestions.map((candidate) => candidate.id));
   assert.equal(new Set(rotatedIds).size, rotatedIds.length);
+});
+
+test('global allocation never returns clips with unknown or sub-10-second durations', () => {
+  const allocated = allocateUniqueSakugabooruSuggestions([{ id: 1, narration: 'A student at school.' }], [
+    { id: 'short', tags: ['school_life', 'classroom', 'character_acting'], durationSeconds: 9.5 },
+    { id: 'unknown', tags: ['school_life', 'classroom', 'character_acting'] },
+    { id: 'valid', tags: ['school_life', 'classroom', 'character_acting'], durationSeconds: 10 },
+  ], { limit: 3 });
+  assert.deepEqual(allocated['1'].map((candidate) => candidate.id), ['valid']);
 });
 
 test('scene action tags recognize French narrative cues without enabling action clips in chill ranking', () => {

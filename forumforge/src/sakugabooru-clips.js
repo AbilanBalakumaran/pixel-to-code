@@ -6,16 +6,23 @@ const ACTION_GROUPS = [
   { tags: ['background_animation', 'wind', 'liquid', 'rotation'], words: /\b(ocean|sea|waves|rain|wind|storm|landscape|scenery|water|mer|océan|vagues?|pluie|vent|tempête|paysage|décor|eau)\b/u },
 ];
 
+export const MIN_SAKUGABOORU_DURATION_SECONDS = 10;
+
+const SCENE_THEMES = [
+  { words: /\b(sport|sports|football|soccer|basketball|volleyball|baseball|tennis|match|team|teamwork|athlete|athletic|sportif|sportive|équipe|entraînement|entrainement|joueur|joueuse|terrain|course)\b/u, tags: ['sports', 'soccer', 'football', 'basketball', 'volleyball', 'baseball', 'tennis', 'swimming', 'track_and_field', 'athletics', 'sports_anime'] },
+  { words: /\b(school|schoollife|school[- ]life|classroom|student|students|teacher|lesson|homework|campus|école|ecole|scolaire|lycée|lycee|collège|college|classe|classes|élève|eleve|élèves|eleves|étudiant|etudiant|étudiants|etudiants|professeur|professeurs|devoirs|cours)\b/u, tags: ['school', 'school_life', 'student', 'students', 'classroom', 'school_uniform', 'school_rooftop', 'desk', 'teacher'] },
+];
+
 const CHILL_CATEGORIES = [
   { id: 'personnages', label: 'Personnages', tags: ['character_acting', 'dialogue', 'smiling', 'laughing', 'crying', 'portrait', 'close_up', 'sitting', 'standing'] },
-  { id: 'quotidien', label: 'Vie quotidienne', tags: ['walking', 'walk_cycle', 'eating', 'food', 'drinking', 'cooking', 'sleeping', 'resting', 'relaxing', 'dancing'] },
+  { id: 'quotidien', label: 'Vie quotidienne', tags: ['school', 'school_life', 'student', 'students', 'classroom', 'school_uniform', 'school_rooftop', 'desk', 'teacher', 'sports', 'soccer', 'football', 'basketball', 'volleyball', 'baseball', 'tennis', 'swimming', 'track_and_field', 'athletics', 'walking', 'walk_cycle', 'eating', 'food', 'drinking', 'cooking', 'sleeping', 'resting', 'relaxing', 'dancing'] },
   { id: 'decors', label: 'Décors et ambiance', tags: ['background_animation', 'landscape', 'ocean', 'sea', 'water', 'wind', 'rain', 'sky', 'clouds', 'sunset', 'nature'] },
   { id: 'details', label: 'Détails animés', tags: ['hair', 'fabric', 'animals', 'leaves', 'liquid'] },
 ];
 const CHILL_TAGS = new Set(CHILL_CATEGORIES.flatMap((category) => category.tags));
 const INTENSE_TAGS = new Set([
   'action', 'battle', 'beams', 'blood', 'chase', 'debris', 'explosions', 'falling', 'fighting', 'fire',
-  'flying', 'impact_frames', 'kicking', 'lightning', 'martial_arts', 'punches', 'running', 'shooting',
+  'flying', 'impact_frames', 'kicking', 'lightning', 'martial_arts', 'punches', 'shooting',
   'swords', 'violence', 'war', 'weapons', 'smears', 'smoke', 'sparks',
 ]);
 const GENERIC_CHILL_TAGS = new Set(['character_acting', 'background_animation', 'wind']);
@@ -32,6 +39,11 @@ export function sceneActionTags(scene = {}) {
     if (group.words.test(text)) for (const tag of group.tags) found.add(tag);
   }
   return [...found];
+}
+
+export function sceneThemeTags(scene = {}) {
+  const text = normalizeText(`${scene.title || ''} ${scene.description || ''} ${scene.narration || ''}`);
+  return SCENE_THEMES.filter((theme) => theme.words.test(text)).flatMap((theme) => theme.tags);
 }
 
 export function isChillSakugabooruClip(clip = {}) {
@@ -66,22 +78,29 @@ function durationPreference(clip, scene) {
   return difference <= tolerance ? difference / tolerance : 2 + difference / Math.max(target, 1);
 }
 
-export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], limit = 3, allowNearDuplicates = false } = {}) {
+export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], limit = 3, allowNearDuplicates = false, allowUnmeasuredDuration = false } = {}) {
   const excluded = new Set(excludeIds.map(String));
   const seenIds = new Set();
   const wanted = new Set(sceneActionTags(scene).filter((tag) => CHILL_TAGS.has(tag)));
+  const themeTags = new Set(sceneThemeTags(scene));
+  const requiresThemeMatch = themeTags.size > 0 && clips.some((clip) => clipTags(clip).some((tag) => themeTags.has(tag)));
   const candidates = clips.filter((clip) => {
     const id = String(clip?.id ?? '');
+    const duration = Number(clip?.durationSeconds);
     if (!id || excluded.has(id) || seenIds.has(id) || !isChillSakugabooruClip(clip)) return false;
+    if (Number.isFinite(duration) && duration > 0 ? duration < MIN_SAKUGABOORU_DURATION_SECONDS : !allowUnmeasuredDuration) return false;
+    if (requiresThemeMatch && !clipTags(clip).some((tag) => themeTags.has(tag))) return false;
     seenIds.add(id);
     return true;
   }).map((clip) => {
     const tags = clipTags(clip);
+    const themeRelevance = tags.filter((tag) => themeTags.has(tag)).length;
     return {
       clip,
       options: categoryOptions(tags),
-      matchedTags: tags.filter((tag) => wanted.has(tag)),
+      matchedTags: tags.filter((tag) => wanted.has(tag) || themeTags.has(tag)),
       relevance: tags.filter((tag) => wanted.has(tag)).length,
+      themeRelevance,
       durationPreference: durationPreference(clip, scene),
     };
   });
@@ -96,7 +115,8 @@ export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], 
       const similarity = selected.reduce((maximum, previous) => Math.max(maximum, chillTagSimilarity(candidate.clip, previous)), 0);
       return { candidate, category, similarity };
     }).filter((entry) => entry.category && entry.similarity <= MAX_TAG_SIMILARITY)
-      .sort((a, b) => a.candidate.durationPreference - b.candidate.durationPreference
+      .sort((a, b) => b.candidate.themeRelevance - a.candidate.themeRelevance
+        || a.candidate.durationPreference - b.candidate.durationPreference
         || (Number(a.candidate.clip.randomOrder) || 0) - (Number(b.candidate.clip.randomOrder) || 0)
         || b.candidate.relevance - a.candidate.relevance
         || a.similarity - b.similarity
@@ -109,7 +129,8 @@ export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], 
       const similarity = selected.reduce((maximum, previous) => Math.max(maximum, chillTagSimilarity(candidate.clip, previous)), 0);
       return { candidate, category: candidate.options[0], similarity };
     }).filter((entry) => entry.category && (allowNearDuplicates || entry.similarity <= MAX_TAG_SIMILARITY))
-      .sort((a, b) => a.candidate.durationPreference - b.candidate.durationPreference
+      .sort((a, b) => b.candidate.themeRelevance - a.candidate.themeRelevance
+        || a.candidate.durationPreference - b.candidate.durationPreference
         || (Number(a.candidate.clip.randomOrder) || 0) - (Number(b.candidate.clip.randomOrder) || 0)
         || b.candidate.relevance - a.candidate.relevance
         || a.similarity - b.similarity
@@ -122,6 +143,7 @@ export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], 
       ...next.candidate.clip,
       matchedTags: next.candidate.matchedTags,
       relevance: next.candidate.relevance,
+      themeRelevance: next.candidate.themeRelevance,
       category: next.category.label,
     });
     candidates.splice(candidates.indexOf(next.candidate), 1);
@@ -129,7 +151,7 @@ export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], 
   return selected;
 }
 
-export function allocateUniqueSakugabooruSuggestions(scenes = [], clips = [], { excludeIds = [], excludedByScene = {}, limit = 3 } = {}) {
+export function allocateUniqueSakugabooruSuggestions(scenes = [], clips = [], { excludeIds = [], excludedByScene = {}, limit = 3, allowUnmeasuredDuration = false } = {}) {
   const blocked = new Set(excludeIds.map(String));
   const allocations = Object.fromEntries(scenes.map((scene) => [String(scene.id), []]));
   const orderedScenes = [...scenes];
@@ -138,7 +160,7 @@ export function allocateUniqueSakugabooruSuggestions(scenes = [], clips = [], { 
     const rotatedIds = (excludedByScene[String(scene.id)] || []).map(String);
     return {
       scene,
-      candidates: rankSakugabooruClips(clips, scene, { excludeIds: [...blocked, ...rotatedIds], limit: rankLimit, allowNearDuplicates: true }),
+      candidates: rankSakugabooruClips(clips, scene, { excludeIds: [...blocked, ...rotatedIds], limit: rankLimit, allowNearDuplicates: true, allowUnmeasuredDuration }),
     };
   });
   const rounds = Number.isFinite(Number(limit)) ? Math.max(0, Math.floor(Number(limit))) : 3;

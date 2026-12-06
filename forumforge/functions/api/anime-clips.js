@@ -7,7 +7,7 @@ const RESULT_PAGES = [1, 2, 3];
 const EXTENDED_RESULT_PAGES = Array.from({ length: 10 }, (_, index) => index + 1);
 const UPSTREAM_EXCLUSIONS = ['fighting', 'impact_frames', 'explosions'];
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
-const MIXED_SEARCH_TAGS = ['character_acting', 'walking', 'background_animation', 'wind', 'hair', 'animals'];
+const MIXED_SEARCH_TAGS = ['character_acting', 'walking', 'background_animation', 'wind', 'hair', 'animals', 'school_life', 'classroom', 'sports', 'soccer', 'basketball', 'volleyball'];
 
 // A few well-known series use Japanese/legacy copyright tags on Sakugabooru.
 // Unknown titles are resolved through the site's copyright-tag catalogue.

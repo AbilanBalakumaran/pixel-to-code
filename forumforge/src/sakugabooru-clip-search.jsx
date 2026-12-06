@@ -102,7 +102,7 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
       if (epoch !== searchEpoch.current) return;
       if (!response.ok) throw new Error(body.error || `Recherche impossible (${response.status}).`);
       const results = (Array.isArray(body.clips) ? body.clips : []).map((clip) => ({ ...clip, randomOrder: Math.random() }));
-      const durationCandidates = allocateUniqueSakugabooruSuggestions(scenes, results, { limit: 6 });
+      const durationCandidates = allocateUniqueSakugabooruSuggestions(scenes, results, { limit: 6, allowUnmeasuredDuration: true });
       const probeLimit = Math.min(36, Math.max(6, scenes.length * 3));
       const candidatesByScene = scenes.map((scene) => durationCandidates[String(scene.id)] || []);
       const candidatesToProbe = [];
@@ -135,11 +135,11 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
       setSuccessfulSearchEpoch(epoch);
       setMessage(measuredResults.length
         ? mixedMode
-          ? `${measuredResults.length} extraits calmes trouvés par recherche globale · durées mesurées lorsque disponibles pour ajuster les plans aux phrases · droits non vérifiés.`
-          : `${measuredResults.length} extraits vidéo calmes de ${body.anime || anime} · durées mesurées pour classer les clips proches de chaque phrase · droits non vérifiés.`
+          ? `${measuredResults.length} extraits trouvés par recherche globale · seuls les clips mesurés d’au moins 10 s sont proposés, avec priorité au thème de chaque phrase · droits non vérifiés.`
+          : `${measuredResults.length} extraits de ${body.anime || anime} · seuls les clips mesurés d’au moins 10 s sont proposés, avec priorité au thème de chaque phrase · droits non vérifiés.`
         : mixedMode
-          ? 'Aucun extrait vidéo calme exploitable trouvé dans la recherche globale.'
-          : `Aucun extrait vidéo calme exploitable trouvé pour ${body.anime || anime}.`);
+          ? 'Aucun extrait mesuré d’au moins 10 s et correspondant au thème des phrases n’a été trouvé dans la recherche globale.'
+          : `Aucun extrait mesuré d’au moins 10 s et correspondant au thème des phrases n’a été trouvé pour ${body.anime || anime}.`);
     } catch (searchError) {
       if (epoch !== searchEpoch.current) return;
       setClips([]);
@@ -168,7 +168,7 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
       if (!response.ok) throw new Error(body.error || `Recherche impossible (${response.status}).`);
       if (sceneRefreshEpoch.current[sceneKey] !== epoch) return;
       const results = (Array.isArray(body.clips) ? body.clips : []).map((clip) => ({ ...clip, randomOrder: Math.random() }));
-      const candidates = rankSakugabooruClips(results, scene, { limit: 12, allowNearDuplicates: true });
+      const candidates = rankSakugabooruClips(results, scene, { limit: 36, allowNearDuplicates: true, allowUnmeasuredDuration: true });
       const measuredDurations = await probeClipDurations(candidates);
       if (sceneRefreshEpoch.current[sceneKey] !== epoch) return;
       const measuredResults = results.map((clip) => {
@@ -251,8 +251,8 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
 
   return <section className="sakuga-search" aria-label="Recherche d’extraits Sakugabooru">
     <div className="sakuga-search-toolbar">
-      <div><strong>{mode === 'mixed' ? 'Mode vidéo · recherche multi-anime' : 'Mode vidéo · Sakugabooru'}</strong><small>{message || (mode === 'mixed' ? 'Recherche globale de clips calmes sans tag de série imposé. Consultez les tags et les sources pour composer une sélection variée.' : 'La recherche de vidéos démarre à l’entrée de l’étape 3. Les images de secours restent désactivées tant que vous ne les demandez pas.')}</small></div>
-      <button type="button" onClick={() => void search()} disabled={busy || disabled}>{busy ? 'Recherche vidéo…' : clips.length ? 'Relancer la recherche vidéo' : 'Rechercher des extraits vidéo'}</button>
+      <div><strong>{mode === 'mixed' ? 'Mode vidéo · recherche multi-anime' : 'Mode vidéo · Sakugabooru'}</strong><small>{message || (mode === 'mixed' ? 'Les extraits proposés doivent durer au moins 10 s. Le classement privilégie les tags en lien avec le thème de chaque phrase (sport, école, etc.).' : 'Minimum 10 s par extrait, durée mesurée avant proposition. Les thèmes sport, école/school life et autres sont privilégiés selon la narration.')}</small></div>
+      <button type="button" onClick={() => void search()} disabled={busy || disabled}>{busy ? 'Recherche vidéo…' : clips.length ? 'Relancer la recherche vidéo' : 'Rechercher des extraits vidéo (10 s minimum)'}</button>
     </div>
     {clips.length > 0 && (emptyScenes.length > 0 || automaticScenes.length > 0) && <button type="button" className="secondary-action" onClick={selectNextSuggestions} disabled={disabled || busy}>
       {firstSuggestionAssignments.length
