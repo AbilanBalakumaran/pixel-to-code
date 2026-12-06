@@ -8,8 +8,14 @@ const formatBytes = (value) => {
 
 export default function SakugabooruClipPicker({ scene, candidates = [], selectedClipIds = [], onUseClip, onMoreSuggestions, moreAvailable = false, disabled = false }) {
   const [finishedPreviews, setFinishedPreviews] = useState(new Set());
+  const narrationText = String(scene.narration || scene.description || '').trim();
+  const narrationPanel = <aside className="sakuga-narration-panel" aria-label={`Texte de la voix off du plan ${scene.id}`}>
+    <span>VOIX OFF · PLAN {String(scene.id).padStart(2, '0')}</span>
+    <p>{narrationText || 'Texte de voix off non disponible pour ce plan.'}</p>
+  </aside>;
 
   if (!candidates.length) return <div className="sakuga-candidates" aria-label={`Candidats Sakugabooru calmes pour le plan ${scene.id}`}>
+    {narrationPanel}
     <strong>Suggestions calmes pour {scene.title || `le plan ${scene.id}`}</strong>
     <p className="sakuga-no-calm-candidates">Aucun extrait calme distinct et libre n’est attribué à ce plan pour le moment. Il reste sans clip plutôt que de réutiliser le même extrait qu’un autre plan.</p>
   </div>;
@@ -19,6 +25,7 @@ export default function SakugabooruClipPicker({ scene, candidates = [], selected
       <strong>Suggestions vidéo calmes pour {scene.title || `le plan ${scene.id}`}</strong>
       <small>Chaque clip proposé est réservé à ce plan et ne se répète pas dans les suggestions des autres plans. Les tags n’identifient pas sûrement le personnage.</small>
     </div>
+    {narrationPanel}
     {candidates.map((clip) => {
       const key = `${scene.id}:${clip.id}`;
       const selected = String(scene.videoClipId || '') === String(clip.id);

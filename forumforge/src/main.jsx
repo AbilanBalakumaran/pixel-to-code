@@ -526,6 +526,8 @@ function App() {
     });
     if (renderScenes.some((scene) => !scene.videoUrl && !scene.uploadKind)) return notify('Chaque scène doit avoir un clip vidéo public HTTPS ou un média importé.');
     setRenderingVideo(true);
+    const versionId = `${activeGenerationId.current || 'render'}:github:${Date.now()}`;
+    addTaskLog('Rendu GitHub · préparation', 'running', { message: 'Demande de rendu envoyée au serveur…' }, versionId);
     try {
       const audioResponse = await fetch(voiceAudioUrl);
       const audioBytes = new Uint8Array(await audioResponse.arrayBuffer());
@@ -535,14 +537,13 @@ function App() {
       const response = await fetch('/api/render/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, audioDataUrl: `data:audio/wav;base64,${btoa(binary)}`, scenes: renderScenes, musicVolume: renderMusicVolume }) });
       const created = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error([created.error || 'Création du job de rendu impossible.', created.detail].filter(Boolean).join(' '));
-      const versionId = `${activeGenerationId.current || 'render'}:github:${Date.now()}`;
       const job = { id: created.jobId, token: created.token, generationId: activeGenerationId.current, versionId, status: created.status, progress: 0 };
-      addTaskLog('Rendu GitHub · préparation', 'running', { jobId: job.id }, versionId);
       if (created.status === 'uploading') {
         for (let uploadIndex = 0; uploadIndex < (created.uploads || []).length; uploadIndex += 1) {
           const upload = created.uploads[uploadIndex];
           const local = sceneUploads[upload.sceneIndex];
           if (!local) throw new Error(`Le média importé de la scène ${Number(upload.sceneIndex) + 1} n’est plus disponible dans cet onglet.`);
+          addTaskLog('Rendu GitHub · transfert des médias', 'running', { jobId: job.id, message: `Envoi du média ${uploadIndex + 1}/${created.uploads.length}…` }, versionId);
           notify(`Envoi sécurisé des médias vers R2 · ${uploadIndex + 1}/${created.uploads.length}…`);
           const blob = await fetch(local.source).then((result) => {
             if (!result.ok) throw new Error('Impossible de lire un média importé dans le navigateur.');
@@ -553,6 +554,7 @@ function App() {
           const uploaded = await uploadResponse.json().catch(() => ({}));
           if (!uploadResponse.ok) throw new Error(uploaded.error || `Échec de l’envoi du média de la scène ${Number(upload.sceneIndex) + 1}.`);
         }
+        addTaskLog('Rendu GitHub · démarrage du traitement', 'running', { jobId: job.id, message: 'Tous les médias sont envoyés. Lancement de FFmpeg…' }, versionId);
         notify('Médias importés envoyés · lancement du rendu GitHub Actions…');
         const dispatchResponse = await fetch(`/api/render/jobs/${encodeURIComponent(job.id)}/dispatch?token=${encodeURIComponent(job.token)}`, { method: 'POST' });
         const dispatched = await dispatchResponse.json().catch(() => ({}));
@@ -563,10 +565,10 @@ function App() {
       setAsyncRenderJob(job);
       if (job.generationId) setGenerationHistory((current) => current.map((entry) => entry.id === job.generationId ? { ...entry, renderJob: { id: job.id, status: job.status, progress: 0 }, renderVersions: [{ id: job.versionId, kind: 'github', status: 'running', createdAt: new Date().toISOString() }, ...(entry.renderVersions || [])].slice(0, 20) } : entry));
       try { window.localStorage.setItem('forumforge-async-render-job', JSON.stringify(job)); } catch {}
-      addTaskLog('Rendu GitHub · traitement en arrière-plan', 'running', { jobId: job.id }, versionId);
+      addTaskLog('Rendu GitHub · traitement en arrière-plan', 'running', { jobId: job.id, message: 'Le rendu est lancé. GitHub prépare la vidéo en arrière-plan…' }, versionId);
       notify('Rendu serveur lancé en arrière-plan · vous pouvez fermer cet onglet. Le résultat sera récupéré depuis l’historique.');
     } catch (error) {
-      addTaskLog('Rendu GitHub', 'error', { message: error.message || 'réessayez.' });
+      addTaskLog('Rendu GitHub · échec', 'error', { message: error.message || 'Réessayez.' }, versionId);
       notify(`Rendu serveur impossible : ${error.message || 'réessayez.'}`);
     } finally { setRenderingVideo(false); }
   }
@@ -1286,7 +1288,7 @@ function App() {
     let loadedVisuals = [];
     setRenderingVideo(true);
     const localVersionId = `${activeGenerationId.current || 'render'}:local:${Date.now()}`;
-    addTaskLog('Rendu local · encodage vidéo', 'running', {}, localVersionId);
+    addTaskLog('Rendu local · encodage vidéo', 'running', { message: 'Chargement des clips, de la voix off et préparation de la vidéo…' }, localVersionId);
     notify('Rendu local lancé. Vous pouvez changer d’onglet ; le moteur continue à produire les frames en arrière-plan.');
     try {
       audioContext = new AudioContext();
@@ -2024,7 +2026,7 @@ function App() {
           {philosophyMode && <p className="step-note">{renderMusicVolume > 0 ? 'La musique de fond est de nouveau disponible en philosophie, discrètement sous la voix. Elle boucle automatiquement pour couvrir toute la durée du montage ; son niveau par défaut est de 8 %.' : 'Le volume musical est à zéro ; augmentez-le ci-dessous pour ajouter la musique aux vidéos philosophie.'}</p>}
           <p className="step-intro">La musique est mixée sous la voix, boucle si nécessaire et s’atténue avant la fin de la narration. Le curseur s’applique aux rendus local et GitHub Actions.</p>
           <label className="music-control">Niveau de la musique de fond <span>{Math.round(renderMusicVolume * 100)} %</span><input type="range" min="0" max="20" step="1" value={Math.round(renderMusicVolume * 100)} onChange={(event) => setMusicVolume(Number(event.target.value) / 100)} aria-label="Volume de la musique de fond" /></label>
-          {!videoUrl && <><p className="step-note">Le rendu local continue même si vous changez d’onglet grâce à une horloge d’arrière-plan et à des frames canvas explicites. Pour lancer le rendu sans garder cette page ouverte, utilisez GitHub Actions, exécuté sur un serveur indépendant.</p><button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? `Rendu serveur${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : '…'}` : 'Rendre en arrière-plan · GitHub Actions'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>Rendu local · arrière-plan autorisé</button></>}
+          {!videoUrl && <><p className="step-note">Le rendu local continue même si vous changez d’onglet grâce à une horloge d’arrière-plan et à des frames canvas explicites. Pour lancer le rendu sans garder cette page ouverte, utilisez GitHub Actions, exécuté sur un serveur indépendant.</p><button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? `Rendu serveur${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : '…'}` : 'Rendre en arrière-plan · GitHub Actions'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>Rendu local · arrière-plan autorisé</button><div className={`inline-task-log render-task-log ${renderingVideo ? 'is-rendering' : ''}`} role="status" aria-live="polite" aria-label="Journal et état du rendu">{taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).length ? taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'completed' ? 'Terminé' : 'Échec'}</small>{task.details?.message && <small className="render-task-detail">{task.details.message}</small>}</div>) : <div className="render-task-empty"><span className="task-status-dot"/><span>Aucun rendu lancé pour le moment. Son état s’affichera ici dès le clic.</span></div>}{renderingVideo && <p className="render-task-live">Préparation du rendu en cours. Cela peut prendre quelques instants.</p>}{asyncRenderJob?.id && !['completed', 'failed'].includes(asyncRenderJob.status) && <div className="render-task-progress"><progress max="100" value={Math.min(100, Math.max(0, Number(asyncRenderJob.progress) || 0))}/><small>Rendu serveur · {Math.min(100, Math.max(0, Number(asyncRenderJob.progress) || 0))}% effectué</small></div>}</div></>}
           {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(renderMusicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><div className="render-versions" aria-label="Versions des rendus"><b>Versions comparables</b>{(generationHistory.find((entry) => entry.id === activeGenerationId.current)?.renderVersions || []).map((version, index) => <div className="render-version" key={version.id}><span>{version.kind === 'github' ? 'GitHub' : 'Local'} · v{index + 1}</span><small>{version.status === 'completed' ? 'Terminée' : version.status === 'running' ? 'En cours…' : 'Échec'}</small>{historyVideoUrls[version.id] && <><video controls src={historyVideoUrls[version.id]} /><a className="version-download" href={historyVideoUrls[version.id]} download={`forumforge-${version.kind}-version-${index + 1}.mp4`}>Télécharger cette version</a></>}</div>)}</div><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a><div className="render-actions"><button type="button" className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? 'Rendu GitHub en cours…' : 'Refaire le rendu · GitHub Actions'} <Icon name="refresh"/></button><button type="button" className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? 'Rendu local en cours…' : 'Refaire le rendu local'} <Icon name="refresh"/></button></div><div className="inline-task-log" aria-live="polite" aria-label="Tâches des rendus">{taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'completed' ? 'Terminé' : 'Échec'}</small></div>)}</div><p className="step-note">Vous pouvez modifier ou remplacer les extraits, ajuster la musique, puis relancer l’un ou l’autre rendu.</p>
           </> : <p className="step-note">La vidéo finale s’affichera ici après le rendu.</p>}
         </section>}
