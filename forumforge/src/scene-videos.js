@@ -143,6 +143,7 @@ export function attachSakugabooruClip(scene, clip, mediaUrl, { rightsConfirmed =
     videoSourceUrl: String(clip.videoUrl || ''),
     videoPageUrl: String(clip.pageUrl || ''),
     videoTags: Array.isArray(clip.tags) ? clip.tags.slice(0, 40) : [],
+    videoSourceDurationSeconds: Number.isFinite(Number(clip.durationSeconds)) && Number(clip.durationSeconds) > 0 ? Number(clip.durationSeconds) : 0,
     videoRightsConfirmed: Boolean(rightsConfirmed),
     videoRightsStatus: rightsConfirmed ? 'non-vérifiés par ForumForge — confirmation utilisateur' : 'non-vérifiés par ForumForge — présélection automatique',
   };
@@ -197,6 +198,7 @@ export function clearSceneVideo(scene) {
     videoSourceUrl: '',
     videoPageUrl: '',
     videoTags: [],
+    videoSourceDurationSeconds: 0,
     videoRightsConfirmed: false,
     videoRightsStatus: '',
     videoStart: 0,

@@ -28,11 +28,17 @@ test('the fixed video playback rate is 1.5x and cuts lead by five frames', () =>
 test('automatically selected Sakugabooru clips become absolute HTTPS URLs for GitHub rendering', () => {
   const sourceUrl = 'https://www.sakugabooru.com/data/0123456789abcdef0123456789abcdef.webm';
   const proxyUrl = `/api/anime-clip-media?url=${encodeURIComponent(sourceUrl)}`;
-  const scene = attachSakugabooruClip({ ...baseScene, imageUrl: '' }, { id: 'default-clip', videoUrl: sourceUrl, fileExt: 'webm' }, proxyUrl);
+  const scene = attachSakugabooruClip({ ...baseScene, imageUrl: '' }, { id: 'default-clip', videoUrl: sourceUrl, fileExt: 'webm', durationSeconds: 4.6 }, proxyUrl);
 
   assert.equal(serverRenderVideoUrl(scene, 'https://forumforge.pages.dev'), `https://forumforge.pages.dev${proxyUrl}`);
+  assert.equal(scene.videoSourceDurationSeconds, 4.6);
   assert.equal(serverRenderVideoUrl({ ...scene, videoUrl: 'blob:https://forumforge.pages.dev/local' }, 'https://forumforge.pages.dev'), '');
   assert.equal(serverRenderVideoUrl({ ...scene, videoUrl: '/api/anime-clip-media?url=https%3A%2F%2Fevil.example%2Fx.mp4' }, 'https://forumforge.pages.dev'), '');
+});
+
+test('removing a scene clip clears its measured source duration', () => {
+  const attached = attachSakugabooruClip(baseScene, { id: 'duration-clip', durationSeconds: 7 }, '/api/anime-clip-media?url=proxy');
+  assert.equal(clearSceneVideo(attached).videoSourceDurationSeconds, 0);
 });
 
 test('scene clips can loop during a shot and the final frame is not drawn after playback ends', () => {

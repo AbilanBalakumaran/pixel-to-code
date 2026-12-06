@@ -1,6 +1,14 @@
 import { restoreSceneImage, preserveSceneImages, sceneImageCandidates, selectSceneImage } from './scene-images.js';
 import { motionForShot } from './image-motion.js';
 
+function automaticClipDurationStillFits(scene, targetSeconds) {
+  if (scene.videoSource !== 'sakugabooru' || scene.videoRightsConfirmed !== false) return true;
+  const sourceSeconds = Number(scene.videoSourceDurationSeconds);
+  const target = Number(targetSeconds);
+  if (!Number.isFinite(sourceSeconds) || sourceSeconds <= 0 || !Number.isFinite(target) || target <= 0) return true;
+  return Math.abs(sourceSeconds - target) <= Math.max(1.25, target * 0.3);
+}
+
 export function buildNarrationScenes(timeline, previousScenes, anime, options = {}) {
   const excluded = new Set(options.excludeImageUrls || []);
   const previous = previousScenes.map((scene) => restoreSceneImage(scene, anime)).map((scene) => {
@@ -10,7 +18,9 @@ export function buildNarrationScenes(timeline, previousScenes, anime, options = 
   const images = previous.filter((scene) => scene.imageUrl && !excluded.has(scene.imageUrl));
   let previousImage = '';
   const scenes = timeline.map((entry, index) => {
-    const matching = previous.find((scene) => scene.narration === entry.text && (scene.videoUrl || (scene.imageUrl && scene.imageUrl !== previousImage)));
+    const matching = previous.find((scene) => scene.narration === entry.text
+      && automaticClipDurationStillFits(scene, entry.seconds)
+      && (scene.videoUrl || (scene.imageUrl && scene.imageUrl !== previousImage)));
     const alternatives = images.filter((scene) => scene.imageUrl !== previousImage);
     const reusable = matching || (options.strictNarrationMatch ? undefined
       : alternatives[index % Math.max(1, alternatives.length)] || images[index % Math.max(1, images.length)]);

@@ -36,6 +36,26 @@ test('rebuilding an unchanged narration phrase retains its uploaded video clip',
   assert.equal(scenes[0].videoFilename, 'scene.mp4');
 });
 
+test('rebuilding narration drops an automatic Sakugabooru clip whose measured duration no longer fits', () => {
+  const text = 'The same phrase is now spoken at a different pace.';
+  const scenes = buildNarrationScenes(
+    [{ text, start: 0, end: 8, seconds: 8 }],
+    [{ id: 1, narration: text, videoUrl: '/api/anime-clip-media?url=source', videoSource: 'sakugabooru', videoRightsConfirmed: false, videoSourceDurationSeconds: 3 }],
+    'Naruto',
+  );
+  assert.equal(scenes[0].videoUrl, undefined);
+});
+
+test('rebuilding narration keeps an automatic Sakugabooru clip within the measured duration tolerance', () => {
+  const text = 'This sentence keeps a matching clip.';
+  const scenes = buildNarrationScenes(
+    [{ text, start: 0, end: 5, seconds: 5 }],
+    [{ id: 1, narration: text, videoUrl: '/api/anime-clip-media?url=source', videoSource: 'sakugabooru', videoRightsConfirmed: false, videoSourceDurationSeconds: 5.7 }],
+    'Naruto',
+  );
+  assert.equal(scenes[0].videoUrl, '/api/anime-clip-media?url=source');
+});
+
 test('rebuilding narration cannot leak an image from a different anime', () => {
   const previous = [{ id: 1, imageUrl: 'https://example.org/one-piece.jpg', imageSource: 'search', animeContext: 'One Piece', narration: timeline[0].text }];
   const scenes = buildNarrationScenes(timeline, previous, 'Naruto');

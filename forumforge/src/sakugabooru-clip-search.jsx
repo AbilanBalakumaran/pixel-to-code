@@ -1,7 +1,55 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import SakugabooruClipPicker from './sakugabooru-clip-picker.jsx';
-import { allocateUniqueSakugabooruSuggestions, firstSakugabooruSuggestionAssignments, rankSakugabooruClips } from './sakugabooru-clips.js';
+import { allocateUniqueSakugabooruSuggestions, firstSakugabooruSuggestionAssignments, rankSakugabooruClips, sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 import { duplicateSakugabooruSceneIds as getDuplicateSceneIds } from './scene-videos.js';
+
+function probeClipDuration(clip, timeoutMs = 5000) {
+  return new Promise((resolve) => {
+    let video;
+    let timer;
+    let settled = false;
+    let onMetadata;
+    let onError;
+    const finish = (duration) => {
+      if (settled) return;
+      settled = true;
+      if (timer) window.clearTimeout(timer);
+      if (video) {
+        if (onMetadata) video.removeEventListener('loadedmetadata', onMetadata);
+        if (onError) video.removeEventListener('error', onError);
+        try { video.pause(); video.removeAttribute('src'); video.load(); } catch { /* metadata probe cleanup is best effort */ }
+      }
+      resolve(Number.isFinite(duration) && duration > 0 ? duration : null);
+    };
+    try {
+      video = document.createElement('video');
+      video.preload = 'metadata';
+      video.muted = true;
+      video.playsInline = true;
+      onMetadata = () => finish(Number(video.duration));
+      onError = () => finish(null);
+      video.addEventListener('loadedmetadata', onMetadata, { once: true });
+      video.addEventListener('error', onError, { once: true });
+      timer = window.setTimeout(() => finish(null), timeoutMs);
+      video.src = sakugabooruMediaProxyUrl(clip.videoUrl);
+      video.load();
+    } catch { finish(null); }
+  });
+}
+
+async function probeClipDurations(clips, concurrency = 6) {
+  const durations = new Map();
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < clips.length) {
+      const clip = clips[cursor++];
+      const duration = await probeClipDuration(clip);
+      if (duration) durations.set(String(clip.id), duration);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, clips.length) }, worker));
+  return durations;
+}
 
 export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, onUseClip, onAutoSelectClips = () => {}, onClearDuplicateClips = () => {}, autoSearch = false, disabled = false, onBusyChange = () => {} }) {
   const [clips, setClips] = useState([]);
@@ -50,14 +98,41 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
       if (epoch !== searchEpoch.current) return;
       if (!response.ok) throw new Error(body.error || `Recherche impossible (${response.status}).`);
       const results = (Array.isArray(body.clips) ? body.clips : []).map((clip) => ({ ...clip, randomOrder: Math.random() }));
-      setClips(results);
+      const durationCandidates = allocateUniqueSakugabooruSuggestions(scenes, results, { limit: 6 });
+      const probeLimit = Math.min(36, Math.max(6, scenes.length * 3));
+      const candidatesByScene = scenes.map((scene) => durationCandidates[String(scene.id)] || []);
+      const candidatesToProbe = [];
+      const probedIds = new Set();
+      for (let rank = 0; candidatesToProbe.length < probeLimit; rank += 1) {
+        let addedInRound = false;
+        for (const sceneCandidates of candidatesByScene) {
+          const clip = sceneCandidates[rank];
+          if (!clip || probedIds.has(String(clip.id))) continue;
+          probedIds.add(String(clip.id));
+          candidatesToProbe.push(clip);
+          addedInRound = true;
+          if (candidatesToProbe.length >= probeLimit) break;
+        }
+        if (!addedInRound) break;
+      }
+      let measuredDurations = new Map();
+      if (candidatesToProbe.length) {
+        setMessage(`Mesure des durées réelles de ${candidatesToProbe.length} extraits pour les rapprocher des phrases…`);
+        measuredDurations = await probeClipDurations(candidatesToProbe);
+      }
+      if (epoch !== searchEpoch.current) return;
+      const measuredResults = results.map((clip) => {
+        const durationSeconds = measuredDurations.get(String(clip.id));
+        return durationSeconds ? { ...clip, durationSeconds } : clip;
+      });
+      setClips(measuredResults);
       setRotatedClipIdsByScene({});
       setSuggestionCycleByScene({});
       setSuccessfulSearchEpoch(epoch);
-      setMessage(results.length
+      setMessage(measuredResults.length
         ? mixedMode
-          ? `${results.length} extraits calmes trouvés par recherche globale sans série imposée · sources et tags consultables pour choisir des univers variés · droits non vérifiés.`
-          : `${results.length} extraits vidéo calmes de ${body.anime || anime} · présélection automatique pour les plans vides · droits non vérifiés.`
+          ? `${measuredResults.length} extraits calmes trouvés par recherche globale · durées mesurées lorsque disponibles pour ajuster les plans aux phrases · droits non vérifiés.`
+          : `${measuredResults.length} extraits vidéo calmes de ${body.anime || anime} · durées mesurées pour classer les clips proches de chaque phrase · droits non vérifiés.`
         : mixedMode
           ? 'Aucun extrait vidéo calme exploitable trouvé dans la recherche globale.'
           : `Aucun extrait vidéo calme exploitable trouvé pour ${body.anime || anime}.`);
