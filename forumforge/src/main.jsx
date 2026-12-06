@@ -16,7 +16,8 @@ import { countScriptWords, DEFAULT_NARRATION_WPM, meetsMinimumVoiceDuration, min
 import { assembleSentenceAudio, encodeMonoWav, shotAtTime } from './audio-timeline.js';
 import { buildNarrationScenes, avoidAdjacentDuplicates } from './narration-scenes.js';
 import { imageMotionRect, motionForShot } from './image-motion.js';
-import { buildThumbnailSvg, fallbackVideoTitle } from './thumbnail.js';
+import { fallbackVideoTitle } from './thumbnail.js';
+import { buildYoutubeThumbnailSvg, extractVideoFrames } from './video-thumbnail.js';
 import { buildGrowthThemeFeed, paginateArticleResults, sortArticleResults } from './article-results.js';
 import { findPersonalGrowthTheme, PERSONAL_GROWTH_THEMES } from '../lib/personal-growth-themes.js';
 import { effectiveMusicVolume, effectiveVoiceProvider, isPhilosophyProject, PHILOSOPHY_VOICE_PROFILE, requiresPhilosophyMediaRefresh } from '../lib/production-policy.js';
@@ -151,6 +152,18 @@ function ThemeLibrary({ onSelect }) {
   </div>;
 }
 
+function YoutubePublishKit({ kit, videoTitle, onChooseTitle, onCopy, onRetry, thumbnailImages, thumbnailFrameIndex, onChooseFrame, thumbnailUrl, thumbnailBusy }) {
+  const titles = kit.titles.length ? kit.titles : videoTitle ? [videoTitle] : [];
+  return <section className="youtube-publish-kit" aria-label="Éléments de publication YouTube">
+    <div className="youtube-publish-heading"><div><span className="kicker">APRÈS LE RENDU · YOUTUBE</span><h3>Votre kit de publication</h3><p>Titres, description SEO, tags et miniature prêts à copier ou télécharger.</p></div>{kit.status === 'loading' && <span className="publish-status">Préparation…</span>}</div>
+    {kit.status === 'error' && <div className="publish-error" role="status"><span>{kit.error}</span><button type="button" onClick={onRetry}>Réessayer la fiche</button></div>}
+    <div className="publish-block"><div className="publish-block-heading"><b>Plusieurs titres vidéo</b><small>Clique sur un titre pour le copier et l’utiliser sur la miniature.</small></div><div className="publish-title-list">{titles.map((title, index) => <button type="button" className={`publish-title-option ${title === videoTitle ? 'is-selected' : ''}`} key={`${title}-${index}`} onClick={() => onChooseTitle(title)}><span><small>TITRE {String(index + 1).padStart(2, '0')}</small><strong>{title}</strong></span><span className="publish-copy-label">Copier</span></button>)}</div></div>
+    <div className="publish-block"><div className="publish-block-heading"><b>Description orientée SEO</b><button type="button" className="publish-copy-button" onClick={() => onCopy(kit.description, 'Description')} disabled={!kit.description}>Copier la description</button></div>{kit.description ? <textarea className="publish-description" aria-label="Description SEO à copier" readOnly value={kit.description} onClick={() => onCopy(kit.description, 'Description')} /> : <p className="publish-placeholder">La description apparaîtra ici après la génération de la fiche.</p>}</div>
+    <div className="publish-block"><div className="publish-block-heading"><b>Tags YouTube <small>· {kit.tags.length} tags · {kit.tags.join(', ').length}/500 caractères</small></b><button type="button" className="publish-copy-button" onClick={() => onCopy(kit.tags.join(', '), 'Tags')} disabled={!kit.tags.length}>Tout copier</button></div>{kit.tags.length ? <div className="publish-tag-list">{kit.tags.map((tag) => <button type="button" className="publish-tag" key={tag} onClick={() => onCopy(tag, 'Tag')} title="Cliquer pour copier ce tag">{tag} <span>Copier</span></button>)}</div> : <p className="publish-placeholder">Les tags apparaîtront ici après la génération de la fiche.</p>}</div>
+    <div className="publish-block publish-thumbnail-block"><div className="publish-block-heading"><b>Miniature YouTube · style cinématique</b><small>Image tirée du rendu, texte éditable via les titres ci-dessus.</small></div>{thumbnailUrl ? <img className="publish-thumbnail-preview" src={thumbnailUrl} alt={`Miniature YouTube : ${videoTitle}`} /> : <div className="publish-thumbnail-placeholder">{thumbnailBusy ? 'Création de la miniature…' : thumbnailImages.length ? 'Préparation de l’aperçu…' : 'Les images du rendu sont en cours d’extraction…'}</div>}{thumbnailImages.length > 1 && <div className="publish-frame-choices" aria-label="Choisir l’image de la miniature">{thumbnailImages.map((frame, index) => <button type="button" key={index} className={thumbnailFrameIndex === index ? 'is-selected' : ''} onClick={() => onChooseFrame(index)} aria-label={`Choisir l’image ${index + 1}`} aria-pressed={thumbnailFrameIndex === index}><img src={frame} alt="" /><span>Image {index + 1}</span></button>)}</div>}{thumbnailUrl && <a className="publish-download-button" href={thumbnailUrl} download="forumforge-miniature-youtube.png">Télécharger la miniature PNG</a>}</div>
+  </section>;
+}
+
 function App() {
   const [query, setQuery] = useState('');
   const [sources, setSources] = useState(DEMO_SOURCES);
@@ -217,8 +230,12 @@ function App() {
   const [targetDurationSeconds, setTargetDurationSeconds] = useState(60);
   const [videoTitle, setVideoTitle] = useState('');
   const [thumbnailImages, setThumbnailImages] = useState([]);
+  const [thumbnailFrameIndex, setThumbnailFrameIndex] = useState(0);
   const [thumbnailFiles, setThumbnailFiles] = useState({ svgUrl: '', pngUrl: '' });
   const [thumbnailBusy, setThumbnailBusy] = useState(false);
+  const [youtubeKit, setYoutubeKit] = useState({ status: 'idle', titles: [], description: '', tags: [], error: '' });
+  const [publicationRetry, setPublicationRetry] = useState(0);
+  const thumbnailRequestId = useRef(0);
   const [renderingVideo, setRenderingVideo] = useState(false);
   const [asyncRenderJob, setAsyncRenderJob] = useState(null);
   const [providers, setProviders] = useState({ tavily: false, gemini: false, groq: false, openai: false, voice: false });
@@ -349,7 +366,8 @@ function App() {
     setThumbnailFiles({ svgUrl: '', pngUrl: '' });
     const createFiles = async () => {
       try {
-        const svg = buildThumbnailSvg(thumbnailImages, { title: videoTitle, anime: anime.title });
+        const selectedFrame = thumbnailImages[Math.min(thumbnailFrameIndex, thumbnailImages.length - 1)] || thumbnailImages[0];
+        const svg = buildYoutubeThumbnailSvg(selectedFrame, { title: videoTitle });
         const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
         objectUrls.push(svgUrl);
         if (cancelled) return;
@@ -382,7 +400,36 @@ function App() {
       cancelled = true;
       objectUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [anime.title, thumbnailImages, videoTitle, videoUrl]);
+  }, [thumbnailFrameIndex, thumbnailImages, videoTitle, videoUrl]);
+
+  useEffect(() => {
+    if (!videoUrl) {
+      setYoutubeKit({ status: 'idle', titles: [], description: '', tags: [], error: '' });
+      return undefined;
+    }
+    const controller = new AbortController();
+    let cancelled = false;
+    setYoutubeKit({ status: 'loading', titles: [], description: '', tags: [], error: '' });
+    fetch('/api/youtube-metadata', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        script,
+        subject: isGeneralMode ? editorialTheme || 'personal development' : anime.title,
+        contentMode: isGeneralMode ? 'general' : 'series',
+        suggestedTitle: analysis.suggestedTitle || videoTitle,
+      }),
+    }).then(async (response) => {
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'La fiche YouTube n’a pas pu être générée.');
+      if (!cancelled) setYoutubeKit({ status: 'ready', titles: data.titles || [], description: data.description || '', tags: data.tags || [], error: '' });
+    }).catch((error) => {
+      if (cancelled || error?.name === 'AbortError') return;
+      setYoutubeKit({ status: 'error', titles: [videoTitle || analysis.suggestedTitle || fallbackVideoTitle(anime.title)], description: '', tags: [], error: error.message || 'La fiche YouTube n’a pas pu être générée.' });
+    });
+    return () => { cancelled = true; controller.abort(); };
+  }, [videoUrl, publicationRetry]);
 
   useEffect(() => {
     try {
@@ -468,7 +515,7 @@ function App() {
         if (saved.generationId) setGenerationHistory((current) => current.map((entry) => entry.id === saved.generationId ? { ...entry, renderJob: { ...(entry.renderJob || {}), id: saved.id, status: status.status, progress: status.progress } } : entry));
         if (status.status === 'completed') {
           const result = await fetch(`/api/render/jobs/${encodeURIComponent(saved.id)}/result?token=${encodeURIComponent(saved.token)}`);
-          if (result.ok && !stopped) { const blob = await result.blob(); setVideoUrl(URL.createObjectURL(blob)); setWizardStep('done'); setStage('montage'); if (saved.generationId) { try { await saveVideoArchive(saved.versionId || `${saved.generationId}:github:legacy`, blob); } catch {} updateGenerationRender(saved.generationId, saved.versionId, { status: 'completed', renderedAt: new Date().toISOString(), videoSize: blob.size }); setHistoryVideoUrls((current) => ({ ...current, [saved.versionId || saved.generationId]: URL.createObjectURL(blob) })); } addTaskLog('Rendu GitHub · terminé', 'completed', { jobId: saved.id }, saved.versionId); try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} finished = true; window.clearInterval(timer); notify('Vidéo serveur prête · FFmpeg a terminé le rendu.'); }
+          if (result.ok && !stopped) { const blob = await result.blob(); setRenderedVideo(blob); setWizardStep('done'); setStage('montage'); if (saved.generationId) { try { await saveVideoArchive(saved.versionId || `${saved.generationId}:github:legacy`, blob); } catch {} updateGenerationRender(saved.generationId, saved.versionId, { status: 'completed', renderedAt: new Date().toISOString(), videoSize: blob.size }); setHistoryVideoUrls((current) => ({ ...current, [saved.versionId || saved.generationId]: URL.createObjectURL(blob) })); } addTaskLog('Rendu GitHub · terminé', 'completed', { jobId: saved.id }, saved.versionId); try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} finished = true; window.clearInterval(timer); notify('Vidéo serveur prête · FFmpeg a terminé le rendu.'); }
         } else if (status.status === 'failed') { addTaskLog('Rendu GitHub · échec', 'error', { jobId: saved.id }, saved.versionId); if (saved.generationId) updateGenerationRender(saved.generationId, saved.versionId, { status: 'failed', error: status.error || 'Le rendu a échoué.' }); try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} finished = true; window.clearInterval(timer); notify('Le rendu serveur a échoué. Relancez-le depuis l’étape de rendu.'); }
       } catch { /* la prochaine session réessaiera le suivi */ }
       finally { polling = false; }
@@ -509,6 +556,34 @@ function App() {
 
   function notify(message) {
     setToast(message);
+  }
+
+  function setRenderedVideo(blob, existingUrl = '') {
+    const requestId = ++thumbnailRequestId.current;
+    const objectUrl = existingUrl || URL.createObjectURL(blob);
+    setVideoUrl(objectUrl);
+    setThumbnailImages([]);
+    setThumbnailFrameIndex(0);
+    void extractVideoFrames(blob).then((frames) => {
+      if (thumbnailRequestId.current === requestId) setThumbnailImages(frames);
+    }).catch((error) => {
+      if (thumbnailRequestId.current === requestId) console.warn('[thumbnail frames]', error);
+    });
+  }
+
+  async function copyPublicationText(text, label) {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Presse-papiers indisponible');
+      await navigator.clipboard.writeText(String(text || ''));
+      notify(`${label} copié dans le presse-papiers.`);
+    } catch {
+      notify('Copie impossible dans ce navigateur.');
+    }
+  }
+
+  function chooseVideoTitle(title) {
+    setVideoTitle(title);
+    void copyPublicationText(title, 'Titre');
   }
 
   async function startAsyncRender() {
@@ -1581,7 +1656,7 @@ function App() {
       const blob = await Promise.race([videoReady, renderWatchdog]);
       if (watchdogTimer) { window.clearTimeout(watchdogTimer); watchdogTimer = null; }
       if (videoUrl) URL.revokeObjectURL(videoUrl);
-      setVideoUrl(URL.createObjectURL(blob));
+      setRenderedVideo(blob);
       const renderedTitle = String(analysis.suggestedTitle || '').trim() || fallbackVideoTitle(anime.title);
       setVideoTitle(renderedTitle);
       const archiveId = activeGenerationId.current;
@@ -1748,7 +1823,7 @@ function App() {
     const restoredVideoUrl = videoBlob?.size ? URL.createObjectURL(videoBlob) : '';
     const restoredVersionUrls = Object.fromEntries(versionBlobs.filter(([, blob]) => blob?.size).map(([id, blob]) => [id, URL.createObjectURL(blob)]));
     setHistoryVideoUrls(restoredVersionUrls);
-    setVideoUrl(restoredVideoUrl);
+    if (videoBlob?.size) setRenderedVideo(videoBlob, restoredVideoUrl); else setVideoUrl('');
     const restoredTitle = snapshot.videoTitle || entry.videoTitle || entry.suggestedTitle || fallbackVideoTitle(animeTitle);
     setVideoTitle(restoredTitle);
     setThumbnailImages([]);
@@ -2054,7 +2129,7 @@ function App() {
           <p className="step-intro">La musique est mixée sous la voix, boucle si nécessaire et s’atténue avant la fin de la narration. Le curseur s’applique aux rendus local et GitHub Actions.</p>
           <label className="music-control">Niveau de la musique de fond <span>{Math.round(renderMusicVolume * 100)} %</span><input type="range" min="0" max="20" step="1" value={Math.round(renderMusicVolume * 100)} onChange={(event) => setMusicVolume(Number(event.target.value) / 100)} aria-label="Volume de la musique de fond" /></label>
           {!videoUrl && <><p className="step-note">Le rendu local continue même si vous changez d’onglet grâce à une horloge d’arrière-plan et à des frames canvas explicites. Pour lancer le rendu sans garder cette page ouverte, utilisez GitHub Actions, exécuté sur un serveur indépendant.</p><button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? `Rendu serveur${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : '…'}` : 'Rendre en arrière-plan · GitHub Actions'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>Rendu local · arrière-plan autorisé</button><div className={`inline-task-log render-task-log ${renderingVideo ? 'is-rendering' : ''}`} role="status" aria-live="polite" aria-label="Journal et état du rendu">{taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).length ? taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'completed' ? 'Terminé' : 'Échec'}</small>{task.details?.message && <small className="render-task-detail">{task.details.message}</small>}</div>) : <div className="render-task-empty"><span className="task-status-dot"/><span>Aucun rendu lancé pour le moment. Son état s’affichera ici dès le clic.</span></div>}{renderingVideo && <p className="render-task-live">Préparation du rendu en cours. Cela peut prendre quelques instants.</p>}{asyncRenderJob?.id && !['completed', 'failed'].includes(asyncRenderJob.status) && <div className="render-task-progress"><progress max="100" value={Math.min(100, Math.max(0, Number(asyncRenderJob.progress) || 0))}/><small>Rendu serveur · {Math.min(100, Math.max(0, Number(asyncRenderJob.progress) || 0))}% effectué</small></div>}</div></>}
-          {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(renderMusicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><div className="render-versions" aria-label="Versions des rendus"><b>Versions comparables</b>{(generationHistory.find((entry) => entry.id === activeGenerationId.current)?.renderVersions || []).map((version, index) => <div className="render-version" key={version.id}><span>{version.kind === 'github' ? 'GitHub' : 'Local'} · v{index + 1}</span><small>{version.status === 'completed' ? 'Terminée' : version.status === 'running' ? 'En cours…' : 'Échec'}</small>{historyVideoUrls[version.id] && <><video controls src={historyVideoUrls[version.id]} /><a className="version-download" href={historyVideoUrls[version.id]} download={`forumforge-${version.kind}-version-${index + 1}.mp4`}>Télécharger cette version</a></>}</div>)}</div><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a><div className="render-actions"><button type="button" className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? 'Rendu GitHub en cours…' : 'Refaire le rendu · GitHub Actions'} <Icon name="refresh"/></button><button type="button" className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? 'Rendu local en cours…' : 'Refaire le rendu local'} <Icon name="refresh"/></button></div><div className="inline-task-log" aria-live="polite" aria-label="Tâches des rendus">{taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'completed' ? 'Terminé' : 'Échec'}</small></div>)}</div><p className="step-note">Vous pouvez modifier ou remplacer les extraits, ajuster la musique, puis relancer l’un ou l’autre rendu.</p>
+          {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(renderMusicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><YoutubePublishKit kit={youtubeKit} videoTitle={videoTitle} onChooseTitle={chooseVideoTitle} onCopy={copyPublicationText} onRetry={() => setPublicationRetry((value) => value + 1)} thumbnailImages={thumbnailImages} thumbnailFrameIndex={thumbnailFrameIndex} onChooseFrame={setThumbnailFrameIndex} thumbnailUrl={thumbnailFiles.pngUrl} thumbnailBusy={thumbnailBusy}/><div className="render-versions" aria-label="Versions des rendus"><b>Versions comparables</b>{(generationHistory.find((entry) => entry.id === activeGenerationId.current)?.renderVersions || []).map((version, index) => <div className="render-version" key={version.id}><span>{version.kind === 'github' ? 'GitHub' : 'Local'} · v{index + 1}</span><small>{version.status === 'completed' ? 'Terminée' : version.status === 'running' ? 'En cours…' : 'Échec'}</small>{historyVideoUrls[version.id] && <><video controls src={historyVideoUrls[version.id]} /><a className="version-download" href={historyVideoUrls[version.id]} download={`forumforge-${version.kind}-version-${index + 1}.mp4`}>Télécharger cette version</a></>}</div>)}</div><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a><div className="render-actions"><button type="button" className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? 'Rendu GitHub en cours…' : 'Refaire le rendu · GitHub Actions'} <Icon name="refresh"/></button><button type="button" className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? 'Rendu local en cours…' : 'Refaire le rendu local'} <Icon name="refresh"/></button></div><div className="inline-task-log" aria-live="polite" aria-label="Tâches des rendus">{taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'completed' ? 'Terminé' : 'Échec'}</small></div>)}</div><p className="step-note">Vous pouvez modifier ou remplacer les extraits, ajuster la musique, puis relancer l’un ou l’autre rendu.</p>
           </> : <p className="step-note">La vidéo finale s’affichera ici après le rendu.</p>}
         </section>}
       </div>}
