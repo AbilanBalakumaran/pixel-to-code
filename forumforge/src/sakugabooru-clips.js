@@ -57,6 +57,15 @@ function chillTagSimilarity(first, second) {
   return shared / new Set([...firstTags, ...secondTags]).size;
 }
 
+function durationPreference(clip, scene) {
+  const target = Number(scene?.seconds);
+  const source = Number(clip?.durationSeconds);
+  if (!Number.isFinite(target) || target <= 0 || !Number.isFinite(source) || source <= 0) return 1.5;
+  const difference = Math.abs(source - target);
+  const tolerance = Math.max(1.25, target * 0.3);
+  return difference <= tolerance ? difference / tolerance : 2 + difference / Math.max(target, 1);
+}
+
 export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], limit = 3, allowNearDuplicates = false } = {}) {
   const excluded = new Set(excludeIds.map(String));
   const seenIds = new Set();
@@ -73,6 +82,7 @@ export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], 
       options: categoryOptions(tags),
       matchedTags: tags.filter((tag) => wanted.has(tag)),
       relevance: tags.filter((tag) => wanted.has(tag)).length,
+      durationPreference: durationPreference(clip, scene),
     };
   });
 
@@ -86,7 +96,8 @@ export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], 
       const similarity = selected.reduce((maximum, previous) => Math.max(maximum, chillTagSimilarity(candidate.clip, previous)), 0);
       return { candidate, category, similarity };
     }).filter((entry) => entry.category && entry.similarity <= MAX_TAG_SIMILARITY)
-      .sort((a, b) => (Number(a.candidate.clip.randomOrder) || 0) - (Number(b.candidate.clip.randomOrder) || 0)
+      .sort((a, b) => a.candidate.durationPreference - b.candidate.durationPreference
+        || (Number(a.candidate.clip.randomOrder) || 0) - (Number(b.candidate.clip.randomOrder) || 0)
         || b.candidate.relevance - a.candidate.relevance
         || a.similarity - b.similarity
         || (Number(b.candidate.clip.score) || 0) - (Number(a.candidate.clip.score) || 0)
@@ -98,7 +109,8 @@ export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], 
       const similarity = selected.reduce((maximum, previous) => Math.max(maximum, chillTagSimilarity(candidate.clip, previous)), 0);
       return { candidate, category: candidate.options[0], similarity };
     }).filter((entry) => entry.category && (allowNearDuplicates || entry.similarity <= MAX_TAG_SIMILARITY))
-      .sort((a, b) => (Number(a.candidate.clip.randomOrder) || 0) - (Number(b.candidate.clip.randomOrder) || 0)
+      .sort((a, b) => a.candidate.durationPreference - b.candidate.durationPreference
+        || (Number(a.candidate.clip.randomOrder) || 0) - (Number(b.candidate.clip.randomOrder) || 0)
         || b.candidate.relevance - a.candidate.relevance
         || a.similarity - b.similarity
         || (Number(b.candidate.clip.score) || 0) - (Number(a.candidate.clip.score) || 0)

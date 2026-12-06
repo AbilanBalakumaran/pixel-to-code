@@ -387,7 +387,12 @@ function App() {
     if (!saved?.id || !saved?.token) return undefined;
     setAsyncRenderJob(saved);
     let stopped = false;
+    let finished = false;
+    let polling = false;
+    let timer;
     const poll = async () => {
+      if (stopped || finished || polling || document.hidden) return;
+      polling = true;
       try {
         const response = await fetch(`/api/render/jobs/${encodeURIComponent(saved.id)}?token=${encodeURIComponent(saved.token)}`);
         const status = await response.json().catch(() => ({}));
@@ -396,13 +401,16 @@ function App() {
         if (saved.generationId) setGenerationHistory((current) => current.map((entry) => entry.id === saved.generationId ? { ...entry, renderJob: { ...(entry.renderJob || {}), id: saved.id, status: status.status, progress: status.progress } } : entry));
         if (status.status === 'completed') {
           const result = await fetch(`/api/render/jobs/${encodeURIComponent(saved.id)}/result?token=${encodeURIComponent(saved.token)}`);
-          if (result.ok && !stopped) { const blob = await result.blob(); setVideoUrl(URL.createObjectURL(blob)); setWizardStep('done'); setStage('montage'); if (saved.generationId) { try { await saveVideoArchive(saved.generationId, blob); } catch {} setGenerationHistory((current) => current.map((entry) => entry.id === saved.generationId ? { ...entry, hasVideo: true, renderedAt: new Date().toISOString(), videoSize: blob.size, renderJob: { ...entry.renderJob, status: 'completed', progress: 100 } } : entry)); } try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} notify('Vidéo serveur prête · FFmpeg a terminé le rendu.'); }
-        } else if (status.status === 'failed') { try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} }
+          if (result.ok && !stopped) { const blob = await result.blob(); setVideoUrl(URL.createObjectURL(blob)); setWizardStep('done'); setStage('montage'); if (saved.generationId) { try { await saveVideoArchive(saved.generationId, blob); } catch {} setGenerationHistory((current) => current.map((entry) => entry.id === saved.generationId ? { ...entry, hasVideo: true, renderedAt: new Date().toISOString(), videoSize: blob.size, renderJob: { ...entry.renderJob, status: 'completed', progress: 100 } } : entry)); } try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} finished = true; window.clearInterval(timer); notify('Vidéo serveur prête · FFmpeg a terminé le rendu.'); }
+        } else if (status.status === 'failed') { try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} finished = true; window.clearInterval(timer); notify('Le rendu serveur a échoué. Relancez-le depuis l’étape de rendu.'); }
       } catch { /* la prochaine session réessaiera le suivi */ }
+      finally { polling = false; }
     };
+    const onVisibilityChange = () => { if (!document.hidden) void poll(); };
+    document.addEventListener('visibilitychange', onVisibilityChange);
     void poll();
-    const timer = window.setInterval(poll, 5000);
-    return () => { stopped = true; window.clearInterval(timer); };
+    timer = window.setInterval(poll, 5000);
+    return () => { stopped = true; document.removeEventListener('visibilitychange', onVisibilityChange); window.clearInterval(timer); };
   }, []);
 
   useEffect(() => {
@@ -1956,11 +1964,11 @@ function App() {
         {imagesValidated && <section id="production-step-done" className={`wizard-step ${wizardStep === 'done' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 04 / RENDU FINAL</span><h2>{videoUrl ? 'Votre vidéo est prête' : renderMusicVolume > 0 ? 'Rendu et ambiance sonore' : 'Rendu · voix off seule'}</h2>
           <p className="step-intro">{isGeneralMode ? 'MODE GÉNÉRAL · le montage réunit des extraits variés à titre d’illustration ; le fil conducteur reste la qualité de l’enseignement, sans série unique.' : 'Le rendu reprend le clip attaché à chaque scène dans l’ordre du storyboard, sans remplacer une scène par une autre et sans recycler un extrait.'} La liste ci-dessous garde la correspondance entre chaque phrase et sa source vidéo.</p>
-          <div className="render-source-list" aria-label="Correspondance entre la narration et les clips source">{scenes.map((scene) => <div className="render-source-row" key={scene.id}><b>{String(scene.id).padStart(2, '0')} · {scene.narration || scene.title}</b>{scene.videoSourceUrl && scene.videoSource?.startsWith('youtube') ? <a href={scene.videoSourceUrl} target="_blank" rel="noreferrer">YouTube{scene.videoLicense === 'creativeCommon' ? ' · Creative Commons' : ''} · {Number(scene.videoStartSeconds || 0).toFixed(1)}–{Number(scene.videoEndSeconds || 0).toFixed(1)} s</a> : <small>{scene.videoSource === 'sakugabooru' ? 'Sakugabooru · droits non vérifiés' : scene.videoUrl ? 'Clip importé' : 'Aucun clip associé'}</small>}</div>)}</div>
+          <div className="render-source-list" aria-label="Correspondance entre la narration et les clips source">{scenes.map((scene) => <div className="render-source-row" key={scene.id}><b>{String(scene.id).padStart(2, '0')} · {scene.narration || scene.title}</b>{scene.videoSourceUrl && scene.videoSource?.startsWith('youtube') ? <a href={scene.videoSourceUrl} target="_blank" rel="noreferrer">YouTube{scene.videoLicense === 'creativeCommon' ? ' · Creative Commons' : ''} · {Number(scene.videoStartSeconds || 0).toFixed(1)}–{Number(scene.videoEndSeconds || 0).toFixed(1)} s</a> : <small>{scene.videoSource === 'sakugabooru' ? `Sakugabooru · droits non vérifiés${Number(scene.videoSourceDurationSeconds) > 0 ? ` · source ${Number(scene.videoSourceDurationSeconds).toFixed(2)} s / phrase ${Number(scene.seconds || 0).toFixed(2)} s` : ''}` : scene.videoUrl ? 'Clip importé' : 'Aucun clip associé'}</small>}</div>)}</div>
           {philosophyMode && <p className="step-note">{renderMusicVolume > 0 ? 'La musique de fond est de nouveau disponible en philosophie, discrètement sous la voix. Elle boucle automatiquement pour couvrir toute la durée du montage ; son niveau par défaut est de 8 %.' : 'Le volume musical est à zéro ; augmentez-le ci-dessous pour ajouter la musique aux vidéos philosophie.'}</p>}
           <p className="step-intro">La musique est mixée sous la voix, boucle si nécessaire et s’atténue avant la fin de la narration. Le curseur s’applique aux rendus local et GitHub Actions.</p>
           <label className="music-control">Niveau de la musique de fond <span>{Math.round(renderMusicVolume * 100)} %</span><input type="range" min="0" max="20" step="1" value={Math.round(renderMusicVolume * 100)} onChange={(event) => setMusicVolume(Number(event.target.value) / 100)} aria-label="Volume de la musique de fond" /></label>
-          {!videoUrl && <><button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? `Rendu serveur${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : '…'}` : 'Rendre sur GitHub Actions'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>Rendu local dans cet onglet</button></>}
+          {!videoUrl && <><p className="step-note">Pour continuer même si l’onglet est masqué ou fermé, lancez le rendu GitHub Actions : le calcul s’exécute sur un serveur indépendant. Le rendu local reste lié au navigateur et n’est pas garanti en arrière-plan.</p><button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? `Rendu serveur${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : '…'}` : 'Rendre en arrière-plan · GitHub Actions'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>Rendu local · onglet ouvert</button></>}
           {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(renderMusicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a>
           </> : <p className="step-note">La vidéo finale s’affichera ici après le rendu.</p>}
         </section>}

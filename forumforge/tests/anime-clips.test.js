@@ -131,6 +131,18 @@ test('scene ranking returns calm candidates from distinct categories, never comb
   assert.ok(ranked.every((candidate) => candidate.matchedTags.length > 0 || candidate.category !== 'Personnages'));
 });
 
+test('scene ranking prefers measured source clips whose duration is closest to the narrated phrase', () => {
+  const scene = { narration: 'A character watches the ocean.', seconds: 5 };
+  const ranked = rankSakugabooruClips([
+    { ...clip(41, 'character_acting dialogue'), durationSeconds: 9, randomOrder: 0 },
+    { ...clip(42, 'background_animation wind'), durationSeconds: 5.2, randomOrder: 0.9 },
+    { ...clip(43, 'food eating'), randomOrder: 0.1 },
+  ], scene, { limit: 3 });
+  assert.equal(ranked[0].id, '42');
+  assert.equal(ranked[0].durationSeconds, 5.2);
+  assert.equal(ranked[1].id, '43', 'an unmeasured fallback outranks a known duration far outside tolerance');
+});
+
 test('random order changes the default choice even when another clip has a higher score', () => {
   const scene = { narration: 'Luffy parle face à l’océan.' };
   const ranked = rankSakugabooruClips([

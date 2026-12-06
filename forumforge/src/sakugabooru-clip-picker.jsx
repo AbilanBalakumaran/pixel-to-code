@@ -33,6 +33,7 @@ export default function SakugabooruClipPicker({ scene, candidates = [], selected
         <div className="sakuga-candidate-info">
           <b>{clip.name || `Cut Sakugabooru #${clip.id}`}</b>
           <small>{clip.source || 'Épisode non indiqué'} · {clip.width}×{clip.height} · {formatBytes(clip.fileSize)} · score {clip.score}</small>
+          <small>{Number(clip.durationSeconds) > 0 ? `Durée source ${Number(clip.durationSeconds).toFixed(2)} s · phrase ${Number(scene.seconds || 0).toFixed(2)} s · écart ${Math.abs(Number(clip.durationSeconds) - Number(scene.seconds || 0)).toFixed(2)} s` : `Durée source non mesurée · phrase ${Number(scene.seconds || 0).toFixed(2)} s`}</small>
           <small>Ambiance : {clip.category}</small>
           <small>Tags de scène correspondants : {clip.matchedTags?.length ? clip.matchedTags.join(', ') : 'aucun'}</small>
           {clip.searchTag && <small>Recherche multi-anime · catégorie : {clip.searchTag} · tags source : {(clip.tags || []).slice(0, 10).join(', ') || 'non renseignés'} (identification non garantie)</small>}

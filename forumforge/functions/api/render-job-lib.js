@@ -1,3 +1,5 @@
+import { allocateCfrFrameCounts, RENDER_FPS } from './render-timing.js';
+
 const JOB_PREFIX = 'render-jobs/';
 const MAX_MANIFEST_BYTES = 700_000;
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
@@ -85,14 +87,19 @@ export function normalizeManifest(body, request, id, token) {
     const motion = ALLOWED_SCENE_MOTIONS.has(requestedMotion) ? requestedMotion : 'zoom-in';
     return { id: String(scene?.id ?? index + 1).slice(0, 80), seconds, motion, videoUrl, narration: String(scene?.narration || '').slice(0, 2000) };
   });
+  const frameCounts = allocateCfrFrameCounts(normalizedScenes.map((scene) => scene.seconds));
+  const renderedScenes = normalizedScenes.map((scene, index) => ({ ...scene, frameCount: frameCounts[index] }));
+  const frameCount = frameCounts.reduce((sum, count) => sum + count, 0);
   const manifest = {
     version: 1,
     project: 'ForumForge',
     id,
     inputUrl: inputUrl(request, id, token),
     audioKey: audioKey(id),
-    scenes: normalizedScenes,
-    durationSeconds: normalizedScenes.reduce((sum, scene) => sum + scene.seconds, 0),
+    frameRate: RENDER_FPS,
+    frameCount,
+    scenes: renderedScenes,
+    durationSeconds: frameCount / RENDER_FPS,
     musicVolume,
     title: String(body?.title || 'ForumForge render').slice(0, 160),
     createdAt: new Date().toISOString(),
