@@ -1957,7 +1957,7 @@ function App() {
       </section>}
       {projectReady && <div className="production-sheet">
         <section id="production-step-script" className={`wizard-step ${wizardStep === 'script' ? 'step-current' : ''}`}>
-          <span className="kicker">ÉTAPE 01 / SCRIPT</span><h2>Choisir un article ou un sujet de réflexion</h2>
+          <span className="kicker">ÉTAPE 01 / SCRIPT</span><h2>Choisir un script · Philosophie &amp; développement personnel</h2>
           <p className="step-intro">Partez d’une réflexion récente ou d’un thème de philosophie pratique, puis construisez une leçon utile, nuancée et originale. Les extraits vidéo restent de simples illustrations.</p>
           <div className="duration-picker"><label htmlFor="target-video-duration">Durée cible de la vidéo</label><select id="target-video-duration" value={targetDurationSeconds} disabled={busy} onChange={(event) => {
             const nextDuration = Number(event.target.value);
@@ -1974,9 +1974,8 @@ function App() {
             {articlePage.pageCount > 1 && <nav className="article-pagination" aria-label="Pages des propositions d’articles"><button type="button" onClick={() => setSourcePage((page) => Math.max(1, page - 1))} disabled={articlePage.page === 1}>Précédent</button>{Array.from({ length: articlePage.pageCount }, (_, index) => index + 1).map((page) => <button type="button" key={page} aria-current={page === articlePage.page ? 'page' : undefined} className={page === articlePage.page ? 'current' : ''} onClick={() => setSourcePage(page)}>{page}</button>)}<span>Page {articlePage.page} / {articlePage.pageCount}</span><button type="button" onClick={() => setSourcePage((page) => Math.min(articlePage.pageCount, page + 1))} disabled={articlePage.page === articlePage.pageCount}>Suivant</button></nav>}
           </div>}
           {!scriptReady && <>
-            <div className="growth-themes-divider" role="separator" aria-label="Choisir un thème de réflexion"><span>OU · PARTIR D’UN THÈME</span></div>
-            <section className="growth-themes" aria-labelledby="growth-themes-title">
-              <div className="growth-themes-heading"><span className="growth-themes-eyebrow">PARCOURS PHILOSOPHIE · ENSEIGNEMENT AU CENTRE</span><h3 id="growth-themes-title">Philosophie &amp; développement personnel</h3><p>Des réflexions autonomes, écrites pour transmettre une idée utile et nuancée. Les extraits accompagnent le propos sans dépendre d’une œuvre ou d’une scène précise.</p></div>
+            <section className="growth-themes" aria-label="Thèmes de scripts de philosophie et développement personnel">
+              <div className="growth-themes-heading"><span className="growth-themes-eyebrow">CHOISIR UN THÈME DE SCRIPT</span><p>Choisissez directement un angle de vidéo. Chaque thème produit une réflexion complète, utile et originale.</p></div>
               <div className="growth-themes-grid">{PERSONAL_GROWTH_THEMES.map((theme, index) => <button type="button" key={theme.id} className={`growth-theme-card ${editorialTheme === theme.id ? 'is-selected' : ''}`} onClick={() => void makeThematicScript(theme)} disabled={busy || renderingVideo} aria-pressed={editorialTheme === theme.id}>
                 <span className="growth-theme-number">RÉFLEXION 0{index + 1}</span><strong>{theme.title}</strong><span className="growth-theme-description">{theme.description}</span><span className="growth-theme-action">Générer cette réflexion <Icon name="arrow" size={14}/></span>
               </button>)}</div>
