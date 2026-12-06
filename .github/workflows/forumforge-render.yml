@@ -41,7 +41,8 @@ jobs:
           SCENE_VIDEO_FPS=$(jq -r '.manifest.frameRate' job.json)
           TOTAL_FRAME_COUNT=$(jq -r '.manifest.frameCount' job.json)
           VIDEO_QUALITY_CRF=18
-          GRAPHICS_FILTER="drawbox=x=0:y=ih-16:w=iw:h=16:color=0xE63946:t=fill,drawbox=x=1128:y=34:w=116:h=44:color=0xE63946:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='SukiAMV':fontcolor=white:fontsize=24:x=1144:y=44"
+          OVERLAY_FILE="$PWD/forumforge/public/branding/suki-overlay.png"
+          test -s "$OVERLAY_FILE"
           CUT_LEAD_SECONDS=$(awk 'BEGIN { printf "%.6f", 5 / 30 }')
           OUTPUT_DURATION=$(awk -v frames="$TOTAL_FRAME_COUNT" -v fps="$SCENE_VIDEO_FPS" 'BEGIN { printf "%.6f", frames / fps }')
           read -r fade_out_start fade_out_duration <<< "$(awk -v duration="$OUTPUT_DURATION" 'BEGIN { fade = duration < 2 ? duration : 2; printf "%.3f %.3f", duration - fade, fade }')"
@@ -100,9 +101,9 @@ jobs:
             printf "file '%s/%s-render.mp4'\n" "$PWD/media" "$index" >> concat.txt
           done < scenes.tsv
           if awk -v volume="$MUSIC_VOLUME" 'BEGIN { exit !(volume > 0) }'; then
-            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -stream_loop -1 -i ambient.mp3 -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[voice];[2:a]aresample=48000,volume=$MUSIC_VOLUME,atrim=duration=$OUTPUT_DURATION,afade=t=in:st=0:d=0.65,afade=t=out:st=$fade_out_start:d=$fade_out_duration[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.98[aout]" -map 0:v:0 -map "[aout]" -vf "$GRAPHICS_FILTER" -c:v libx264 -preset medium -crf "$VIDEO_QUALITY_CRF" -pix_fmt yuv420p -fps_mode cfr -avoid_negative_ts make_zero -video_track_timescale "$SCENE_VIDEO_FPS" -c:a aac -b:a 192k -movflags +faststart -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.mp4
+            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -stream_loop -1 -i ambient.mp3 -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[voice];[2:a]aresample=48000,volume=$MUSIC_VOLUME,atrim=duration=$OUTPUT_DURATION,afade=t=in:st=0:d=0.65,afade=t=out:st=$fade_out_start:d=$fade_out_duration[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.98[aout];[0:v][3:v]overlay=0:0:format=auto[vout]" -map "[vout]" -map "[aout]" -c:v libx264 -preset medium -crf "$VIDEO_QUALITY_CRF" -pix_fmt yuv420p -fps_mode cfr -avoid_negative_ts make_zero -video_track_timescale "$SCENE_VIDEO_FPS" -c:a aac -b:a 192k -movflags +faststart -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.mp4
           else
-            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[aout]" -map 0:v:0 -map "[aout]" -vf "$GRAPHICS_FILTER" -c:v libx264 -preset medium -crf "$VIDEO_QUALITY_CRF" -pix_fmt yuv420p -fps_mode cfr -avoid_negative_ts make_zero -video_track_timescale "$SCENE_VIDEO_FPS" -c:a aac -b:a 192k -movflags +faststart -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.mp4
+            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[aout];[0:v][2:v]overlay=0:0:format=auto[vout]" -map "[vout]" -map "[aout]" -c:v libx264 -preset medium -crf "$VIDEO_QUALITY_CRF" -pix_fmt yuv420p -fps_mode cfr -avoid_negative_ts make_zero -video_track_timescale "$SCENE_VIDEO_FPS" -c:a aac -b:a 192k -movflags +faststart -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.mp4
           fi
       - name: Verify exact output frame count
         run: |
