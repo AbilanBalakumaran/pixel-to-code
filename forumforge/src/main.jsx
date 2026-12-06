@@ -92,6 +92,7 @@ const ANIME_SUGGESTIONS = ['One Piece', 'Naruto', 'Demon Slayer', 'Attack on Tit
 const STORAGE_KEY = 'forumforge-project-v4';
 const LEGACY_STORAGE_KEY = 'forumforge-project-v3';
 const LOG_STORAGE_KEY = 'forumforge-debug-logs-v1';
+const TASK_LOG_STORAGE_KEY = 'forumforge-task-logs-v1';
 const DEMO_ANIME = { title: 'Jujutsu Kaisen', japaneseTitle: '呪術廻戦', synopsis: 'A supernatural action anime where character choices and world rules fuel as many debates as battles.', source: 'Déduit de la requête et des discussions sélectionnées', confidence: 'ÉLEVÉE', coverUrl: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg' };
 const EMPTY_ANIME = { ...DEMO_ANIME, title: '', synopsis: '', source: '', confidence: '', coverUrl: '' };
 const EMPTY_ANALYSIS = { angle: '', ideas: [], tensions: [], script: '', suggestedTitle: '' };
@@ -219,6 +220,8 @@ function App() {
   const [voiceProvider, setVoiceProvider] = useState('google-translate-free');
   const [generatedVoiceProfile, setGeneratedVoiceProfile] = useState('');
   const [debugLogs, setDebugLogs] = useState([]);
+  const [taskLogs, setTaskLogs] = useState([]);
+  const [historyVideoUrls, setHistoryVideoUrls] = useState({});
   const isGeneralMode = contentMode === 'general';
   const philosophyMode = isPhilosophyProject({ contentMode, editorialTheme });
   const requiredVoiceProfile = philosophyMode ? PHILOSOPHY_VOICE_PROFILE : 'standard';
@@ -233,6 +236,30 @@ function App() {
       try { window.localStorage.setItem(LOG_STORAGE_KEY, JSON.stringify(next)); } catch { /* logging must never block production */ }
       return next;
     });
+  }
+
+  function addTaskLog(label, status = 'running', details = {}, id = '') {
+    const taskId = id || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const entry = { id: taskId, label, status, details, at: new Date().toISOString() };
+    setTaskLogs((current) => {
+      const next = status === 'running'
+        ? [{ ...entry }, ...current.filter((item) => item.id !== taskId)].slice(0, 30)
+        : current.map((item) => item.id === taskId ? { ...item, ...entry } : item);
+      try { window.localStorage.setItem(TASK_LOG_STORAGE_KEY, JSON.stringify(next)); } catch {}
+      return next;
+    });
+    return taskId;
+  }
+
+  function updateGenerationRender(generationId, versionId, patch) {
+    if (!generationId || !versionId) return;
+    setGenerationHistory((current) => current.map((entry) => entry.id !== generationId ? entry : {
+      ...entry,
+      renderVersions: (entry.renderVersions || []).map((version) => version.id === versionId ? { ...version, ...patch } : version),
+      hasVideo: patch.status === 'completed' || entry.hasVideo,
+      renderedAt: patch.status === 'completed' ? (patch.renderedAt || new Date().toISOString()) : entry.renderedAt,
+      videoSize: patch.videoSize || entry.videoSize,
+    }));
   }
 
   function clearDebugLogs() {
@@ -268,6 +295,16 @@ function App() {
     const timer = window.setTimeout(() => setToast(''), 4200);
     return () => window.clearTimeout(timer);
   }, [toast]);
+  const genericTaskId = useRef('');
+
+  useEffect(() => {
+    if (busy && !genericTaskId.current) genericTaskId.current = addTaskLog('Traitement de la demande', 'running');
+    if (!busy && genericTaskId.current) {
+      addTaskLog('Traitement de la demande', 'completed', {}, genericTaskId.current);
+      genericTaskId.current = '';
+    }
+  }, [busy]);
+
 
   useEffect(() => {
     if (!autoRenderReady || !voiceReady || !scenes.length || !scenes.every((scene) => Boolean(scene.videoUrl))) return;
@@ -337,6 +374,8 @@ function App() {
     try {
       const savedLogs = JSON.parse(window.localStorage.getItem(LOG_STORAGE_KEY) || '[]');
       if (Array.isArray(savedLogs)) setDebugLogs(savedLogs.slice(-300));
+      const savedTasks = JSON.parse(window.localStorage.getItem(TASK_LOG_STORAGE_KEY) || '[]');
+      if (Array.isArray(savedTasks)) setTaskLogs(savedTasks.slice(0, 30));
     } catch { /* ignore corrupted diagnostic history */ }
   }, []);
 
@@ -401,8 +440,8 @@ function App() {
         if (saved.generationId) setGenerationHistory((current) => current.map((entry) => entry.id === saved.generationId ? { ...entry, renderJob: { ...(entry.renderJob || {}), id: saved.id, status: status.status, progress: status.progress } } : entry));
         if (status.status === 'completed') {
           const result = await fetch(`/api/render/jobs/${encodeURIComponent(saved.id)}/result?token=${encodeURIComponent(saved.token)}`);
-          if (result.ok && !stopped) { const blob = await result.blob(); setVideoUrl(URL.createObjectURL(blob)); setWizardStep('done'); setStage('montage'); if (saved.generationId) { try { await saveVideoArchive(saved.generationId, blob); } catch {} setGenerationHistory((current) => current.map((entry) => entry.id === saved.generationId ? { ...entry, hasVideo: true, renderedAt: new Date().toISOString(), videoSize: blob.size, renderJob: { ...entry.renderJob, status: 'completed', progress: 100 } } : entry)); } try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} finished = true; window.clearInterval(timer); notify('Vidéo serveur prête · FFmpeg a terminé le rendu.'); }
-        } else if (status.status === 'failed') { try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} finished = true; window.clearInterval(timer); notify('Le rendu serveur a échoué. Relancez-le depuis l’étape de rendu.'); }
+          if (result.ok && !stopped) { const blob = await result.blob(); setVideoUrl(URL.createObjectURL(blob)); setWizardStep('done'); setStage('montage'); if (saved.generationId) { try { await saveVideoArchive(saved.versionId || `${saved.generationId}:github:legacy`, blob); } catch {} updateGenerationRender(saved.generationId, saved.versionId, { status: 'completed', renderedAt: new Date().toISOString(), videoSize: blob.size }); setHistoryVideoUrls((current) => ({ ...current, [saved.versionId || saved.generationId]: URL.createObjectURL(blob) })); } addTaskLog('Rendu GitHub · terminé', 'completed', { jobId: saved.id }, saved.versionId); try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} finished = true; window.clearInterval(timer); notify('Vidéo serveur prête · FFmpeg a terminé le rendu.'); }
+        } else if (status.status === 'failed') { addTaskLog('Rendu GitHub · échec', 'error', { jobId: saved.id }, saved.versionId); if (saved.generationId) updateGenerationRender(saved.generationId, saved.versionId, { status: 'failed', error: status.error || 'Le rendu a échoué.' }); try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} finished = true; window.clearInterval(timer); notify('Le rendu serveur a échoué. Relancez-le depuis l’étape de rendu.'); }
       } catch { /* la prochaine session réessaiera le suivi */ }
       finally { polling = false; }
     };
@@ -476,7 +515,9 @@ function App() {
       const response = await fetch('/api/render/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, audioDataUrl: `data:audio/wav;base64,${btoa(binary)}`, scenes: renderScenes, musicVolume: renderMusicVolume }) });
       const created = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error([created.error || 'Création du job de rendu impossible.', created.detail].filter(Boolean).join(' '));
-      const job = { id: created.jobId, token: created.token, generationId: activeGenerationId.current, status: created.status, progress: 0 };
+      const versionId = `${activeGenerationId.current || 'render'}:github:${Date.now()}`;
+      const job = { id: created.jobId, token: created.token, generationId: activeGenerationId.current, versionId, status: created.status, progress: 0 };
+      addTaskLog('Rendu GitHub · préparation', 'running', { jobId: job.id }, versionId);
       if (created.status === 'uploading') {
         for (let uploadIndex = 0; uploadIndex < (created.uploads || []).length; uploadIndex += 1) {
           const upload = created.uploads[uploadIndex];
@@ -500,10 +541,12 @@ function App() {
       }
       job.status = created.status || job.status;
       setAsyncRenderJob(job);
-      if (job.generationId) setGenerationHistory((current) => current.map((entry) => entry.id === job.generationId ? { ...entry, renderJob: { id: job.id, status: job.status, progress: 0 } } : entry));
+      if (job.generationId) setGenerationHistory((current) => current.map((entry) => entry.id === job.generationId ? { ...entry, renderJob: { id: job.id, status: job.status, progress: 0 }, renderVersions: [{ id: job.versionId, kind: 'github', status: 'running', createdAt: new Date().toISOString() }, ...(entry.renderVersions || [])].slice(0, 20) } : entry));
       try { window.localStorage.setItem('forumforge-async-render-job', JSON.stringify(job)); } catch {}
+      addTaskLog('Rendu GitHub · traitement en arrière-plan', 'running', { jobId: job.id }, versionId);
       notify('Rendu serveur lancé en arrière-plan · vous pouvez fermer cet onglet. Le résultat sera récupéré depuis l’historique.');
     } catch (error) {
+      addTaskLog('Rendu GitHub', 'error', { message: error.message || 'réessayez.' });
       notify(`Rendu serveur impossible : ${error.message || 'réessayez.'}`);
     } finally { setRenderingVideo(false); }
   }
@@ -1222,6 +1265,8 @@ function App() {
     let musicUnavailable = false;
     let loadedVisuals = [];
     setRenderingVideo(true);
+    const localVersionId = `${activeGenerationId.current || 'render'}:local:${Date.now()}`;
+    addTaskLog('Rendu local · encodage vidéo', 'running', {}, localVersionId);
     notify('Rendu local lancé. Vous pouvez changer d’onglet ; le moteur continue à produire les frames en arrière-plan.');
     try {
       audioContext = new AudioContext();
@@ -1496,9 +1541,10 @@ function App() {
       const archiveId = activeGenerationId.current;
       if (archiveId) {
         try {
-          await saveVideoArchive(archiveId, blob);
-          setGenerationHistory((current) => current.map((entry) => entry.id === archiveId ? { ...entry, hasVideo: true, renderedAt: new Date().toISOString(), videoTitle: renderedTitle, videoSize: blob.size } : entry));
-          setHistoryVideoUrls((current) => ({ ...current, [archiveId]: URL.createObjectURL(blob) }));
+          await saveVideoArchive(localVersionId, blob);
+          setGenerationHistory((current) => current.map((entry) => entry.id === archiveId ? { ...entry, hasVideo: true, renderedAt: new Date().toISOString(), videoTitle: renderedTitle, videoSize: blob.size, renderVersions: [{ id: localVersionId, kind: 'local', status: 'completed', createdAt: new Date().toISOString(), videoTitle: renderedTitle, videoSize: blob.size }, ...(entry.renderVersions || [])].slice(0, 20) } : entry));
+          setHistoryVideoUrls((current) => ({ ...current, [localVersionId]: URL.createObjectURL(blob) }));
+          addTaskLog('Rendu local · terminé', 'completed', { size: blob.size }, localVersionId);
         } catch (archiveError) {
           console.warn('[video archive]', archiveError);
           notify('Vidéo prête, mais sa conservation dans l’historique a échoué (stockage local indisponible). Téléchargez-la pour la garder.');
@@ -1520,6 +1566,7 @@ function App() {
       notify([readyMessage, ...renderWarnings].join(' '));
     } catch (error) {
       console.error('[video]', error);
+      addTaskLog('Rendu local · échec', 'error', { message: error.message || 'vérifiez les images et réessayez.' }, localVersionId);
       notify(`Rendu impossible : ${error.message || 'vérifiez les images et réessayez.'}`);
     } finally {
       if (animationFrame) cancelAnimationFrame(animationFrame);
@@ -1607,9 +1654,11 @@ function App() {
     setReplacingSceneIds(new Set());
     let voiceBlob = null;
     let videoBlob = null;
+    const savedVersions = Array.isArray(entry.renderVersions) ? entry.renderVersions.filter((version) => version?.status === 'completed' && version.id) : [];
+    const versionBlobs = await Promise.all(savedVersions.map(async (version) => [version.id, await loadVideoArchive(version.id).catch(() => null)]));
     [voiceBlob, videoBlob] = await Promise.all([
       !refreshPhilosophyMedia && snapshot.voiceArchiveSaved ? loadVoiceArchive(entry.id).catch(() => null) : Promise.resolve(null),
-      !refreshPhilosophyMedia && entry.hasVideo ? loadVideoArchive(entry.id).catch(() => null) : Promise.resolve(null),
+      !refreshPhilosophyMedia && entry.hasVideo ? (savedVersions.length ? loadVideoArchive(savedVersions[0].id).catch(() => null) : loadVideoArchive(entry.id).catch(() => null)) : Promise.resolve(null),
     ]);
     if (restoreEpoch !== imageEpoch.current) return;
     activeGenerationId.current = entry.id;
@@ -1651,6 +1700,8 @@ function App() {
     setVoiceAudioUrl(voiceBlob?.size ? URL.createObjectURL(voiceBlob) : '');
     if (videoUrl) URL.revokeObjectURL(videoUrl);
     const restoredVideoUrl = videoBlob?.size ? URL.createObjectURL(videoBlob) : '';
+    const restoredVersionUrls = Object.fromEntries(versionBlobs.filter(([, blob]) => blob?.size).map(([id, blob]) => [id, URL.createObjectURL(blob)]));
+    setHistoryVideoUrls(restoredVersionUrls);
     setVideoUrl(restoredVideoUrl);
     const restoredTitle = snapshot.videoTitle || entry.videoTitle || entry.suggestedTitle || fallbackVideoTitle(animeTitle);
     setVideoTitle(restoredTitle);
@@ -1870,7 +1921,7 @@ function App() {
             return <button type="button" className="history-project" key={entry.id} onClick={() => void restoreGeneration(entry)}>
               <span className="history-project-date">{date}</span><strong>{entry.contentMode === 'general' ? 'Anime variés' : entry.anime || 'Anime'} · {entry.editorialThemeTitle || entry.sourceTitle || 'Projet vidéo'}</strong>
               {entry.editorialTheme && <span className="history-project-theme">PHILOSOPHIE · DÉVELOPPEMENT PERSONNEL</span>}
-              <span className="history-project-meta">{progress}/4 étapes · {entry.hasVideo ? 'vidéo complète' : entry.renderJob ? `rendu ${entry.renderJob.status === 'failed' ? 'échoué' : 'en cours'}` : 'rendu incomplet'}</span>
+              <span className="history-project-meta">{progress}/4 étapes · {entry.hasVideo ? `vidéo complète${entry.renderVersions?.length ? ` · ${entry.renderVersions.length} version${entry.renderVersions.length > 1 ? 's' : ''}` : ''}` : entry.renderJob ? `rendu ${entry.renderJob.status === 'failed' ? 'échoué' : 'en cours'}` : 'rendu incomplet'}</span>
               <span className="history-project-open">Ouvrir la fiche complète <Icon name="arrow" size={14}/></span>
             </button>;
           })}
@@ -1883,6 +1934,7 @@ function App() {
 
   return <div className="wizard-shell">
     <header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('logs')}><Icon name="settings" size={15}/> Logs <span>{debugLogs.length}</span></button><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique <span>{generationHistory.length}</span></button><span className="wizard-format">ANIME VIDEO · 16:9</span></div></header>
+    {taskLogs.length > 0 && <aside className="global-task-log" aria-live="polite" aria-label="Journal global des tâches"><div className="global-task-log-title"><b>Tâches de production</b><span>{taskLogs.filter((task) => task.status === 'running').length ? 'EN COURS' : 'ACTIVITÉ RÉCENTE'}</span></div>{taskLogs.slice(0, 5).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'completed' ? 'Terminé' : 'Échec'}</small></div>)}</aside>}
     <main className="wizard-main">
       {projectReady && sourceSearchStarted && <div className="wizard-progress" aria-label="Étapes de production">{wizardSteps.map((step, index) => <button type="button" className={`wizard-progress-item ${wizardStep === step.id ? 'active' : ''} ${step.done ? 'done' : ''}`} disabled={busy || renderingVideo} onClick={() => jumpToStep(step.id)} key={step.id}><span>0{index + 1}</span><b>{step.label}</b></button>)}</div>}
       <section className={`wizard-anime ${!anime.coverUrl ? 'without-cover' : ''}`}>
@@ -1976,7 +2028,7 @@ function App() {
           <p className="step-intro">La musique est mixée sous la voix, boucle si nécessaire et s’atténue avant la fin de la narration. Le curseur s’applique aux rendus local et GitHub Actions.</p>
           <label className="music-control">Niveau de la musique de fond <span>{Math.round(renderMusicVolume * 100)} %</span><input type="range" min="0" max="20" step="1" value={Math.round(renderMusicVolume * 100)} onChange={(event) => setMusicVolume(Number(event.target.value) / 100)} aria-label="Volume de la musique de fond" /></label>
           {!videoUrl && <><p className="step-note">Le rendu local continue même si vous changez d’onglet grâce à une horloge d’arrière-plan et à des frames canvas explicites. Pour lancer le rendu sans garder cette page ouverte, utilisez GitHub Actions, exécuté sur un serveur indépendant.</p><button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? `Rendu serveur${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : '…'}` : 'Rendre en arrière-plan · GitHub Actions'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>Rendu local · arrière-plan autorisé</button></>}
-          {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(renderMusicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a><div className="render-actions"><button type="button" className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? 'Rendu GitHub en cours…' : 'Refaire le rendu · GitHub Actions'} <Icon name="refresh"/></button><button type="button" className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? 'Rendu local en cours…' : 'Refaire le rendu local'} <Icon name="refresh"/></button></div><p className="step-note">Vous pouvez modifier ou remplacer les extraits, ajuster la musique, puis relancer l’un ou l’autre rendu.</p>
+          {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(renderMusicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><div className="render-versions" aria-label="Versions des rendus"><b>Versions comparables</b>{(generationHistory.find((entry) => entry.id === activeGenerationId.current)?.renderVersions || []).map((version, index) => <div className="render-version" key={version.id}><span>{version.kind === 'github' ? 'GitHub' : 'Local'} · v{index + 1}</span><small>{version.status === 'completed' ? 'Terminée' : version.status === 'running' ? 'En cours…' : 'Échec'}</small>{historyVideoUrls[version.id] && <video controls src={historyVideoUrls[version.id]} />}</div>)}</div><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a><div className="render-actions"><button type="button" className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? 'Rendu GitHub en cours…' : 'Refaire le rendu · GitHub Actions'} <Icon name="refresh"/></button><button type="button" className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? 'Rendu local en cours…' : 'Refaire le rendu local'} <Icon name="refresh"/></button></div><p className="step-note">Vous pouvez modifier ou remplacer les extraits, ajuster la musique, puis relancer l’un ou l’autre rendu.</p>
           </> : <p className="step-note">La vidéo finale s’affichera ici après le rendu.</p>}
         </section>}
       </div>}
