@@ -30,7 +30,7 @@ const VOICE_PROVIDER_OPTIONS = [
   { id: 'cloudflare-aura-2', label: 'Cloudflare Aura-2' },
 ];
 const ARTICLE_PAGE_SIZE = 10;
-const ARTICLE_RESULT_LIMIT = 30;
+const ARTICLE_RESULT_LIMIT = 60;
 const formatVideoDuration = (seconds) => seconds < 60 ? `${seconds} secondes`
   : seconds % 60 === 0 ? `${seconds / 60} ${seconds === 60 ? 'minute' : 'minutes'}`
     : `${Math.floor(seconds / 60)} min ${seconds % 60}`;
@@ -159,12 +159,14 @@ function App() {
   const [analysis, setAnalysis] = useState(EMPTY_ANALYSIS);
   const [script, setScript] = useState('');
   const [editorialTheme, setEditorialTheme] = useState('');
-  const [contentMode, setContentMode] = useState('series');
+  const [contentMode, setContentMode] = useState('general');
   const [stage, setStage] = useState('collect');
   const [tab, setTab] = useState('sources');
   const [busy, setBusy] = useState(false);
   const [voicePlaying, setVoicePlaying] = useState(false);
   const [voicePaused, setVoicePaused] = useState(false);
+  const [voicePosition, setVoicePosition] = useState(0);
+  const [voiceDuration, setVoiceDuration] = useState(0);
   const [voiceReady, setVoiceReady] = useState(false);
   const [voiceArchiveSaved, setVoiceArchiveSaved] = useState(false);
   const [voiceAudioUrl, setVoiceAudioUrl] = useState('');
@@ -222,12 +224,12 @@ function App() {
   const [debugLogs, setDebugLogs] = useState([]);
   const [taskLogs, setTaskLogs] = useState([]);
   const [historyVideoUrls, setHistoryVideoUrls] = useState({});
-  const isGeneralMode = contentMode === 'general';
+  const isGeneralMode = true;
   const philosophyMode = isPhilosophyProject({ contentMode, editorialTheme });
   const requiredVoiceProfile = philosophyMode ? PHILOSOPHY_VOICE_PROFILE : 'standard';
   const selectedVoiceProvider = effectiveVoiceProvider({ contentMode, editorialTheme }, voiceProvider);
   const renderMusicVolume = effectiveMusicVolume({ contentMode, editorialTheme }, musicVolume);
-  const projectReady = isGeneralMode || Boolean(anime.title.trim());
+  const projectReady = true;
 
   function addDebugLog(level, event, details = {}) {
     const entry = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, at: new Date().toISOString(), level, event, details };
@@ -404,6 +406,20 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (!hydrated || sourceSearchStarted || sourceRefreshLock.current) return;
+    setSourceSearchStarted(true);
+    void refreshArticleList();
+  }, [hydrated]);
+
+  useEffect(() => {
+    if (!hydrated || !sourceSearchStarted) return undefined;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void refreshArticleList({ silent: true, background: true });
+    }, 300000);
+    return () => window.clearInterval(timer);
+  }, [hydrated, sourceSearchStarted]);
+
+  useEffect(() => {
     if (philosophyMode && !previousPhilosophyMode.current) setVoiceProvider('google-translate-free');
     previousPhilosophyMode.current = philosophyMode;
   }, [philosophyMode]);
@@ -421,8 +437,8 @@ function App() {
   }, []);
 
   useEffect(() => {
-    let saved;
-    try { saved = JSON.parse(window.localStorage.getItem('forumforge-async-render-job') || 'null'); } catch { saved = null; }
+    let saved = asyncRenderJob;
+    if (!saved?.id || !saved?.token) { try { saved = JSON.parse(window.localStorage.getItem('forumforge-async-render-job') || 'null'); } catch { saved = null; } }
     if (!saved?.id || !saved?.token) return undefined;
     setAsyncRenderJob(saved);
     let stopped = false;
@@ -450,7 +466,7 @@ function App() {
     void poll();
     timer = window.setInterval(poll, 5000);
     return () => { stopped = true; document.removeEventListener('visibilitychange', onVisibilityChange); window.clearInterval(timer); };
-  }, []);
+  }, [asyncRenderJob?.id]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -1724,7 +1740,7 @@ function App() {
   async function refreshArticleList({ silent = false, background = false } = {}) {
     const animeTitle = anime.title.trim();
     const requestEpoch = sourceSearchEpoch.current;
-    if (!animeTitle || sourceRefreshLock.current === requestEpoch) return;
+    if (sourceRefreshLock.current === requestEpoch) return;
     sourceRefreshLock.current = requestEpoch;
     if (background) setSourceRefreshing(true);
     else setBusy(true);
@@ -1732,12 +1748,12 @@ function App() {
       const response = await fetch('/api/search', {
         method: 'POST', signal: AbortSignal.timeout(45_000),
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: query || `${animeTitle} anime article`, anime: animeTitle }),
+        body: JSON.stringify(isGeneralMode ? { mode: 'philosophy', query: query || 'philosophie développement personnel réflexion' } : { query: query || `${animeTitle} anime article`, anime: animeTitle }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Recherche d’articles impossible.');
       if (requestEpoch !== sourceSearchEpoch.current) return;
-      const fresh = sortArticleResults(selectAnimeSources(Array.isArray(data.sources) ? data.sources : [], animeTitle)).slice(0, ARTICLE_RESULT_LIMIT);
+      const fresh = sortArticleResults(isGeneralMode ? (Array.isArray(data.sources) ? data.sources : []) : selectAnimeSources(Array.isArray(data.sources) ? data.sources : [], animeTitle)).slice(0, ARTICLE_RESULT_LIMIT);
       const combined = background ? sortArticleResults([...fresh, ...sources]) : fresh;
       const seenUrls = new Set();
       const unique = combined.filter((source) => {
@@ -1755,7 +1771,7 @@ function App() {
       const updatedAt = data.updatedAt || new Date().toISOString();
       setSourceUpdatedAt(updatedAt);
       setSourceStatus(data.warning ? `${unique.length} proposition${unique.length > 1 ? 's' : ''} · ${data.warning}` : `${unique.length} proposition${unique.length > 1 ? 's' : ''} · actualisé le ${new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(updatedAt))}`);
-      if (!silent) notify(unique.length ? `Recherche terminée · ${unique.length} article${unique.length > 1 ? 's' : ''} affiché${unique.length > 1 ? 's' : ''} · les discussions correspondantes sont prêtes.` : 'Aucun article pertinent trouvé pour cet anime. Vous pouvez relancer la recherche.');
+      if (!silent) notify(unique.length ? `Recherche terminée · ${unique.length} réflexion${unique.length > 1 ? 's' : ''} affichée${unique.length > 1 ? 's' : ''}.` : 'Aucune réflexion pertinente trouvée. Vous pouvez relancer la recherche.');
     } catch (error) {
       if (requestEpoch === sourceSearchEpoch.current) {
         setSourceStatus(background && sources.length ? 'Actualisation impossible · les derniers résultats restent affichés.' : 'Recherche indisponible · réessayez dans quelques instants.');
@@ -1771,7 +1787,6 @@ function App() {
   }
 
   async function searchArticles() {
-    if (!anime.title.trim()) return notify('Tapez d’abord le nom de l’anime, par exemple « One Piece ».');
     sourceSearchEpoch.current += 1;
     sourceRefreshLock.current = null;
     setSourceRefreshing(false);
@@ -1798,12 +1813,11 @@ function App() {
 
   async function makeScript(source) {
     const epoch = imageEpoch.current;
-    if (!anime.title.trim()) return notify('Tapez d’abord le nom de l’anime, par exemple « One Piece ».');
-    if (!source) return notify('Choisissez un article pour générer le script.');
+    if (!source) return notify('Choisissez une réflexion pour générer le script.');
     setEditorialTheme('');
     setBusy(true);
     try {
-      const analysisResponse = await fetch('/api/analyze', { method: 'POST', signal: AbortSignal.timeout(200_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: [source], anime: anime.title, durationSeconds: targetDurationSeconds }) });
+      const analysisResponse = await fetch('/api/analyze', { method: 'POST', signal: AbortSignal.timeout(200_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: [source], anime: '', contentMode: 'general', durationSeconds: targetDurationSeconds }) });
       if (!analysisResponse.ok) {
         const failure = await analysisResponse.json().catch(() => ({}));
         throw new Error(failure.detail ? `${failure.error || 'Analyse de l’article impossible'} (${failure.detail})` : (failure.error || 'Analyse de l’article impossible'));
@@ -1814,8 +1828,7 @@ function App() {
       setAnalysis(result.analysis || DEMO_ANALYSIS);
       const generatedScript = cleanNarration(result.analysis?.script || DEMO_ANALYSIS.script);
       editScript(generatedScript);
-      const generatedAnime = !animeManuallySelected.current && result.analysis?.anime ? result.analysis.anime : anime.title;
-      if (generatedAnime !== anime.title) changeAnime(generatedAnime, false);
+      const generatedAnime = 'Anime mixte';
       setArticleImages([]);
       setArticleContext(`${source.title || ''}\n${source.excerpt || ''}`.trim());
       setScriptReady(true);
@@ -1823,7 +1836,7 @@ function App() {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         createdAt: new Date().toISOString(),
         anime: generatedAnime,
-        contentMode: 'series',
+        contentMode: 'general',
         editorialTheme: '',
         query,
         sourceTitle: source.title,
@@ -1848,7 +1861,6 @@ function App() {
   async function makeThematicScript(theme) {
     const selectedTheme = findPersonalGrowthTheme(theme?.id);
     const epoch = imageEpoch.current;
-    if (!isGeneralMode && !anime.title.trim()) return notify('Choisissez d’abord un anime pour relier cette réflexion à son univers.');
     if (!selectedTheme) return notify('Ce sujet de développement personnel n’est pas reconnu.');
     setEditorialTheme(selectedTheme.id);
     setSelectedIds(new Set());
@@ -1919,7 +1931,7 @@ function App() {
             const date = entry.createdAt ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.createdAt)) : 'Date inconnue';
             const progress = [snapshot.scriptReady, snapshot.voiceValidated, snapshot.imagesValidated, Boolean(entry.hasVideo)].filter(Boolean).length;
             return <button type="button" className="history-project" key={entry.id} onClick={() => void restoreGeneration(entry)}>
-              <span className="history-project-date">{date}</span><strong>{entry.contentMode === 'general' ? 'Anime variés' : entry.anime || 'Anime'} · {entry.editorialThemeTitle || entry.sourceTitle || 'Projet vidéo'}</strong>
+              <span className="history-project-date">{date}</span><strong>{'Philosophie & développement personnel'} · {entry.editorialThemeTitle || entry.sourceTitle || 'Projet vidéo'}</strong>
               {entry.editorialTheme && <span className="history-project-theme">PHILOSOPHIE · DÉVELOPPEMENT PERSONNEL</span>}
               <span className="history-project-meta">{progress}/4 étapes · {entry.hasVideo ? `vidéo complète${entry.renderVersions?.length ? ` · ${entry.renderVersions.length} version${entry.renderVersions.length > 1 ? 's' : ''}` : ''}` : entry.renderJob ? `rendu ${entry.renderJob.status === 'failed' ? 'échoué' : 'en cours'}` : 'rendu incomplet'}</span>
               <span className="history-project-open">Ouvrir la fiche complète <Icon name="arrow" size={14}/></span>
@@ -1933,24 +1945,11 @@ function App() {
   </div>;
 
   return <div className="wizard-shell">
-    <header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('logs')}><Icon name="settings" size={15}/> Logs <span>{debugLogs.length}</span></button><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique <span>{generationHistory.length}</span></button><span className="wizard-format">ANIME VIDEO · 16:9</span></div></header>
-    {taskLogs.length > 0 && <aside className="global-task-log" aria-live="polite" aria-label="Journal global des tâches"><div className="global-task-log-title"><b>Tâches de production</b><span>{taskLogs.filter((task) => task.status === 'running').length ? 'EN COURS' : 'ACTIVITÉ RÉCENTE'}</span></div>{taskLogs.slice(0, 5).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'completed' ? 'Terminé' : 'Échec'}</small></div>)}</aside>}
+    <header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('logs')}><Icon name="settings" size={15}/> Logs <span>{debugLogs.length}</span></button><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique <span>{generationHistory.length}</span></button><span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
     <main className="wizard-main">
       {projectReady && sourceSearchStarted && <div className="wizard-progress" aria-label="Étapes de production">{wizardSteps.map((step, index) => <button type="button" className={`wizard-progress-item ${wizardStep === step.id ? 'active' : ''} ${step.done ? 'done' : ''}`} disabled={busy || renderingVideo} onClick={() => jumpToStep(step.id)} key={step.id}><span>0{index + 1}</span><b>{step.label}</b></button>)}</div>}
-      <section className={`wizard-anime ${!anime.coverUrl ? 'without-cover' : ''}`}>
-        {anime.coverUrl && <img src={anime.coverUrl} alt={anime.title} onError={() => setAnime((current) => ({ ...current, coverUrl: '' }))} />}
-        <div><span className="kicker">{isGeneralMode ? 'MODE GÉNÉRAL · SÉLECTION MULTI-ANIME' : 'ANIME TRAITÉ'}</span><h1>{isGeneralMode ? 'L’enseignement d’abord.' : anime.title || 'Choisissez un anime'}</h1><p>{isGeneralMode ? 'Choisissez une réflexion de philosophie ou de développement personnel. Le propos est autonome ; des extraits de plusieurs anime ne servent qu’à l’illustrer.' : anime.synopsis}</p>
-          <div className="content-mode-picker" role="group" aria-label="Mode de création">
-            <button type="button" className={`content-mode-card ${!isGeneralMode ? 'is-active' : ''}`} onClick={() => selectContentMode('series')} disabled={busy || renderingVideo} aria-pressed={!isGeneralMode}><b>Anime précis</b><small>Articles et réflexion liés à une seule série</small></button>
-            <button type="button" className={`content-mode-card ${isGeneralMode ? 'is-active' : ''}`} onClick={() => selectContentMode('general')} disabled={busy || renderingVideo} aria-pressed={isGeneralMode}><b>Philosophie &amp; développement personnel</b><small>Sujet général · anime variés en illustration</small></button>
-          </div>
-          {!isGeneralMode && <>
-          <label className="anime-title-field">Rechercher un anime dans les articles <span className="provider-status">{providers.tavily && providers.gemini ? 'TAVILY + GEMINI CONNECTÉS' : 'CONNEXIONS TAVILY + GEMINI…'}</span>
-            <div className="anime-search-row"><input autoFocus aria-label="Rechercher un anime dans les articles" value={anime.title} onChange={(event) => changeAnime(event.target.value)} placeholder="Tapez un anime, ex. One Piece" disabled={busy || renderingVideo} /><button type="button" onClick={searchArticles} disabled={busy || renderingVideo}>{busy ? 'Recherche…' : 'Rechercher'} <Icon name="search" size={14}/></button></div>
-          </label>
-          <div className="anime-choices" aria-label="Suggestions d’anime"><span>{animeChoices.length ? 'Anime détectés et suggestions à rechercher' : 'Suggestions à rechercher'}</span><div>{[...new Set([...animeChoices, ...ANIME_SUGGESTIONS])].map((title) => <button type="button" key={title} onClick={() => chooseDetectedAnime(title)} disabled={busy || renderingVideo}>{title}</button>)}</div></div>
-          </>}
-        </div>
+      <section className="wizard-anime without-cover philosophy-hero">
+        <div><span className="kicker">PHILOSOPHIE · DÉVELOPPEMENT PERSONNEL</span><h1>Des idées qui restent.</h1><p>Choisissez une réflexion récente ou un thème de développement personnel, développez-le en enseignement original, puis illustrez-le avec des extraits vidéo variés.</p></div>
       </section>
       {selectedArticle && <section className="selected-article-card" aria-label="Article sélectionné">
         <div><span className="kicker">ARTICLE SOURCE</span><h2>{selectedArticle.title || 'Article sélectionné'}</h2><p>{selectedArticle.excerpt || articleContext || 'Article utilisé pour construire la narration de cette production.'}</p><small>{selectedArticle.domain || (() => { try { return new URL(selectedArticle.url).hostname; } catch { return ''; } })()} {selectedArticle.date ? `· ${selectedArticle.date}` : ''}</small></div>
@@ -1959,7 +1958,7 @@ function App() {
       {projectReady && <div className="production-sheet">
         <section id="production-step-script" className={`wizard-step ${wizardStep === 'script' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 01 / SCRIPT</span><h2>Choisir un article ou un sujet de réflexion</h2>
-          <p className="step-intro">{isGeneralMode ? 'Ici, aucune série ni aucun article ne dicte le propos : choisissez une question de développement personnel, puis construisez une leçon utile et nuancée. Les anime sont un choix d’illustration, pas l’argument.' : 'Le parcours article s’appuie sur une source sélectionnée. Pour une réflexion philosophique, choisissez plutôt un sujet ci-dessous : aucun article ni repérage exact de scène n’est nécessaire.'}</p>
+          <p className="step-intro">Partez d’une réflexion récente ou d’un thème de philosophie pratique, puis construisez une leçon utile, nuancée et originale. Les extraits vidéo restent de simples illustrations.</p>
           <div className="duration-picker"><label htmlFor="target-video-duration">Durée cible de la vidéo</label><select id="target-video-duration" value={targetDurationSeconds} disabled={busy} onChange={(event) => {
             const nextDuration = Number(event.target.value);
             setTargetDurationSeconds(nextDuration);
@@ -1969,30 +1968,28 @@ function App() {
               notify('Durée modifiée. Régénérez le script pour appliquer cette durée.');
             }
           }}>{VIDEO_DURATION_OPTIONS.map((seconds) => <option value={seconds} key={seconds}>{formatVideoDuration(seconds)}</option>)}</select><p>{scriptReady ? 'Changer la durée efface le script courant de l’éditeur afin de le régénérer à la nouvelle durée.' : `Choisissez-la avant de générer le script. La voix off devra couvrir au moins ${targetDurationSeconds - 10} secondes ; le texte sera complété et l’audio mesuré avant d’autoriser le rendu.`}</p></div>
-          {!projectReady && <p className="step-note">Saisissez ou sélectionnez un anime ci-dessus, ou choisissez le mode général pour commencer.</p>}
-          {!isGeneralMode && projectReady && !sources.length && !scriptReady && <div className="step-gate"><p>{busy ? 'Recherche des articles récents en cours…' : sourceStatus || `Aucun article n’est encore chargé pour ${anime.title}.`}</p><button type="button" className="secondary-action" onClick={searchArticles} disabled={busy || renderingVideo}>{busy ? 'Recherche en cours…' : 'Rechercher les articles'}</button></div>}
-          {!isGeneralMode && projectReady && sources.length > 0 && !scriptReady && <div className="article-results" aria-label="Articles trouvés">
-            <div className="article-results-toolbar"><div><span>PROPOSITIONS D’ARTICLES · PLUS RÉCENT AU PLUS ANCIEN</span><small>{sourceStatus || `${orderedSources.length} article${orderedSources.length > 1 ? 's' : ''}`} · jusqu’à 30 propositions</small></div><button type="button" className="article-refresh" onClick={() => void refreshArticleList({ background: true })} disabled={sourceRefreshing || busy}>{sourceRefreshing ? 'Actualisation…' : 'Actualiser'} <Icon name="refresh" size={14}/></button></div>
-            {articlePage.items.map((source) => <article key={source.id}><a href={source.url} target="_blank" rel="noreferrer"><b>{source.title}</b><small>{source.domain} · {source.date || 'date inconnue'} · Anime : {source.anime || anime.title}</small></a><button type="button" onClick={() => makeScript(source)} disabled={busy}>Générer le script vidéo <Icon name="arrow" size={15}/></button></article>)}
+          {projectReady && sourceSearchStarted && sources.length > 0 && !scriptReady && <div className="article-results" aria-label="Réflexions philosophiques trouvées">
+            <div className="article-results-toolbar"><div><span>PROPOSITIONS DE RÉFLEXIONS · PLUS RÉCENT AU PLUS ANCIEN</span><small>{sourceStatus || `${orderedSources.length} réflexion${orderedSources.length > 1 ? 's' : ''}`} · jusqu’à 60 propositions</small></div><button type="button" className="article-refresh" onClick={() => void refreshArticleList({ background: true })} disabled={sourceRefreshing || busy}>{sourceRefreshing ? 'Actualisation…' : 'Actualiser'} <Icon name="refresh" size={14}/></button></div><div className="inline-task-log" aria-live="polite">{taskLogs.filter((task) => task.label === 'Traitement de la demande').slice(0, 1).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : 'Terminé'}</small></div>)}</div>
+            {articlePage.items.map((source) => <article key={source.id}><a href={source.url} target="_blank" rel="noreferrer"><b>{source.title}</b><small>{source.domain} · {source.date || 'date inconnue'} · Réflexion · philosophie & développement personnel</small></a><button type="button" onClick={() => makeScript(source)} disabled={busy}>Développer cette réflexion <Icon name="arrow" size={15}/></button></article>)}
             {articlePage.pageCount > 1 && <nav className="article-pagination" aria-label="Pages des propositions d’articles"><button type="button" onClick={() => setSourcePage((page) => Math.max(1, page - 1))} disabled={articlePage.page === 1}>Précédent</button>{Array.from({ length: articlePage.pageCount }, (_, index) => index + 1).map((page) => <button type="button" key={page} aria-current={page === articlePage.page ? 'page' : undefined} className={page === articlePage.page ? 'current' : ''} onClick={() => setSourcePage(page)}>{page}</button>)}<span>Page {articlePage.page} / {articlePage.pageCount}</span><button type="button" onClick={() => setSourcePage((page) => Math.min(articlePage.pageCount, page + 1))} disabled={articlePage.page === articlePage.pageCount}>Suivant</button></nav>}
           </div>}
           {!scriptReady && <>
-            <div className="growth-themes-divider" role="separator" aria-label="Autre choix : philosophie et développement personnel"><span>OU · SANS ARTICLE</span></div>
+            <div className="growth-themes-divider" role="separator" aria-label="Choisir un thème de réflexion"><span>OU · PARTIR D’UN THÈME</span></div>
             <section className="growth-themes" aria-labelledby="growth-themes-title">
-              <div className="growth-themes-heading"><span className="growth-themes-eyebrow">{isGeneralMode ? 'MODE GÉNÉRAL · ENSEIGNEMENT AU CENTRE' : 'PARCOURS THÉMATIQUE · EXTRAITS ILLUSTRATIFS'}</span><h3 id="growth-themes-title">Philosophie &amp; développement personnel</h3><p>{isGeneralMode ? 'Des réflexions autonomes, écrites pour transmettre une idée utile et nuancée. Le montage pourra puiser dans plusieurs anime ; aucune série ne fixe les limites du propos.' : `Des réflexions inspirées par les grands thèmes de ${anime.title}. Les extraits accompagnent le propos sans dépendre d’une scène, citation ou d’un épisode précis.`}</p></div>
+              <div className="growth-themes-heading"><span className="growth-themes-eyebrow">PARCOURS PHILOSOPHIE · ENSEIGNEMENT AU CENTRE</span><h3 id="growth-themes-title">Philosophie &amp; développement personnel</h3><p>Des réflexions autonomes, écrites pour transmettre une idée utile et nuancée. Les extraits accompagnent le propos sans dépendre d’une œuvre ou d’une scène précise.</p></div>
               <div className="growth-themes-grid">{PERSONAL_GROWTH_THEMES.map((theme, index) => <button type="button" key={theme.id} className={`growth-theme-card ${editorialTheme === theme.id ? 'is-selected' : ''}`} onClick={() => void makeThematicScript(theme)} disabled={busy || renderingVideo} aria-pressed={editorialTheme === theme.id}>
                 <span className="growth-theme-number">RÉFLEXION 0{index + 1}</span><strong>{theme.title}</strong><span className="growth-theme-description">{theme.description}</span><span className="growth-theme-action">Générer cette réflexion <Icon name="arrow" size={14}/></span>
               </button>)}</div>
-              <small className="growth-themes-note">{isGeneralMode ? 'La leçon doit rester complète sans connaître d’anime. Les extraits variés sont uniquement illustratifs ; aucune scène, citation ou épisode précis n’est inventé.' : 'Le script distingue les interprétations des faits canoniques et n’invente pas de références exactes.'}</small>
+              <small className="growth-themes-note">La leçon reste complète sans connaître d’anime. Les extraits variés sont uniquement illustratifs ; aucune scène, citation ou épisode précis n’est inventé.</small>
             </section>
           </>}
-          {scriptReady && <><div className="script-meta"><span>{isGeneralMode ? 'ENSEIGNEMENT · ANIME VARIÉS EN ILLUSTRATION' : anime.title}</span><span>{wordCount} mots · environ {Math.round(wordCount / (DEFAULT_NARRATION_WPM / 60))} s / {targetDurationSeconds} s visées</span></div><textarea className="wizard-script" aria-label="Script vidéo" value={script} onChange={(event) => editScript(event.target.value)} disabled={busy || renderingVideo}/><button className="main-action" disabled={busy || renderingVideo} onClick={validateScript}>Valider le script et continuer <Icon name="arrow"/></button></>}
+          {scriptReady && <><div className="script-meta"><span>PHILOSOPHIE · DÉVELOPPEMENT PERSONNEL</span><span>{wordCount} mots · environ {Math.round(wordCount / (DEFAULT_NARRATION_WPM / 60))} s / {targetDurationSeconds} s visées</span></div><textarea className="wizard-script" aria-label="Script vidéo" value={script} onChange={(event) => editScript(event.target.value)} disabled={busy || renderingVideo}/><button className="main-action" disabled={busy || renderingVideo} onClick={validateScript}>Valider le script et continuer <Icon name="arrow"/></button></>}
         </section>
         {scriptValidated && <section id="production-step-voice" className={`wizard-step ${wizardStep === 'voice' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 02 / VOIX OFF</span><h2>Préparer et lisser la voix off</h2>
           <p className="step-intro">La durée audio réelle est mesurée. Si le débit vocal est rapide, le texte est complété et resynthétisé ; le rendu reste bloqué tant que la voix ne couvre pas au moins {targetDurationSeconds - 10} secondes. Les petits blancs sont raccourcis prudemment sans couper les mots.</p>
           {!scriptReady && <p className="step-note">Générez d’abord le script à l’étape 1.</p>}
-          <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={selectedVoiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{VOICE_PROVIDER_OPTIONS.map((option) => <option value={option.id} key={option.id}>{option.id === 'gemini' && philosophyMode ? 'Gemini TTS (Puck · upbeat)' : option.label}</option>)}</select></label><button className="voice-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying ? 'pause' : 'play'}/> {voicePlaying ? 'Pause' : voicePaused ? 'Reprendre' : 'Écouter'}</button><span>Anglais · {wordCount} mots</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); }} preload="auto" /></div>
+          <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={selectedVoiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{VOICE_PROVIDER_OPTIONS.map((option) => <option value={option.id} key={option.id}>{option.id === 'gemini' && philosophyMode ? 'Gemini TTS (Puck · upbeat)' : option.label}</option>)}</select></label><button className="voice-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying ? 'pause' : 'play'}/> {voicePlaying ? 'Pause' : voicePaused ? 'Reprendre' : 'Écouter'}</button><span>Anglais · {wordCount} mots</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onLoadedMetadata={(event) => setVoiceDuration(Number(event.currentTarget.duration) || 0)} onTimeUpdate={(event) => setVoicePosition(Number(event.currentTarget.currentTime) || 0)} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); setVoicePosition(0); }} preload="auto" /></div><div className="inline-task-log" aria-live="polite">{taskLogs.filter((task) => task.label === 'Traitement de la demande').slice(0, 1).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : 'Terminé'}</small></div>)}</div>{voiceReady && <div className="voice-timeline" aria-label="Timeline de la voix off"><div className="voice-timeline-head"><b>Timeline voix off</b><span>{voicePosition.toFixed(1)} s / {(voiceDuration || voiceTimeline.at(-1)?.end || 0).toFixed(1)} s</span></div><input type="range" min="0" max={voiceDuration || voiceTimeline.at(-1)?.end || 1} step="0.01" value={Math.min(voicePosition, voiceDuration || voiceTimeline.at(-1)?.end || 1)} onChange={(event) => { const next = Number(event.target.value); setVoicePosition(next); if (voiceAudioRef.current) voiceAudioRef.current.currentTime = next; }} aria-label="Naviguer dans la voix off"/><div className="voice-timeline-scenes">{voiceTimeline.map((segment, index) => <button type="button" key={`${segment.start}-${index}`} onClick={() => { if (voiceAudioRef.current) voiceAudioRef.current.currentTime = segment.start; setVoicePosition(segment.start); }} className={voicePosition >= segment.start && voicePosition < segment.end ? 'is-active' : ''}><span>0{index + 1}</span><small>{segment.text}</small></button>)}</div></div>}
           {philosophyMode && <p className="step-note">Google TTS est sélectionné par défaut en philosophie. Les quatre options restent disponibles ; vous pouvez choisir Gemini TTS (Puck) ou Aura-2 à la place. Puck est une voix TTS préconstruite décrite comme « upbeat » ; le style lui demande un registre médian, moins grave. Orbit n’étant pas une voix préconstruite de l’API TTS, Puck est utilisé comme alternative disponible. Le mode Automatique choisit Gemini puis Aura-2. Le script reste original, sans imitation de la voix de référence.</p>}
           {voiceReady && <button className="main-action" onClick={validateVoice} disabled={busy}>Valider la voix et continuer <Icon name="arrow"/></button>}
         </section>}
@@ -2028,7 +2025,7 @@ function App() {
           <p className="step-intro">La musique est mixée sous la voix, boucle si nécessaire et s’atténue avant la fin de la narration. Le curseur s’applique aux rendus local et GitHub Actions.</p>
           <label className="music-control">Niveau de la musique de fond <span>{Math.round(renderMusicVolume * 100)} %</span><input type="range" min="0" max="20" step="1" value={Math.round(renderMusicVolume * 100)} onChange={(event) => setMusicVolume(Number(event.target.value) / 100)} aria-label="Volume de la musique de fond" /></label>
           {!videoUrl && <><p className="step-note">Le rendu local continue même si vous changez d’onglet grâce à une horloge d’arrière-plan et à des frames canvas explicites. Pour lancer le rendu sans garder cette page ouverte, utilisez GitHub Actions, exécuté sur un serveur indépendant.</p><button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? `Rendu serveur${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : '…'}` : 'Rendre en arrière-plan · GitHub Actions'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>Rendu local · arrière-plan autorisé</button></>}
-          {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(renderMusicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><div className="render-versions" aria-label="Versions des rendus"><b>Versions comparables</b>{(generationHistory.find((entry) => entry.id === activeGenerationId.current)?.renderVersions || []).map((version, index) => <div className="render-version" key={version.id}><span>{version.kind === 'github' ? 'GitHub' : 'Local'} · v{index + 1}</span><small>{version.status === 'completed' ? 'Terminée' : version.status === 'running' ? 'En cours…' : 'Échec'}</small>{historyVideoUrls[version.id] && <video controls src={historyVideoUrls[version.id]} />}</div>)}</div><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a><div className="render-actions"><button type="button" className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? 'Rendu GitHub en cours…' : 'Refaire le rendu · GitHub Actions'} <Icon name="refresh"/></button><button type="button" className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? 'Rendu local en cours…' : 'Refaire le rendu local'} <Icon name="refresh"/></button></div><p className="step-note">Vous pouvez modifier ou remplacer les extraits, ajuster la musique, puis relancer l’un ou l’autre rendu.</p>
+          {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(renderMusicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><div className="render-versions" aria-label="Versions des rendus"><b>Versions comparables</b>{(generationHistory.find((entry) => entry.id === activeGenerationId.current)?.renderVersions || []).map((version, index) => <div className="render-version" key={version.id}><span>{version.kind === 'github' ? 'GitHub' : 'Local'} · v{index + 1}</span><small>{version.status === 'completed' ? 'Terminée' : version.status === 'running' ? 'En cours…' : 'Échec'}</small>{historyVideoUrls[version.id] && <><video controls src={historyVideoUrls[version.id]} /><a className="version-download" href={historyVideoUrls[version.id]} download={`forumforge-${version.kind}-version-${index + 1}.mp4`}>Télécharger cette version</a></>}</div>)}</div><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a><div className="render-actions"><button type="button" className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? 'Rendu GitHub en cours…' : 'Refaire le rendu · GitHub Actions'} <Icon name="refresh"/></button><button type="button" className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? 'Rendu local en cours…' : 'Refaire le rendu local'} <Icon name="refresh"/></button></div><div className="inline-task-log" aria-live="polite" aria-label="Tâches des rendus">{taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'completed' ? 'Terminé' : 'Échec'}</small></div>)}</div><p className="step-note">Vous pouvez modifier ou remplacer les extraits, ajuster la musique, puis relancer l’un ou l’autre rendu.</p>
           </> : <p className="step-note">La vidéo finale s’affichera ici après le rendu.</p>}
         </section>}
       </div>}

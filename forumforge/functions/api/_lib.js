@@ -63,6 +63,26 @@ export function sortArticlesNewestFirst(sources = []) {
   return [...sources].sort((left, right) => articleTimestamp(right) - articleTimestamp(left));
 }
 
+export async function searchPhilosophyArticles(query, apiKey, fetchImpl = fetch) {
+  const base = String(query || '').trim();
+  const variants = [
+    { query: base || 'philosophy personal development reflection ideas', topic: 'general' },
+    { query: `${base || 'personal development'} psychology philosophy practical reflection`, topic: 'general' },
+    { query: `${base || 'life lessons'} meaning resilience habits self knowledge essay`, topic: 'general' },
+  ];
+  const attempts = await Promise.allSettled(variants.map((variant) => tavilySearch(variant.query, apiKey, fetchImpl, variant)));
+  const successful = attempts.filter((attempt) => attempt.status === 'fulfilled');
+  if (!successful.length) throw attempts[0].reason || new Error('Recherche Tavily indisponible.');
+  const unique = new Map();
+  for (const attempt of successful) for (const source of attempt.value) {
+    if (source.type !== 'Article' && source.type !== 'Blog') continue;
+    let canonicalUrl = source.url;
+    try { const parsed = new URL(source.url); parsed.hash = ''; parsed.search = ''; parsed.pathname = parsed.pathname.replace(/\/+$/, '') || '/'; canonicalUrl = parsed.href.toLocaleLowerCase(); } catch {}
+    if (!unique.has(canonicalUrl)) unique.set(canonicalUrl, { ...source, anime: 'Anime mixte', type: 'Article' });
+  }
+  return sortArticlesNewestFirst([...unique.values()]).slice(0, 60).map((source) => ({ ...source, id: articleIdFromUrl(source.url) }));
+}
+
 export async function searchAnimeArticles(query, requestedAnime, apiKey, fetchImpl = fetch) {
   const anime = String(requestedAnime || '').trim();
   if (!anime) throw new Error('Choisissez un anime avant de rechercher des articles.');
