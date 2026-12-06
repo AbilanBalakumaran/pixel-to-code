@@ -12,7 +12,11 @@ const GROQ_MAX_INPUT_CHARACTERS = 200;
 async function providerError(response, label) {
   const payload = await response.json().catch(() => ({}));
   const message = String(payload?.error?.message || '').replace(/[\r\n]+/g, ' ').slice(0, 300);
-  const error = new Error(`${label} ${response.status}${message ? ` : ${message}` : ''}`);
+  const groqTermsRequired = label === 'Groq Orpheus TTS' && /requires terms acceptance|accept the terms/i.test(message);
+  const detail = groqTermsRequired
+    ? 'Un administrateur de l’organisation doit d’abord accepter les conditions de Groq Orpheus : https://console.groq.com/playground?model=canopylabs%2Forpheus-v1-english'
+    : `${label} ${response.status}${message ? ` : ${message}` : ''}`;
+  const error = new Error(detail);
   error.status = response.status;
   return error;
 }

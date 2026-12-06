@@ -287,6 +287,19 @@ test('Groq Orpheus uses a male voice and a supported vocal direction in philosop
   assertPhilosophyHeaders(response, 'groq-orpheus-troy', 'troy');
 });
 
+test('Groq Orpheus terms-acceptance errors explain the required administrator action in French', async () => {
+  const response = await withFetch(async () => Response.json({
+    error: { message: 'The model canopylabs/orpheus-v1-english requires terms acceptance. Please have the org admin accept the terms.' },
+  }, { status: 400 }), () => voice({
+    request: request({ contentMode: 'series', provider: 'groq-orpheus-austin' }),
+    env: { GROQ_API_KEY: 'groq-key' },
+  }));
+  assert.equal(response.status, 400);
+  const payload = await response.json();
+  assert.match(payload.detail, /administrateur de l’organisation doit d’abord accepter les conditions/);
+  assert.match(payload.detail, /console\.groq\.com\/playground\?model=/);
+});
+
 test('Groq female voices are rejected for philosophy and missing Groq configuration returns 503', async () => {
   const female = await withFetch(noFetch, () => voice({ request: request({ editorialTheme: 'discipline', provider: 'groq-orpheus-hannah' }), env: { GROQ_API_KEY: 'groq-key' } }));
   assert.equal(female.status, 400);
