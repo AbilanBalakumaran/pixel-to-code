@@ -47,17 +47,32 @@ body,
 }
 
 @media (max-width: 860px) {
+  html,
+  body,
+  #root {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
   .workspace-shell {
     background: #000 !important;
+    display: flex;
+    height: 100dvh;
+    min-height: 0;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 0 0 0 !important;
   }
   .workspace-shell > .wizard-header {
-    position: sticky;
-    z-index: 30;
-    top: 0;
+    position: relative;
+    z-index: 1;
+    order: 0;
     display: flex;
-    height: 58px;
-    min-height: 58px;
-    padding: 0 16px;
+    height: auto;
+    min-height: 0;
+    flex: none;
+    justify-content: center;
+    padding: env(safe-area-inset-top, 0px) 16px 0;
     background: #000;
     border-bottom: 1px solid #222;
   }
@@ -65,10 +80,11 @@ body,
     display: flex !important;
     visibility: visible !important;
     gap: 9px;
+    min-height: 50px;
   }
   .workspace-shell > .wizard-header .brand .autopod-brand-icon {
-    width: 30px;
-    height: 30px;
+    width: 36px;
+    height: 36px;
   }
   .workspace-shell > .wizard-header .brand strong {
     color: #f5f5f5;
@@ -82,12 +98,37 @@ body,
   .workspace-shell > .wizard-header:has(.history-project-back) .wizard-header-actions {
     display: flex !important;
   }
+  .workspace-shell > .wizard-header:has(.history-project-back) {
+    justify-content: space-between;
+  }
   .workspace-shell > .wizard-header .history-project-back {
     display: inline-flex !important;
   }
+  .workspace-shell > :is(.wizard-main, .article-suggestions-page, .history-page, .logs-page, .crm-page) {
+    order: 0;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  .workspace-shell .history-page { padding-right: 16px; padding-left: 16px; }
+  .workspace-shell .logs-page { padding-top: 24px; }
+  .workspace-shell .crm-page { padding-top: 24px; }
   .app-bottom-nav {
+    position: static;
+    inset: auto;
+    order: 1;
+    flex: none;
+    height: 40px;
+    min-height: 40px;
+    padding: 0 8px min(env(safe-area-inset-bottom, 0px), 24px);
     background: #000 !important;
     border-top-color: #242424;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
   .app-bottom-link {
     gap: 0;
