@@ -46,7 +46,15 @@ const GROWTH_THEME_SOURCE = { label: 'Dry Creek Wrangler School · YouTube', url
 const formatVideoDuration = (seconds) => seconds < 60 ? `${seconds} secondes`
   : seconds % 60 === 0 ? `${seconds / 60} ${seconds === 60 ? 'minute' : 'minutes'}`
     : `${Math.floor(seconds / 60)} min ${seconds % 60}`;
-const DEMO_SOURCES = [];
+const DEFAULT_ARTICLE_SOURCES = [
+  { id: 'default-discipline', type: 'Article', title: 'La discipline commence quand la motivation disparaît', domain: 'ForumForge', date: 'Suggestion par défaut', excerpt: 'Construire un système de petites actions répétables, reprendre après un jour manqué et progresser sans se punir.', url: 'https://forumforge.pages.dev/' },
+  { id: 'default-courage', type: 'Article', title: 'Agir malgré la peur avec une méthode simple', domain: 'ForumForge', date: 'Suggestion par défaut', excerpt: 'Faire la différence entre courage et absence de peur, puis choisir un prochain pas concret et raisonnable.', url: 'https://forumforge.pages.dev/' },
+  { id: 'default-procrastination', type: 'Article', title: 'Réduire la procrastination en diminuant la première étape', domain: 'ForumForge', date: 'Suggestion par défaut', excerpt: 'Clarifier la tâche, réduire la friction et commencer par deux minutes plutôt que d’attendre le moment parfait.', url: 'https://forumforge.pages.dev/' },
+  { id: 'default-self-worth', type: 'Article', title: 'Ne pas laisser un résultat décider de sa valeur', domain: 'ForumForge', date: 'Suggestion par défaut', excerpt: 'Transformer l’échec en information, revoir sa stratégie et protéger son estime de soi pendant l’apprentissage.', url: 'https://forumforge.pages.dev/' },
+  { id: 'default-attention', type: 'Article', title: 'Reprendre le contrôle de son attention au quotidien', domain: 'ForumForge', date: 'Suggestion par défaut', excerpt: 'Observer ce qui disperse l’attention, choisir une priorité et créer un environnement qui facilite l’action.', url: 'https://forumforge.pages.dev/' },
+  { id: 'default-solitude', type: 'Article', title: 'Apprendre à être seul sans se couper des autres', domain: 'ForumForge', date: 'Suggestion par défaut', excerpt: 'Distinguer solitude choisie et isolement, puis retrouver une relation plus calme avec sa propre présence.', url: 'https://forumforge.pages.dev/' },
+];
+const DEMO_SOURCES = DEFAULT_ARTICLE_SOURCES;
 
 const DEMO_ANALYSIS = {
   angle: 'Ce n’est pas seulement une querelle sur la fin : c’est un conflit entre deux façons de mesurer la cohérence d’une histoire.',
@@ -2063,14 +2071,16 @@ function App() {
         return true;
       }).slice(0, ARTICLE_RESULT_LIMIT);
       if (unique.length || !background) {
-        setSources(unique);
-        setSelectedIds(new Set(unique.map((source) => source.id)));
+        const nextSources = unique.length ? unique : DEFAULT_ARTICLE_SOURCES;
+        setSources(nextSources);
+        setSelectedIds(new Set(nextSources.map((source) => source.id)));
       }
       if (!background) setSourcePage(1);
       setThemePage(1);
       const updatedAt = data.updatedAt || new Date().toISOString();
       setSourceUpdatedAt(updatedAt);
-      setSourceStatus(data.warning ? `${unique.length} proposition${unique.length > 1 ? 's' : ''} · ${data.warning}` : `${unique.length} proposition${unique.length > 1 ? 's' : ''} · actualisé le ${new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(updatedAt))}`);
+      const displayedCount = unique.length || DEFAULT_ARTICLE_SOURCES.length;
+      setSourceStatus(data.warning ? `${displayedCount} proposition${displayedCount > 1 ? 's' : ''} · ${data.warning}` : `${displayedCount} proposition${displayedCount > 1 ? 's' : ''} · actualisé le ${new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(updatedAt))}`);
       if (!silent) notify(unique.length ? `Recherche terminée · ${unique.length} réflexion${unique.length > 1 ? 's' : ''} affichée${unique.length > 1 ? 's' : ''}.` : 'Aucune réflexion pertinente trouvée. Vous pouvez relancer la recherche.');
     } catch (error) {
       if (requestEpoch === sourceSearchEpoch.current) {
