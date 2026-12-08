@@ -383,3 +383,81 @@
     transform: none;
   }
 }
+
+/* Suggestions follow the AutoShort rhythm: short intro, action, then a compact feed. */
+.article-suggestions-page {
+  padding-top: 32px;
+  padding-bottom: 70px;
+}
+.article-suggestions-heading {
+  align-items: flex-start;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.article-suggestions-heading p {
+  max-width: 720px;
+  font-size: 14px;
+}
+.article-suggestions-heading .main-action {
+  display: inline-flex;
+  width: fit-content;
+  min-height: 36px;
+  padding: 0 13px;
+}
+.article-suggestions-list {
+  display: grid;
+  gap: 8px;
+}
+.article-suggestions-toolbar {
+  min-height: 42px;
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+.article-suggestion-card {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #161616;
+}
+.article-suggestion-card h2 {
+  margin: 0 0 3px;
+  font-size: 14px;
+  line-height: 1.35;
+  letter-spacing: -.02em;
+}
+.article-suggestion-meta {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--yellow);
+  font: 9px var(--mono);
+}
+.article-suggestion-card p {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.article-suggestion-card .secondary-action {
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 10px;
+}
+
+@media (max-width: 860px) {
+  .workspace-shell .article-suggestions-page {
+    padding: 16px 12px 48px;
+  }
+  .workspace-shell .article-suggestion-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .workspace-shell .article-suggestion-card .secondary-action {
+    width: fit-content;
+  }
+}

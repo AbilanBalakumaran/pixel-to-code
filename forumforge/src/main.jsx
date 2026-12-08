@@ -243,7 +243,7 @@ function ArticleSuggestions({ sources, sourceStatus, sourceRefreshing, busy, onR
       <div className="article-suggestions-toolbar"><span>{sourceStatus || `${sources.length} suggestion${sources.length > 1 ? 's' : ''}`}</span><small>Les articles sont triés du plus récent au plus ancien.</small></div>
       {!visibleSources.length && <p className="article-empty-state">{sourceRefreshing ? 'Recherche d’articles en cours…' : 'Aucune suggestion disponible. Actualisez la recherche pour réessayer.'}</p>}
       {visibleSources.map((source) => <article className="article-suggestion-card" key={source.id || source.url}>
-        <div><span className="article-suggestion-meta">{source.domain || 'Article'} · {source.date || 'date inconnue'}</span><h2>{source.title}</h2><p>{source.excerpt || 'Ouvrez cet article pour construire une réflexion originale.'}</p></div>
+        <div><h2>{source.title}</h2><span className="article-suggestion-meta">{source.domain || 'Article'} · {source.date || 'date inconnue'}</span><p>{source.excerpt || 'Ouvrez cet article pour construire une réflexion originale.'}</p></div>
         <button type="button" className="secondary-action" onClick={() => onSelect(source)} disabled={busy}>Utiliser cet article <Icon name="arrow" size={15}/></button>
       </article>)}
       {pageCount > 1 && <nav className="article-pagination" aria-label="Pages des suggestions d’articles"><button type="button" onClick={() => setPage((current) => Math.max(1, current - 1))} disabled={page === 1}>Précédent</button><span>Page {page} / {pageCount}</span><button type="button" onClick={() => setPage((current) => Math.min(pageCount, current + 1))} disabled={page === pageCount}>Suivant</button></nav>}
