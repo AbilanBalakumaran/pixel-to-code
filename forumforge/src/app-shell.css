@@ -278,3 +278,12 @@
     padding-right: var(--workspace-inline-pad);
   }
 }
+
+/* The production workspace must remain scrollable while the sidebar stays fixed. */
+.workspace-shell {
+  height: 100vh;
+  min-height: 100vh;
+  overflow-x: clip;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
