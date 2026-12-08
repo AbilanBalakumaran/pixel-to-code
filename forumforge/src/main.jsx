@@ -976,7 +976,6 @@ function App() {
   }
 
   function navigateTo(nextView) {
-    if (nextView === 'studio' && historyProjectOpen) resetRestoredProject();
     if (nextView === 'settings') setSettingsSection('');
     setView(nextView);
   }
