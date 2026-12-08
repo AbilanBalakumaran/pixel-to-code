@@ -236,7 +236,7 @@ function ArticleSuggestions({ sources, sourceStatus, sourceRefreshing, busy, onR
 
   return <main className="article-suggestions-page">
     <div className="article-suggestions-heading">
-      <div><span className="kicker">SOURCES ÉDITORIALES · LOCAL</span><h1>Suggestions d’articles</h1><p>Parcourez les articles récents pour trouver une idée, puis ouvrez-la directement dans l’éditeur de script.</p></div>
+      <div><h1>Suggestions d’articles</h1><p>Dernières discussions anime/manga : ouvre un sujet, puis transforme ses idées en vidéo en un clic.</p></div>
       <button type="button" className="main-action" onClick={onRefresh} disabled={sourceRefreshing || busy}>{sourceRefreshing ? 'Actualisation…' : 'Actualiser les suggestions'} <Icon name="refresh" size={15}/></button>
     </div>
     <section className="article-suggestions-list" aria-label="Suggestions d’articles">
@@ -2235,7 +2235,7 @@ function App() {
     <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>ForumForge</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('studio')}>← Accueil</button><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique</button></div></header>
     <main className="logs-page">
-      <div className="logs-heading"><span className="kicker">DIAGNOSTIC LOCAL · {debugLogs.length} ÉVÉNEMENTS</span><h1>Logs de production</h1><p>Ces informations servent à identifier pourquoi une recherche d’images échoue. Les clés Tavily et Gemini ne sont jamais enregistrées. Lancez une recherche, puis téléchargez ce fichier et envoyez-le avec le message d’erreur.</p><div className="logs-actions"><button type="button" className="main-action" onClick={downloadDebugLogs} disabled={!debugLogs.length}>Télécharger les logs</button><button type="button" className="secondary-action" onClick={clearDebugLogs} disabled={!debugLogs.length}>Effacer</button></div></div>
+      <div className="logs-heading"><h1>Logs de production</h1><p>Ces logs aident à comprendre les erreurs de génération.</p><div className="logs-actions"><button type="button" className="main-action" onClick={downloadDebugLogs} disabled={!debugLogs.length}>Télécharger les logs</button><button type="button" className="secondary-action" onClick={clearDebugLogs} disabled={!debugLogs.length}>Effacer</button></div></div>
       {!debugLogs.length ? <section className="logs-empty"><Icon name="settings" size={28}/><h2>Aucun événement pour le moment</h2><p>Retournez au studio, relancez la recherche d’images, puis revenez ici.</p></section> : <section className="logs-list" aria-label="Événements de diagnostic">{[...debugLogs].reverse().map((entry) => <article className={`log-entry log-${entry.level}`} key={entry.id}><div className="log-entry-top"><span className="log-level">{entry.level.toUpperCase()}</span><time dateTime={entry.at}>{new Date(entry.at).toLocaleString('fr-FR')}</time><b>{entry.event}</b></div><pre>{JSON.stringify(entry.details || {}, null, 2)}</pre></article>)}</section>}
     </main>
     {toast && <div className="toast">{toast}</div>}
@@ -2244,8 +2244,8 @@ function App() {
     <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>ForumForge</strong></div><button type="button" className="back-link" onClick={() => setView('studio')}>← Accueil</button></header>
     <main className="history-page">
-      <div className="history-page-heading"><span className="kicker">ARCHIVE LOCALE · {generationHistory.length} / 15</span><h1>Historique</h1><p>Retrouvez vos projets et ouvrez une production sans quitter cet espace.</p></div>
-      {!generationHistory.length ? <section className="history-empty-state"><span className="history-welcome-mark">FF/</span><h2>Aucun projet pour le moment</h2><p>Validez un script depuis l’Accueil pour créer votre première production.</p><button type="button" className="main-action" onClick={() => setView('studio')}>← Accueil</button></section> : <section className="history-project-grid" aria-label="Projets archivés">
+      <div className="history-page-heading"><h1>Historique</h1><p>Tes générations précédentes, gardées dans ce navigateur (pas besoin de tout stocker sur ton téléphone).</p></div>
+      {!generationHistory.length ? <section className="history-empty-state"><span className="history-welcome-mark">FF/</span><h2>Aucune génération sauvegardée pour l’instant.</h2><button type="button" className="main-action" onClick={() => setView('studio')}>← Accueil</button></section> : <section className="history-project-grid" aria-label="Projets archivés">
         {generationHistory.map((entry) => {
           const snapshot = readProjectSnapshot(entry);
           const date = entry.createdAt ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.createdAt)) : 'Date inconnue';
