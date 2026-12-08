@@ -243,6 +243,13 @@ body,
     padding: var(--mobile-page-top) var(--mobile-inline) var(--mobile-page-bottom);
   }
 
+  .workspace-shell > .wizard-main {
+    padding-top: calc(var(--mobile-page-top) / 2);
+    padding-right: calc(var(--mobile-inline) / 2);
+    padding-bottom: calc(var(--mobile-page-bottom) / 2);
+    padding-left: calc(var(--mobile-inline) / 2);
+  }
+
   .app-bottom-nav {
     height: calc(var(--mobile-nav-height) + min(env(safe-area-inset-bottom, 0px), 24px));
     min-height: calc(var(--mobile-nav-height) + min(env(safe-area-inset-bottom, 0px), 24px));
