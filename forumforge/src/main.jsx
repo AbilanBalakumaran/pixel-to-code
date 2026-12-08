@@ -227,7 +227,7 @@ function CRMWorkspace({ contacts, onAddContact, onStageChange, onRemove }) {
   </main>;
 }
 
-function ArticleSuggestions({ sources, sourceStatus, sourceRefreshing, sourceProviderMode, busy, onRefresh, onSelect, onSelectFixed }) {
+function ArticleSuggestions({ sources, sourceStatus, sourceRefreshing, sourceProviderMode, busy, onRefresh, onSelectPrompt }) {
   const tavilySources = sourceProviderMode === 'tavily' ? sources.filter((source) => !isDefaultArticleSource(source)) : [];
   return <main className="article-suggestions-page">
     <div className="article-suggestions-heading">
@@ -239,13 +239,13 @@ function ArticleSuggestions({ sources, sourceStatus, sourceRefreshing, sourcePro
       {!tavilySources.length && <p className="article-empty-state" role="status">{sourceRefreshing ? 'Recherche des propositions Tavily en cours…' : sourceStatus || 'Aucune proposition Tavily disponible. Les propositions fixes apparaissent juste en dessous.'}</p>}
       {tavilySources.map((source) => <article className="article-suggestion-card" key={source.id || source.url}>
         <div><h2>{source.title}</h2><span className="article-suggestion-meta">{source.domain || 'Article'} · {source.date || 'date inconnue'}</span><p>{source.excerpt || 'Ouvrez cet article pour construire une réflexion originale.'}</p></div>
-        <button type="button" className="secondary-action" onClick={() => onSelect(source)} disabled={busy}>Utiliser cet article <Icon name="arrow" size={15}/></button>
+        <button type="button" className="secondary-action" onClick={() => onSelectPrompt({ type: 'article', source })} disabled={busy}>Choisir ce prompt <Icon name="arrow" size={15}/></button>
       </article>)}
     </section>
     <section className="fixed-suggestions-block" aria-labelledby="fixed-suggestions-title">
       <div className="fixed-suggestions-grid">{PERSONAL_GROWTH_THEMES.map((theme) => <article className="fixed-suggestion-card" key={theme.id}>
         <span className="fixed-suggestion-label">PROPOSITION FIXE</span><h3>{theme.title}</h3><p>{theme.description}</p>
-        <button type="button" className="secondary-action" onClick={() => onSelectFixed(theme)} disabled={busy}>Utiliser cette proposition <Icon name="arrow" size={15}/></button>
+        <button type="button" className="secondary-action" onClick={() => onSelectPrompt({ type: 'theme', theme })} disabled={busy}>Choisir ce prompt <Icon name="arrow" size={15}/></button>
       </article>)}</div>
     </section>
   </main>;
@@ -306,6 +306,7 @@ function App() {
   const [activeFilters, setActiveFilters] = useState(new Set(['blogs']));
   const [analysis, setAnalysis] = useState(EMPTY_ANALYSIS);
   const [script, setScript] = useState('');
+  const [pendingPrompt, setPendingPrompt] = useState(null);
   const [editorialTheme, setEditorialTheme] = useState('');
   const [contentMode, setContentMode] = useState('general');
   const [stage, setStage] = useState('collect');
@@ -1025,6 +1026,36 @@ function App() {
     setThumbnailImages([]);
     setImageSearchDone(false);
     notify(`Theme “${theme.title}” selected`);
+  }
+
+  function selectSuggestionPrompt(prompt) {
+    if (!prompt || busy || renderingVideo) return;
+    imageEpoch.current += 1;
+    releaseSceneVideoUrls();
+    setPendingPrompt(prompt);
+    setView('studio');
+    setSection('production');
+    setStage('collect');
+    setWizardStep('script');
+    setScriptReady(false);
+    setScriptValidated(false);
+    setVoiceValidated(false);
+    setImagesValidated(false);
+    setVoiceReady(false);
+    setVoiceArchiveSaved(false);
+    setVoiceTimeline([]);
+    setVoicedScript('');
+    setVoiceAudioUrl('');
+    setVideoUrl('');
+    setVideoTitle('');
+    setAnalysis(EMPTY_ANALYSIS);
+    setScript('');
+    setEditorialTheme(prompt.type === 'theme' ? prompt.theme?.id || '' : '');
+    setArticleContext(prompt.type === 'article' ? `${prompt.source?.title || ''}\n${prompt.source?.excerpt || ''}`.trim() : '');
+    setArticleImages([]);
+    setSelectedIds(new Set());
+    setSourceSearchStarted(false);
+    notify(`Prompt sélectionné · choisissez la durée avant de générer le script.`);
   }
 
   function changeAnime(title, manual = true) {
@@ -2303,10 +2334,15 @@ function App() {
       setBusy(false);
     }
   }
+  function generatePendingPrompt() {
+    if (!pendingPrompt) return notify('Choisissez d’abord un prompt dans le menu Suggestions.');
+    if (pendingPrompt.type === 'article') return void makeScript(pendingPrompt.source);
+    return void makeThematicScript(pendingPrompt.theme);
+  }
   if (view === 'crm') return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><button type="button" className="back-link" onClick={() => navigateTo('studio')}>← Accueil</button></header>
-    <ArticleSuggestions sources={orderedSources} sourceStatus={sourceStatus} sourceRefreshing={sourceRefreshing} sourceProviderMode={sourceProviderMode} busy={busy} onRefresh={() => void refreshArticleList({ background: true })} onSelect={(source) => { setView('studio'); void makeScript(source); }} onSelectFixed={(theme) => { setView('studio'); void makeThematicScript(theme); }}/>
+    <ArticleSuggestions sources={orderedSources} sourceStatus={sourceStatus} sourceRefreshing={sourceRefreshing} sourceProviderMode={sourceProviderMode} busy={busy} onRefresh={() => void refreshArticleList({ background: true })} onSelectPrompt={selectSuggestionPrompt}/>
     {toast && <div className="toast">{toast}</div>}
   </div>;
   if (view === 'logs') return <div className="wizard-shell workspace-shell">
@@ -2347,20 +2383,21 @@ function App() {
       {projectReady && <div className="production-sheet">
         <section id="production-step-script" className={`wizard-step ${wizardStep === 'script' ? 'step-current' : ''}`}>
           <p className="step-intro">Écrivez votre script, puis validez-le pour préparer la voix off.</p>
-          {projectReady && sourceSearchStarted && !scriptReady && <div className="article-results" aria-label="Réflexions philosophiques trouvées">
+          {!scriptReady && pendingPrompt && <section className="prompt-duration-panel" aria-labelledby="prompt-duration-title"><span className="kicker">PROMPT SÉLECTIONNÉ</span><h3 id="prompt-duration-title">{pendingPrompt.type === 'article' ? pendingPrompt.source?.title : pendingPrompt.theme?.title}</h3><p>{pendingPrompt.type === 'article' ? (pendingPrompt.source?.excerpt || 'Prompt basé sur une recherche Tavily.') : pendingPrompt.theme?.description}</p><div className="duration-picker"><label htmlFor="target-script-duration">Durée de la voix off</label><select id="target-script-duration" value={targetDurationSeconds} disabled={busy || renderingVideo} onChange={(event) => setTargetDurationSeconds(Number(event.target.value))}>{VIDEO_DURATION_OPTIONS.map((seconds) => <option value={seconds} key={seconds}>{formatVideoDuration(seconds)}</option>)}</select><p>La durée est utilisée maintenant pour générer le nombre de mots adapté au script final.</p></div><button type="button" className="main-action" onClick={generatePendingPrompt} disabled={busy || renderingVideo}>Générer le script pour cette durée <Icon name="arrow" size={15}/></button></section>}
+          {projectReady && sourceSearchStarted && !scriptReady && !pendingPrompt && <div className="article-results" aria-label="Réflexions philosophiques trouvées">
             <div className="article-results-toolbar"><div><span>PROPOSITIONS DE RÉFLEXIONS · PLUS RÉCENT AU PLUS ANCIEN</span><small>{sourceStatus || `${orderedSources.length} réflexion${orderedSources.length > 1 ? 's' : ''}`} · jusqu’à 60 propositions</small></div><button type="button" className="article-refresh" onClick={() => void refreshArticleList({ background: true })} disabled={sourceRefreshing || busy}>{sourceRefreshing ? 'Actualisation…' : 'Actualiser'} <Icon name="refresh" size={14}/></button></div><div className="inline-task-log" aria-live="polite">{taskLogs.filter((task) => task.label === 'Traitement de la demande').slice(0, 1).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : 'Terminé'}</small></div>)}</div>
             {!articlePage.items.length && <p className="article-empty-state" role="status">{sourceRefreshing ? 'Recherche d’articles en cours…' : sourceStatus || 'Aucun article daté disponible. Actualisez la recherche pour réessayer.'} Les thèmes permanents sont séparés ci-dessous et ne représentent pas des articles récents.</p>}
-            {articlePage.items.map((source) => <article key={source.id}><a href={source.url} target="_blank" rel="noreferrer"><b>{source.title}</b><small>{source.domain} · {source.date || 'date inconnue'} · Réflexion · philosophie & développement personnel</small></a><button type="button" onClick={() => makeScript(source)} disabled={busy}>Développer cette réflexion <Icon name="arrow" size={15}/></button></article>)}
+            {articlePage.items.map((source) => <article key={source.id}><a href={source.url} target="_blank" rel="noreferrer"><b>{source.title}</b><small>{source.domain} · {source.date || 'date inconnue'} · Réflexion · philosophie & développement personnel</small></a><button type="button" onClick={() => selectSuggestionPrompt({ type: 'article', source })} disabled={busy}>Choisir ce prompt <Icon name="arrow" size={15}/></button></article>)}
             {articlePage.pageCount > 1 && <nav className="article-pagination" aria-label="Pages des propositions d’articles"><button type="button" onClick={() => setSourcePage((page) => Math.max(1, page - 1))} disabled={articlePage.page === 1}>Précédent</button>{Array.from({ length: articlePage.pageCount }, (_, index) => index + 1).map((page) => <button type="button" key={page} aria-current={page === articlePage.page ? 'page' : undefined} className={page === articlePage.page ? 'current' : ''} onClick={() => setSourcePage(page)}>{page}</button>)}<span>Page {articlePage.page} / {articlePage.pageCount}</span><button type="button" onClick={() => setSourcePage((page) => Math.min(articlePage.pageCount, page + 1))} disabled={articlePage.page === articlePage.pageCount}>Suivant</button></nav>}
           </div>}
-          {!scriptReady && <>
+          {!scriptReady && !pendingPrompt && <>
             <section className="growth-themes" aria-label="Thèmes de scripts de philosophie et développement personnel">
               <div className="growth-themes-heading"><span className="growth-themes-eyebrow">ARTICLES RÉCENTS · DU PLUS RÉCENT AU PLUS ANCIEN</span><p>Chaque carte ci-dessous correspond à un article trouvé. Sa date de publication et sa source sont affichées sur la carte.</p></div>
               <div className="growth-themes-grid">{visibleGrowthThemes.map((theme, index) => <article key={theme.id} className={`growth-theme-card ${editorialTheme === theme.id ? 'is-selected' : ''}`}>
-                <span className="growth-theme-number">ARTICLE · {String((themePage - 1) * THEME_PAGE_SIZE + index + 1).padStart(2, '0')}</span><span className="growth-theme-copy"><strong>{theme.title}</strong><small>{(theme.excerpt || 'Article sélectionné pour inspirer une réflexion originale.').slice(0, 220)}</small></span><a className="growth-theme-source" href={theme.articleSource.url} target="_blank" rel="noreferrer"><span>Source · {theme.articleSource.domain || 'article'}</span><strong className="growth-theme-date">Publié le {theme.articleSource.date || 'date inconnue'}</strong></a><button type="button" className="growth-theme-action" onClick={() => void makeScript(theme.articleSource)} disabled={busy || renderingVideo} aria-pressed={editorialTheme === theme.id}>Générer <Icon name="arrow" size={14}/></button>
+                <span className="growth-theme-number">ARTICLE · {String((themePage - 1) * THEME_PAGE_SIZE + index + 1).padStart(2, '0')}</span><span className="growth-theme-copy"><strong>{theme.title}</strong><small>{(theme.excerpt || 'Article sélectionné pour inspirer une réflexion originale.').slice(0, 220)}</small></span><a className="growth-theme-source" href={theme.articleSource.url} target="_blank" rel="noreferrer"><span>Source · {theme.articleSource.domain || 'article'}</span><strong className="growth-theme-date">Publié le {theme.articleSource.date || 'date inconnue'}</strong></a><button type="button" className="growth-theme-action" onClick={() => selectSuggestionPrompt({ type: 'article', source: theme.articleSource })} disabled={busy || renderingVideo} aria-pressed={pendingPrompt?.source?.id === theme.articleSource.id}>Choisir <Icon name="arrow" size={14}/></button>
               </article>)}</div>
               {themePageCount > 1 && <nav className="article-pagination theme-pagination" aria-label="Pages des articles récents"><button type="button" onClick={() => setThemePage((page) => Math.max(1, page - 1))} disabled={themePage === 1}>Précédent</button>{Array.from({ length: themePageCount }, (_, index) => index + 1).map((page) => <button type="button" key={page} aria-current={page === themePage ? 'page' : undefined} className={page === themePage ? 'current' : ''} onClick={() => setThemePage(page)}>{page}</button>)}<span>Page {themePage} / {themePageCount}</span><button type="button" onClick={() => setThemePage((page) => Math.min(themePageCount, page + 1))} disabled={themePage === themePageCount}>Suivant</button></nav>}
-              <details className="evergreen-theme-details"><summary>Thèmes permanents — sans article ni date de publication</summary><div className="growth-themes-grid">{PERSONAL_GROWTH_THEMES.map((theme) => <article key={theme.id} className={`growth-theme-card ${editorialTheme === theme.id ? 'is-selected' : ''}`}><span className="growth-theme-number">THÈME PERMANENT</span><span className="growth-theme-copy"><strong>{theme.title}</strong><small>{theme.description}</small></span><span className="growth-theme-source">Sujet éditorial — pas une publication d’actualité</span><button type="button" className="growth-theme-action" onClick={() => void makeThematicScript(theme)} disabled={busy || renderingVideo} aria-pressed={editorialTheme === theme.id}>Générer <Icon name="arrow" size={14}/></button></article>)}</div></details>
+              <details className="evergreen-theme-details"><summary>Thèmes permanents — sans article ni date de publication</summary><div className="growth-themes-grid">{PERSONAL_GROWTH_THEMES.map((theme) => <article key={theme.id} className={`growth-theme-card ${editorialTheme === theme.id ? 'is-selected' : ''}`}><span className="growth-theme-number">THÈME PERMANENT</span><span className="growth-theme-copy"><strong>{theme.title}</strong><small>{theme.description}</small></span><span className="growth-theme-source">Sujet éditorial — pas une publication d’actualité</span><button type="button" className="growth-theme-action" onClick={() => selectSuggestionPrompt({ type: 'theme', theme })} disabled={busy || renderingVideo} aria-pressed={pendingPrompt?.theme?.id === theme.id}>Choisir <Icon name="arrow" size={14}/></button></article>)}</div></details>
               <small className="growth-themes-note">La leçon reste complète sans connaître d’anime. Les extraits variés sont uniquement illustratifs ; aucune scène, citation ou épisode précis n’est inventé.</small>
             </section>
           </>}
@@ -2370,7 +2407,7 @@ function App() {
           <span className="kicker">VOIX OFF</span><h2>Préparer et lisser la voix off</h2>
           <p className="step-intro">La durée audio réelle est mesurée. Si le débit vocal est rapide, le texte est complété et resynthétisé ; le rendu reste bloqué tant que la voix ne couvre pas au moins {targetDurationSeconds - 10} secondes. Les petits blancs sont raccourcis prudemment sans couper les mots.</p>
           {!scriptReady && <p className="step-note">Générez d’abord le script à l’étape 1.</p>}
-          <div className="voice-settings-panel"><div className="duration-picker"><label htmlFor="target-video-duration">Durée cible de la vidéo</label><select id="target-video-duration" value={targetDurationSeconds} disabled={busy || renderingVideo} onChange={(event) => setTargetDurationSeconds(Number(event.target.value))}>{VIDEO_DURATION_OPTIONS.map((seconds) => <option value={seconds} key={seconds}>{formatVideoDuration(seconds)}</option>)}</select><p>Choisissez-la avant de générer la voix off. La voix off devra couvrir au moins {targetDurationSeconds - 10} secondes ; le texte sera complété et l’audio mesuré avant d’autoriser le rendu.</p></div>
+          <div className="voice-settings-panel"><div className="duration-picker"><label htmlFor="target-video-duration">Durée cible de la vidéo</label><select id="target-video-duration" value={targetDurationSeconds} disabled={busy || renderingVideo || scriptReady} onChange={(event) => setTargetDurationSeconds(Number(event.target.value))}>{VIDEO_DURATION_OPTIONS.map((seconds) => <option value={seconds} key={seconds}>{formatVideoDuration(seconds)}</option>)}</select><p>Durée choisie avant la génération du script : {formatVideoDuration(targetDurationSeconds)}. La voix off devra couvrir au moins {targetDurationSeconds - 10} secondes ; le texte sera complété et l’audio mesuré avant d’autoriser le rendu.</p></div>
           <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={selectedVoiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{VOICE_PROVIDER_OPTIONS.map((option) => { const groqVoice = option.id.startsWith('groq-orpheus-') ? option.id.split('-').at(-1) : ''; const femaleGroqVoice = ['autumn', 'diana', 'hannah'].includes(groqVoice); const disabled = groqVoice && (!providers.groq || (philosophyMode && femaleGroqVoice)); const suffix = groqVoice && !providers.groq ? ' · clé GROQ_API_KEY requise' : philosophyMode && femaleGroqVoice ? ' · indisponible en philosophie' : ''; return <option value={option.id} key={option.id} disabled={Boolean(disabled)}>{option.id === 'gemini' && philosophyMode ? 'Gemini TTS (Puck · upbeat)' : option.label}{suffix}</option>; })}</select></label><button className="voice-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying ? 'pause' : 'play'}/> {voicePlaying ? 'Pause' : voicePaused ? 'Reprendre' : 'Écouter'}</button><span>Anglais · {wordCount} mots</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onLoadedMetadata={(event) => setVoiceDuration(Number(event.currentTarget.duration) || 0)} onTimeUpdate={(event) => setVoicePosition(Number(event.currentTarget.currentTime) || 0)} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); setVoicePosition(0); }} preload="auto" /></div></div><div className="inline-task-log" aria-live="polite">{taskLogs.filter((task) => task.label === 'Traitement de la demande').slice(0, 1).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : 'Terminé'}</small></div>)}</div>{voiceReady && <div className="voice-timeline" aria-label="Timeline de la voix off"><div className="voice-timeline-head"><b>Timeline voix off</b><span>{voicePosition.toFixed(1)} s / {(voiceDuration || voiceTimeline.at(-1)?.end || 0).toFixed(1)} s</span></div><input type="range" min="0" max={voiceDuration || voiceTimeline.at(-1)?.end || 1} step="0.01" value={Math.min(voicePosition, voiceDuration || voiceTimeline.at(-1)?.end || 1)} onChange={(event) => { const next = Number(event.target.value); setVoicePosition(next); if (voiceAudioRef.current) voiceAudioRef.current.currentTime = next; }} aria-label="Naviguer dans la voix off"/><div className="voice-timeline-scenes">{voiceTimeline.map((segment, index) => <button type="button" key={`${segment.start}-${index}`} onClick={() => { if (voiceAudioRef.current) voiceAudioRef.current.currentTime = segment.start; setVoicePosition(segment.start); }} className={voicePosition >= segment.start && voicePosition < segment.end ? 'is-active' : ''}><span>0{index + 1}</span><small>{segment.text}</small></button>)}</div></div>}
           {philosophyMode && <p className="step-note">Google TTS reste disponible mais ne garantit pas un timbre masculin. Pour un timbre masculin, choisissez Gemini (Puck), Aura-2 (Zeus) ou Groq Orpheus (Austin, Daniel ou Troy) ; les voix Groq féminines restent réservées aux autres profils. Orpheus applique un style chaleureux et assuré, mais n’offre pas les mêmes contrôles fins que Gemini. Automatique essaie Gemini, puis Aura-2, puis Orpheus. Le script reste original, sans imitation de voix réelle.</p>}
           {voiceReady && <button className="main-action" onClick={validateVoice} disabled={busy}>Valider la voix et continuer <Icon name="arrow"/></button>}

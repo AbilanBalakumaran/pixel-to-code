@@ -38,10 +38,23 @@
   background: #444;
   color: #fff;
 }
+.prompt-duration-panel {
+  display: grid;
+  gap: 12px;
+  margin: 18px 0 24px;
+  padding: 18px;
+  border: 1px solid rgba(250, 204, 21, .28);
+  background: linear-gradient(145deg, rgba(250, 204, 21, .06), rgba(20, 20, 23, .72));
+}
+.prompt-duration-panel h3 { margin: 0; color: var(--text); font: 600 22px/1.15 var(--display); }
+.prompt-duration-panel > p { margin: 0; color: var(--muted); font: 13px/1.5 system-ui, sans-serif; }
+.prompt-duration-panel .duration-picker { margin: 4px 0 0; }
+.prompt-duration-panel .main-action { justify-self: start; }
 @media (max-width: 800px) {
   .fixed-suggestions-block { padding: 16px; }
   .script-actions { align-items: stretch; flex-direction: column; }
   .script-actions > button { justify-content: center; }
+  .prompt-duration-panel .main-action { width: 100%; }
 }
 
 /* FormPage mobile finish: visible product identity, icon-only navigation, black canvas. */
