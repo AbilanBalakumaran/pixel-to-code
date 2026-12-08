@@ -157,8 +157,9 @@ body,
 .workspace-shell .history-page p,
 .workspace-shell .logs-page p,
 .workspace-shell .crm-page p {
+  color: var(--text) !important;
   font-family: system-ui, sans-serif !important;
   font-size: 16px !important;
   font-weight: 400 !important;
-  line-height: 1.45;
+  line-height: normal !important;
 }
