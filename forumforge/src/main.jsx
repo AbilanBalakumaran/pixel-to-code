@@ -174,14 +174,14 @@ function AppNavigation({ view, onNavigate }) {
       </button>
       <span className="app-sidebar-label">ESPACE DE TRAVAIL</span>
       <nav className="app-sidebar-links">
-        {NAV_ITEMS.map((item) => <button type="button" key={item.view} className={`app-nav-link ${view === item.view ? 'is-active' : ''}`} aria-current={view === item.view ? 'page' : undefined} onClick={() => onNavigate(item.view)}>
+        {NAV_ITEMS.map((item) => <button type="button" key={item.view} className={`app-nav-link ${view === item.view ? 'is-active' : ''}`} aria-current={view === item.view ? 'page' : undefined} onClick={() => onNavigate(item.view)} onDoubleClick={() => onNavigate(item.view)}>
           <Icon name={item.icon} size={18}/><span>{item.label}</span>{item.view === 'history' && <small>{item.view === view ? 'ACTIF' : ''}</small>}
         </button>)}
       </nav>
       <div className="app-sidebar-bottom"><span className="app-sidebar-status-dot"/><span>Vos projets restent sur cet appareil</span></div>
     </aside>
     <nav className="app-bottom-nav" aria-label="Navigation principale">
-      {NAV_ITEMS.map((item) => <button type="button" key={item.view} className={`app-bottom-link ${view === item.view ? 'is-active' : ''}`} aria-current={view === item.view ? 'page' : undefined} onClick={() => onNavigate(item.view)}>
+      {NAV_ITEMS.map((item) => <button type="button" key={item.view} className={`app-bottom-link ${view === item.view ? 'is-active' : ''}`} aria-current={view === item.view ? 'page' : undefined} onClick={() => onNavigate(item.view)} onDoubleClick={() => onNavigate(item.view)}>
         <Icon name={item.icon} size={20}/><span>{item.label}</span>
       </button>)}
     </nav>
@@ -2431,7 +2431,6 @@ function App() {
     <main className={`settings-page ${settingsSection ? 'settings-page-detail' : ''}`}>
       {settingsSection && <button type="button" className="settings-submenu-back" onClick={() => setSettingsSection('')}>&lt; Retour</button>}
       {!settingsSection ? <>
-        <div className="settings-heading"><span className="kicker">ESPACE DE TRAVAIL · FORMPAGE</span><h1>Paramètres</h1><p>Retrouvez les journaux, l’activité et les informations conservées dans ce navigateur.</p></div>
         <nav className="settings-menu" aria-label="Sous-menus des paramètres">
           <button type="button" className="settings-entry" onClick={() => setSettingsSection('duration')}>
             <span className="settings-entry-icon"><Icon name="clock" size={19}/></span><span className="settings-entry-text"><strong>Durée du script</strong><span>Définir la durée appliquée aux prochains scripts.</span></span><span className="settings-entry-meta">{Number(promptDurationMinutes) >= 0.5 && Number(promptDurationMinutes) <= 5 ? `${Number(promptDurationMinutes).toLocaleString('fr-FR')} min` : 'À régler'}<Icon name="arrow" size={15}/></span>
