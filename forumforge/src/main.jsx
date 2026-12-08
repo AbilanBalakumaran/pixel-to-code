@@ -2245,7 +2245,7 @@ function App() {
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>ForumForge</strong></div><button type="button" className="back-link" onClick={() => setView('studio')}>← Accueil</button></header>
     <main className="history-page">
       <div className="history-page-heading"><p>Tes générations précédentes, gardées dans ce navigateur (pas besoin de tout stocker sur ton téléphone).</p></div>
-      {!generationHistory.length ? <section className="history-empty-state"><span className="history-welcome-mark">FF/</span><h2>Aucune génération sauvegardée pour l’instant.</h2><button type="button" className="main-action" onClick={() => setView('studio')}>← Accueil</button></section> : <section className="history-project-grid" aria-label="Projets archivés">
+      {!generationHistory.length ? <p className="history-empty-message">Aucune génération sauvegardée pour l'instant.</p> : <section className="history-project-grid" aria-label="Projets archivés">
         {generationHistory.map((entry) => {
           const snapshot = readProjectSnapshot(entry);
           const date = entry.createdAt ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.createdAt)) : 'Date inconnue';

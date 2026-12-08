@@ -461,3 +461,65 @@
     width: fit-content;
   }
 }
+
+.workspace-shell .history-page {
+  max-width: none;
+  margin: 0;
+  padding: 0 12px 48px;
+}
+.workspace-shell .history-page-heading {
+  max-width: none;
+  margin: 0 0 8px;
+}
+.workspace-shell .history-page-heading p {
+  max-width: none;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.workspace-shell .history-empty-message {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.workspace-shell .history-project-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  max-width: 900px;
+}
+.workspace-shell .history-project-grid .history-project {
+  min-height: 0;
+  padding: 12px 14px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "title date" "theme meta" "open open";
+  gap: 6px 12px;
+}
+.workspace-shell .history-project-grid .history-project-date {
+  grid-area: date;
+  justify-self: end;
+}
+.workspace-shell .history-project-grid .history-project strong { grid-area: title; }
+.workspace-shell .history-project-grid .history-project-theme { grid-area: theme; }
+.workspace-shell .history-project-grid .history-project-meta {
+  grid-area: meta;
+  text-align: right;
+}
+.workspace-shell .history-project-grid .history-project-open {
+  grid-area: open;
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 600px) {
+  .workspace-shell .history-project-grid .history-project {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "date" "title" "theme" "meta" "open";
+  }
+  .workspace-shell .history-project-grid .history-project-date,
+  .workspace-shell .history-project-grid .history-project-meta {
+    justify-self: start;
+    text-align: left;
+  }
+}
