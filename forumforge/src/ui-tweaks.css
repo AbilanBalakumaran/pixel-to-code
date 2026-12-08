@@ -164,3 +164,21 @@ body,
   font-weight: 400 !important;
   line-height: normal !important;
 }
+
+/* One shared content frame for every workspace menu on desktop and mobile. */
+@media (min-width: 861px) {
+  .workspace-shell > :is(.wizard-main, .article-suggestions-page, .history-page, .logs-page, .crm-page) {
+    box-sizing: border-box;
+    padding-top: 32px;
+    padding-right: var(--workspace-inline-pad);
+    padding-bottom: 70px;
+    padding-left: var(--workspace-inline-pad);
+  }
+}
+
+@media (max-width: 860px) {
+  .workspace-shell > :is(.wizard-main, .article-suggestions-page, .history-page, .logs-page, .crm-page) {
+    box-sizing: border-box;
+    padding: 24px 16px 48px;
+  }
+}
