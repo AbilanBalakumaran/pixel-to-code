@@ -217,3 +217,62 @@ body,
     margin-top: 0;
   }
 }
+
+/* Responsive phone frames: keep every menu identical while adapting the
+   usable width and vertical rhythm to the device viewport. */
+@media (max-width: 860px) {
+  .workspace-shell {
+    --mobile-inline: 16px;
+    --mobile-page-top: 16px;
+    --mobile-page-bottom: 48px;
+    --mobile-header-height: 50px;
+    --mobile-nav-height: 40px;
+    height: 100dvh;
+    min-height: 100dvh;
+  }
+
+  .workspace-shell > .wizard-header {
+    min-height: var(--mobile-header-height);
+  }
+
+  .workspace-shell > :is(.wizard-main, .article-suggestions-page, .history-page, .logs-page, .crm-page) {
+    width: 100%;
+    max-width: 480px;
+    height: calc(100dvh - var(--mobile-header-height) - var(--mobile-nav-height) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    min-height: 0;
+    padding: var(--mobile-page-top) var(--mobile-inline) var(--mobile-page-bottom);
+  }
+
+  .app-bottom-nav {
+    height: calc(var(--mobile-nav-height) + min(env(safe-area-inset-bottom, 0px), 24px));
+    min-height: calc(var(--mobile-nav-height) + min(env(safe-area-inset-bottom, 0px), 24px));
+  }
+}
+
+@media (max-width: 389px) {
+  .workspace-shell {
+    --mobile-inline: 12px;
+    --mobile-page-top: 12px;
+    --mobile-page-bottom: 36px;
+  }
+}
+
+@media (min-width: 390px) and (max-width: 430px) {
+  .workspace-shell {
+    --mobile-inline: 14px;
+    --mobile-page-top: 14px;
+    --mobile-page-bottom: 40px;
+  }
+}
+
+@media (max-width: 389px) and (max-height: 700px) {
+  .workspace-shell {
+    --mobile-page-bottom: 28px;
+  }
+}
+
+@media (min-width: 390px) and (max-height: 760px) {
+  .workspace-shell {
+    --mobile-page-bottom: 32px;
+  }
+}
