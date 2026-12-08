@@ -200,6 +200,10 @@ body,
 }
 
 @media (max-width: 860px) {
+  .workspace-shell > .wizard-main {
+    padding-top: 0;
+  }
+
   .workspace-shell .production-sheet {
     margin-top: 0;
   }
