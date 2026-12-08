@@ -2364,7 +2364,7 @@ function App() {
               <small className="growth-themes-note">La leçon reste complète sans connaître d’anime. Les extraits variés sont uniquement illustratifs ; aucune scène, citation ou épisode précis n’est inventé.</small>
             </section>
           </>}
-          {scriptReady && <><textarea className="wizard-script" aria-label="Script vidéo" placeholder="Écrivez ou collez votre script ici…" value={script} onChange={(event) => editScript(event.target.value)} disabled={busy || renderingVideo}/><div className="script-actions"><button type="button" className="secondary-action" disabled={busy || renderingVideo || !script.trim()} onClick={() => editScript('')}>Vider</button><button type="button" className="main-action" disabled={busy || renderingVideo} onClick={validateScript}>Valider le script et continuer <Icon name="arrow"/></button></div></>}
+          {scriptReady && <><textarea className="wizard-script" aria-label="Script vidéo" placeholder="Écrivez ou collez votre script ici…" value={script} onChange={(event) => editScript(event.target.value)} disabled={busy || renderingVideo}/><div className="script-actions"><button type="button" className="secondary-action clear-action" disabled={busy || renderingVideo || !script.trim()} onClick={() => editScript('')}>Vider</button><button type="button" className="main-action" disabled={busy || renderingVideo} onClick={validateScript}>Valider le script et continuer <Icon name="arrow"/></button></div></>}
         </section>
         {scriptValidated && <section id="production-step-voice" className={`wizard-step ${wizardStep === 'voice' ? 'step-current' : ''}`}>
           <span className="kicker">VOIX OFF</span><h2>Préparer et lisser la voix off</h2>

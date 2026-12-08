@@ -24,6 +24,20 @@
 .fixed-suggestion-card .secondary-action { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; margin-top: 4px; }
 .script-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
 .script-actions .main-action { margin-top: 0; }
+.script-actions .clear-action {
+  border-color: #333;
+  background: #333;
+  color: #fff;
+  font-family: system-ui, sans-serif;
+  font-size: 1rem;
+  font-weight: 400;
+  border-radius: 8px;
+}
+.script-actions .clear-action:hover:not(:disabled) {
+  border-color: #444;
+  background: #444;
+  color: #fff;
+}
 @media (max-width: 800px) {
   .fixed-suggestions-block { padding: 16px; }
   .script-actions { align-items: stretch; flex-direction: column; }
