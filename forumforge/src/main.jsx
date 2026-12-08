@@ -396,6 +396,15 @@ function App() {
   }, [historyProjectOpen, view]);
 
   useEffect(() => {
+    if (!scriptReady) return;
+    requestAnimationFrame(() => {
+      const scriptField = document.querySelector('.wizard-script');
+      scriptField?.scrollIntoView({ behavior: 'auto', block: 'center' });
+      scriptField?.focus({ preventScroll: true });
+    });
+  }, [scriptReady]);
+
+  useEffect(() => {
     if (!showSplash) return undefined;
     const mobileQuery = window.matchMedia('(max-width: 860px)');
     const hideOnDesktop = (event) => {
@@ -2227,7 +2236,6 @@ function App() {
     setImageSearchDone(false);
     setSources([]);
     setSelectedIds(new Set());
-    setSourcePage(1);
     setSourceStatus('Recherche de nouveaux articles…');
     setSourceSearchStarted(true);
     await refreshArticleList();
