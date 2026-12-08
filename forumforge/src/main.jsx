@@ -21,7 +21,7 @@ import { imageMotionRect, motionForShot } from './image-motion.js';
 import { fallbackVideoTitle } from './thumbnail.js';
 import { buildYoutubeThumbnailSvg, chooseYoutubeThumbnailTitleArea, extractSakugabooruFrame, extractVideoFrames } from './video-thumbnail.js';
 import { rankSakugabooruThumbnailScenes } from './sakugabooru-thumbnail.js';
-import { buildGrowthThemeFeed, paginateArticleResults, sortArticleResults } from './article-results.js';
+import { sortArticleResults } from './article-results.js';
 import { findPersonalGrowthTheme, PERSONAL_GROWTH_THEMES } from '../lib/personal-growth-themes.js';
 import { effectiveMusicVolume, effectiveVoiceProvider, isPhilosophyProject, PHILOSOPHY_VOICE_PROFILE, requiresPhilosophyMediaRefresh } from '../lib/production-policy.js';
 import { prepareBackgroundMusic } from './background-music.js';
@@ -40,8 +40,6 @@ const VOICE_PROVIDER_OPTIONS = [
   { id: 'groq-orpheus-daniel', label: 'Groq Orpheus · Daniel (masculine)' },
   { id: 'groq-orpheus-troy', label: 'Groq Orpheus · Troy (masculine)' },
 ];
-const ARTICLE_PAGE_SIZE = 10;
-const THEME_PAGE_SIZE = 6;
 const ARTICLE_RESULT_LIMIT = 60;
 const GROWTH_THEME_SOURCE = { label: 'Dry Creek Wrangler School · YouTube', url: 'https://www.youtube.com/@DryCreekWranglerSchool/videos', publicationDate: null };
 const formatVideoDuration = (seconds) => seconds < 60 ? `${seconds} secondes`
@@ -292,8 +290,6 @@ function App() {
   const [sources, setSources] = useState(DEMO_SOURCES);
   const [articleImages, setArticleImages] = useState([]);
   const [articleContext, setArticleContext] = useState('');
-  const [sourcePage, setSourcePage] = useState(1);
-  const [themePage, setThemePage] = useState(1);
   const [sourceRefreshing, setSourceRefreshing] = useState(false);
   const [sourceUpdatedAt, setSourceUpdatedAt] = useState('');
   const [sourceStatus, setSourceStatus] = useState('');
@@ -488,10 +484,6 @@ function App() {
 
   const selectedSources = useMemo(() => sources.filter((source) => selectedIds.has(source.id)), [sources, selectedIds]);
   const orderedSources = useMemo(() => sortArticleResults(sources), [sources]);
-  const articlePage = useMemo(() => paginateArticleResults(orderedSources, sourcePage, ARTICLE_PAGE_SIZE), [orderedSources, sourcePage]);
-  const growthThemeFeed = useMemo(() => buildGrowthThemeFeed(orderedSources), [orderedSources]);
-  const themePageCount = Math.max(1, Math.ceil(growthThemeFeed.length / THEME_PAGE_SIZE));
-  const visibleGrowthThemes = useMemo(() => growthThemeFeed.slice((themePage - 1) * THEME_PAGE_SIZE, themePage * THEME_PAGE_SIZE), [growthThemeFeed, themePage]);
   const animeChoices = useMemo(() => [...new Set(sources.map((source) => source.anime).filter(Boolean))], [sources]);
   const visibleSources = useMemo(() => {
     const selectedTypes = new Set(SOURCE_FILTERS.filter((filter) => activeFilters.has(filter.id)).flatMap((filter) => filter.types));
@@ -2428,23 +2420,6 @@ function App() {
         <section id="production-step-script" className={`wizard-step ${wizardStep === 'script' ? 'step-current' : ''}`}>
           <p className="step-intro">Écrivez votre script, puis validez-le pour préparer la voix off.</p>
           {!scriptReady && <section className="prompt-duration-panel" aria-labelledby="prompt-duration-title"><span className="kicker">PROMPT DU SCRIPT</span><label className="prompt-field" htmlFor="script-prompt"><span>Prompt</span><textarea id="script-prompt" value={promptDraft} onChange={(event) => setPromptDraft(event.target.value)} disabled={busy || renderingVideo} placeholder="Écrivez le thème ou les instructions de votre script…" rows={5} /></label><div className="duration-picker"><label htmlFor="target-script-duration">Durée de la voix off (minutes)</label><input id="target-script-duration" type="number" min="0.5" max="5" step="0.1" value={promptDurationMinutes} disabled={busy || renderingVideo} onChange={(event) => setPromptDurationMinutes(event.target.value)} /><p>Exemple : 2 signifie que le script doit être écrit pour environ 2 minutes de lecture.</p></div><button type="button" className="main-action" onClick={generatePendingPrompt} disabled={busy || renderingVideo || !promptDraft.trim()}>Générer le script <Icon name="arrow" size={15}/></button></section>}
-          {projectReady && sourceSearchStarted && !scriptReady && !pendingPrompt && <div className="article-results" aria-label="Réflexions philosophiques trouvées">
-            <div className="article-results-toolbar"><div><span>PROPOSITIONS DE RÉFLEXIONS · PLUS RÉCENT AU PLUS ANCIEN</span><small>{sourceStatus || `${orderedSources.length} réflexion${orderedSources.length > 1 ? 's' : ''}`} · jusqu’à 60 propositions</small></div><button type="button" className="article-refresh" onClick={() => void refreshArticleList({ background: true })} disabled={sourceRefreshing || busy}>{sourceRefreshing ? 'Actualisation…' : 'Actualiser'} <Icon name="refresh" size={14}/></button></div><div className="inline-task-log" aria-live="polite">{taskLogs.filter((task) => task.label === 'Traitement de la demande').slice(0, 1).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : 'Terminé'}</small></div>)}</div>
-            {!articlePage.items.length && <p className="article-empty-state" role="status">{sourceRefreshing ? 'Recherche d’articles en cours…' : sourceStatus || 'Aucun article daté disponible. Actualisez la recherche pour réessayer.'} Les thèmes permanents sont séparés ci-dessous et ne représentent pas des articles récents.</p>}
-            {articlePage.items.map((source) => <article key={source.id}><a href={source.url} target="_blank" rel="noreferrer"><b>{source.title}</b><small>{source.domain} · {source.date || 'date inconnue'} · Réflexion · philosophie & développement personnel</small></a><button type="button" onClick={() => selectSuggestionPrompt({ type: 'article', source })} disabled={busy}>Choisir ce prompt <Icon name="arrow" size={15}/></button></article>)}
-            {articlePage.pageCount > 1 && <nav className="article-pagination" aria-label="Pages des propositions d’articles"><button type="button" onClick={() => setSourcePage((page) => Math.max(1, page - 1))} disabled={articlePage.page === 1}>Précédent</button>{Array.from({ length: articlePage.pageCount }, (_, index) => index + 1).map((page) => <button type="button" key={page} aria-current={page === articlePage.page ? 'page' : undefined} className={page === articlePage.page ? 'current' : ''} onClick={() => setSourcePage(page)}>{page}</button>)}<span>Page {articlePage.page} / {articlePage.pageCount}</span><button type="button" onClick={() => setSourcePage((page) => Math.min(articlePage.pageCount, page + 1))} disabled={articlePage.page === articlePage.pageCount}>Suivant</button></nav>}
-          </div>}
-          {!scriptReady && !pendingPrompt && <>
-            <section className="growth-themes" aria-label="Thèmes de scripts de philosophie et développement personnel">
-              <div className="growth-themes-heading"><span className="growth-themes-eyebrow">ARTICLES RÉCENTS · DU PLUS RÉCENT AU PLUS ANCIEN</span><p>Chaque carte ci-dessous correspond à un article trouvé. Sa date de publication et sa source sont affichées sur la carte.</p></div>
-              <div className="growth-themes-grid">{visibleGrowthThemes.map((theme, index) => <article key={theme.id} className={`growth-theme-card ${editorialTheme === theme.id ? 'is-selected' : ''}`}>
-                <span className="growth-theme-number">ARTICLE · {String((themePage - 1) * THEME_PAGE_SIZE + index + 1).padStart(2, '0')}</span><span className="growth-theme-copy"><strong>{theme.title}</strong><small>{(theme.excerpt || 'Article sélectionné pour inspirer une réflexion originale.').slice(0, 220)}</small></span><a className="growth-theme-source" href={theme.articleSource.url} target="_blank" rel="noreferrer"><span>Source · {theme.articleSource.domain || 'article'}</span><strong className="growth-theme-date">Publié le {theme.articleSource.date || 'date inconnue'}</strong></a><button type="button" className="growth-theme-action" onClick={() => selectSuggestionPrompt({ type: 'article', source: theme.articleSource })} disabled={busy || renderingVideo} aria-pressed={pendingPrompt?.source?.id === theme.articleSource.id}>Choisir <Icon name="arrow" size={14}/></button>
-              </article>)}</div>
-              {themePageCount > 1 && <nav className="article-pagination theme-pagination" aria-label="Pages des articles récents"><button type="button" onClick={() => setThemePage((page) => Math.max(1, page - 1))} disabled={themePage === 1}>Précédent</button>{Array.from({ length: themePageCount }, (_, index) => index + 1).map((page) => <button type="button" key={page} aria-current={page === themePage ? 'page' : undefined} className={page === themePage ? 'current' : ''} onClick={() => setThemePage(page)}>{page}</button>)}<span>Page {themePage} / {themePageCount}</span><button type="button" onClick={() => setThemePage((page) => Math.min(themePageCount, page + 1))} disabled={themePage === themePageCount}>Suivant</button></nav>}
-              <details className="evergreen-theme-details"><summary>Thèmes permanents — sans article ni date de publication</summary><div className="growth-themes-grid">{PERSONAL_GROWTH_THEMES.map((theme) => <article key={theme.id} className={`growth-theme-card ${editorialTheme === theme.id ? 'is-selected' : ''}`}><span className="growth-theme-number">THÈME PERMANENT</span><span className="growth-theme-copy"><strong>{theme.title}</strong><small>{theme.description}</small></span><span className="growth-theme-source">Sujet éditorial — pas une publication d’actualité</span><button type="button" className="growth-theme-action" onClick={() => selectSuggestionPrompt({ type: 'theme', theme })} disabled={busy || renderingVideo} aria-pressed={pendingPrompt?.theme?.id === theme.id}>Choisir <Icon name="arrow" size={14}/></button></article>)}</div></details>
-              <small className="growth-themes-note">La leçon reste complète sans connaître d’anime. Les extraits variés sont uniquement illustratifs ; aucune scène, citation ou épisode précis n’est inventé.</small>
-            </section>
-          </>}
           {scriptReady && <><textarea className="wizard-script" aria-label="Script vidéo" placeholder="Écrivez ou collez votre script ici…" value={script} onChange={(event) => editScript(event.target.value)} disabled={busy || renderingVideo}/><div className="script-actions"><button type="button" className="secondary-action clear-action" disabled={busy || renderingVideo || !script.trim()} onClick={() => editScript('')}>Vider</button><button type="button" className="main-action" disabled={busy || renderingVideo} onClick={validateScript}>Valider le script et continuer <Icon name="arrow"/></button></div></>}
         </section>
         {scriptValidated && <section id="production-step-voice" className={`wizard-step ${wizardStep === 'voice' ? 'step-current' : ''}`}>
