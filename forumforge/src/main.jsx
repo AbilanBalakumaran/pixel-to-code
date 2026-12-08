@@ -243,7 +243,6 @@ function ArticleSuggestions({ sources, sourceStatus, sourceRefreshing, sourcePro
       </article>)}
     </section>
     <section className="fixed-suggestions-block" aria-labelledby="fixed-suggestions-title">
-      <div className="fixed-suggestions-heading"><div><span className="kicker">TOUJOURS DISPONIBLES</span><h2 id="fixed-suggestions-title">Proposition fixe</h2><p>Ces propositions restent identiques et sont affichées après les résultats Tavily.</p></div></div>
       <div className="fixed-suggestions-grid">{PERSONAL_GROWTH_THEMES.map((theme) => <article className="fixed-suggestion-card" key={theme.id}>
         <span className="fixed-suggestion-label">PROPOSITION FIXE</span><h3>{theme.title}</h3><p>{theme.description}</p>
         <button type="button" className="secondary-action" onClick={() => onSelectFixed(theme)} disabled={busy}>Utiliser cette proposition <Icon name="arrow" size={15}/></button>
