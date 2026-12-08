@@ -393,6 +393,7 @@ function App() {
   const [voiceProvider, setVoiceProvider] = useState('google-translate-free');
   const [generatedVoiceProfile, setGeneratedVoiceProfile] = useState('');
   const [debugLogs, setDebugLogs] = useState([]);
+  const [debugLogsCopied, setDebugLogsCopied] = useState(false);
   const [taskLogs, setTaskLogs] = useState([]);
   const [historyVideoUrls, setHistoryVideoUrls] = useState({});
   const isGeneralMode = true;
@@ -495,17 +496,21 @@ function App() {
 
   function clearDebugLogs() {
     setDebugLogs([]);
+    setDebugLogsCopied(false);
     try { window.localStorage.removeItem(LOG_STORAGE_KEY); } catch { /* ignore storage failures */ }
   }
 
-  function downloadDebugLogs() {
+  async function copyDebugLogs() {
     const payload = { app: 'FormPage', exportedAt: new Date().toISOString(), page: window.location.href, userAgent: navigator.userAgent, logs: debugLogs };
-    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `forumforge-logs-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Presse-papiers indisponible');
+      await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
+      setDebugLogsCopied(true);
+      notify('Logs copiés dans le presse-papiers.');
+      window.setTimeout(() => setDebugLogsCopied(false), 1800);
+    } catch {
+      notify('Copie impossible dans ce navigateur.');
+    }
   }
 
   const selectedSources = useMemo(() => sources.filter((source) => selectedIds.has(source.id)), [sources, selectedIds]);
@@ -2422,8 +2427,9 @@ function App() {
   </div>;
   if (view === 'settings') return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions">{settingsSection && <button type="button" className="back-link settings-submenu-back" onClick={() => setSettingsSection('')}><Icon name="arrow" size={15}/> Paramètres</button>}<button type="button" className="back-link" onClick={() => navigateTo('studio')}><Icon name="arrow" size={15}/> Accueil</button></div></header>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => navigateTo('studio')}><Icon name="arrow" size={15}/> Accueil</button></div></header>
     <main className={`settings-page ${settingsSection ? 'settings-page-detail' : ''}`}>
+      {settingsSection && <button type="button" className="settings-submenu-back" onClick={() => setSettingsSection('')}>&lt; Retour</button>}
       {!settingsSection ? <>
         <div className="settings-heading"><span className="kicker">ESPACE DE TRAVAIL · FORMPAGE</span><h1>Paramètres</h1><p>Retrouvez les journaux, l’activité et les informations conservées dans ce navigateur.</p></div>
         <nav className="settings-menu" aria-label="Sous-menus des paramètres">
@@ -2431,7 +2437,7 @@ function App() {
             <span className="settings-entry-icon"><Icon name="clock" size={19}/></span><span className="settings-entry-text"><strong>Durée du script</strong><span>Définir la durée appliquée aux prochains scripts.</span></span><span className="settings-entry-meta">{Number(promptDurationMinutes) >= 0.5 && Number(promptDurationMinutes) <= 5 ? `${Number(promptDurationMinutes).toLocaleString('fr-FR')} min` : 'À régler'}<Icon name="arrow" size={15}/></span>
           </button>
           <button type="button" className="settings-entry" onClick={() => setSettingsSection('logs')}>
-            <span className="settings-entry-icon"><Icon name="list" size={19}/></span><span className="settings-entry-text"><strong>Journal des logs</strong><span>Consulter, télécharger ou effacer les événements de diagnostic.</span></span><span className="settings-entry-meta">{debugLogs.length}<Icon name="arrow" size={15}/></span>
+            <span className="settings-entry-icon"><Icon name="list" size={19}/></span><span className="settings-entry-text"><strong>Journal des logs</strong><span>Consulter, copier ou effacer les événements de diagnostic.</span></span><span className="settings-entry-meta">{debugLogs.length}<Icon name="arrow" size={15}/></span>
           </button>
           <button type="button" className="settings-entry" onClick={() => setSettingsSection('tasks')}>
             <span className="settings-entry-icon"><Icon name="activity" size={19}/></span><span className="settings-entry-text"><strong>Activité des tâches</strong><span>Suivre les recherches, générations et rendus récents.</span></span><span className="settings-entry-meta">{taskLogs.length}<Icon name="arrow" size={15}/></span>
@@ -2440,10 +2446,10 @@ function App() {
             <span className="settings-entry-icon"><Icon name="database" size={19}/></span><span className="settings-entry-text"><strong>Données locales</strong><span>Voir ce qui est conservé dans votre navigateur.</span></span><span className="settings-entry-meta"><Icon name="arrow" size={15}/></span>
           </button>
         </nav>
-      </> : settingsSection === 'logs' ? <>
-        <div className="settings-detail-heading"><span className="kicker">PARAMÈTRES · JOURNAL</span><h1>Journal des logs</h1><p>Ces événements aident à comprendre les erreurs de génération.</p><div className="logs-actions"><button type="button" className="main-action" onClick={downloadDebugLogs} disabled={!debugLogs.length}>Télécharger les logs</button><button type="button" className="secondary-action" onClick={clearDebugLogs} disabled={!debugLogs.length}>Effacer</button></div></div>
+      </> : settingsSection === 'logs' ? <section className="settings-logs-panel" aria-label="Journal des logs">
+        <div className="settings-detail-heading"><span className="kicker">PARAMÈTRES · JOURNAL</span><h1>Journal des logs</h1><p>Ces événements aident à comprendre les erreurs de génération.</p><div className="logs-actions"><button type="button" className="main-action" onClick={copyDebugLogs} disabled={!debugLogs.length}>{debugLogsCopied ? 'Copié' : 'Copier les logs'}</button><button type="button" className="secondary-action" onClick={clearDebugLogs} disabled={!debugLogs.length}>Effacer</button></div></div>
         {!debugLogs.length ? <section className="logs-empty"><Icon name="list" size={28}/><h2>Aucun événement pour le moment</h2><p>Les prochains événements de diagnostic apparaîtront ici.</p></section> : <section className="logs-list" aria-label="Événements de diagnostic">{[...debugLogs].reverse().map((entry) => <article className={`log-entry log-${entry.level}`} key={entry.id}><div className="log-entry-top"><span className="log-level">{entry.level.toUpperCase()}</span><time dateTime={entry.at}>{new Date(entry.at).toLocaleString('fr-FR')}</time><b>{entry.event}</b></div><pre>{JSON.stringify(entry.details || {}, null, 2)}</pre></article>)}</section>}
-      </> : settingsSection === 'duration' ? <>
+      </section> : settingsSection === 'duration' ? <>
         <div className="settings-detail-heading"><span className="kicker">PARAMÈTRES · SCRIPT</span><h1>Durée du script</h1><p>Choisissez la durée de narration utilisée automatiquement pour vos prochaines générations.</p></div>
         <section className="settings-duration-control" aria-label="Réglage de durée des scripts">
           <label htmlFor="settings-script-duration">Durée souhaitée</label>
