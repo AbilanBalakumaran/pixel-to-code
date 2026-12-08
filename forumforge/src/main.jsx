@@ -121,7 +121,7 @@ const EMPTY_ANIME = { ...DEMO_ANIME, title: '', synopsis: '', source: '', confid
 const EMPTY_ANALYSIS = { angle: '', ideas: [], tensions: [], script: '', suggestedTitle: '' };
 const THEME_ART = { ending: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg', theory: 'https://cdn.myanimelist.net/images/anime/1286/99889l.jpg', character: 'https://cdn.myanimelist.net/images/anime/1244/138851l.jpg', powerscaling: 'https://cdn.myanimelist.net/images/anime/1079/138100l.jpg', adaptation: 'https://cdn.myanimelist.net/images/anime/1440/128879l.jpg', hidden: 'https://cdn.myanimelist.net/images/anime/1806/126216l.jpg' };
 const NAV_ITEMS = [
-  { view: 'studio', label: 'Studio', icon: 'home' },
+  { view: 'studio', label: 'Accueil', icon: 'home' },
   { view: 'crm', label: 'Suggestions', icon: 'search' },
   { view: 'history', label: 'Historique', icon: 'history' },
   { view: 'logs', label: 'Log', icon: 'settings' },
@@ -1927,10 +1927,7 @@ function App() {
 
   function goToStep(id) {
     setWizardStep(id);
-    requestAnimationFrame(() => {
-      const activeStep = document.querySelector('.production-sheet .wizard-step.step-current');
-      if (activeStep) activeStep.scrollTop = 0;
-    });
+    requestAnimationFrame(() => document.getElementById(`production-step-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
   function jumpToStep(id) {
@@ -2231,7 +2228,7 @@ function App() {
   </div>;
   if (view === 'logs') return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>ForumForge</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('studio')}>← Retour au studio</button><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique</button></div></header>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>ForumForge</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('studio')}>← Accueil</button><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique</button></div></header>
     <main className="logs-page">
       <div className="logs-heading"><span className="kicker">DIAGNOSTIC LOCAL · {debugLogs.length} ÉVÉNEMENTS</span><h1>Logs de production</h1><p>Ces informations servent à identifier pourquoi une recherche d’images échoue. Les clés Tavily et Gemini ne sont jamais enregistrées. Lancez une recherche, puis téléchargez ce fichier et envoyez-le avec le message d’erreur.</p><div className="logs-actions"><button type="button" className="main-action" onClick={downloadDebugLogs} disabled={!debugLogs.length}>Télécharger les logs</button><button type="button" className="secondary-action" onClick={clearDebugLogs} disabled={!debugLogs.length}>Effacer</button></div></div>
       {!debugLogs.length ? <section className="logs-empty"><Icon name="settings" size={28}/><h2>Aucun événement pour le moment</h2><p>Retournez au studio, relancez la recherche d’images, puis revenez ici.</p></section> : <section className="logs-list" aria-label="Événements de diagnostic">{[...debugLogs].reverse().map((entry) => <article className={`log-entry log-${entry.level}`} key={entry.id}><div className="log-entry-top"><span className="log-level">{entry.level.toUpperCase()}</span><time dateTime={entry.at}>{new Date(entry.at).toLocaleString('fr-FR')}</time><b>{entry.event}</b></div><pre>{JSON.stringify(entry.details || {}, null, 2)}</pre></article>)}</section>}
@@ -2240,7 +2237,7 @@ function App() {
   </div>;
   if (view === 'history') return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>ForumForge</strong></div><button type="button" className="back-link" onClick={() => setView('studio')}>← Retour au studio</button></header>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>ForumForge</strong></div><button type="button" className="back-link" onClick={() => setView('studio')}>← Accueil</button></header>
     <main className="history-page">
       <div className="history-page-heading"><span className="kicker">ARCHIVE LOCALE · {generationHistory.length} / 15</span><h1>Historique des générations</h1><p>Sélectionnez un projet pour retrouver sa fiche de production, ses étapes validées, ses scènes et ses médias conservés sur cet appareil.</p></div>
       <div className="history-layout">
@@ -2268,7 +2265,6 @@ function App() {
     <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>ForumForge</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('logs')}><Icon name="settings" size={15}/> Logs <span>{debugLogs.length}</span></button><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique <span>{generationHistory.length}</span></button><span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
     <main className="wizard-main">
-      {projectReady && sourceSearchStarted && wizardSteps.length > 1 && <div className="wizard-progress" aria-label="Étapes de production">{wizardSteps.filter((step) => step.id !== 'script').map((step, index) => <button type="button" className={`wizard-progress-item ${wizardStep === step.id ? 'active' : ''} ${step.done ? 'done' : ''}`} disabled={busy || renderingVideo} onClick={() => jumpToStep(step.id)} key={step.id}><span>0{index + 2}</span><b>{step.label}</b></button>)}</div>}
       {projectReady && <div className="production-sheet">
         <section id="production-step-script" className={`wizard-step ${wizardStep === 'script' ? 'step-current' : ''}`}>
           <p className="step-intro">Écrivez ou collez directement votre script, puis validez-le pour préparer la voix off. Les suggestions d’articles sont disponibles dans l’espace Suggestions.</p>
@@ -2292,7 +2288,7 @@ function App() {
           {scriptReady && <><div className="script-meta"><span>VOTRE SCRIPT · ÉDITEUR DIRECT</span><span>{wordCount} mots · environ {Math.round(wordCount / (DEFAULT_NARRATION_WPM / 60))} s / {targetDurationSeconds} s visées</span></div><textarea className="wizard-script" aria-label="Script vidéo" placeholder="Écrivez ou collez votre script ici…" value={script} onChange={(event) => editScript(event.target.value)} disabled={busy || renderingVideo}/><button className="main-action" disabled={busy || renderingVideo} onClick={validateScript}>Valider le script et continuer <Icon name="arrow"/></button></>}
         </section>
         {scriptValidated && <section id="production-step-voice" className={`wizard-step ${wizardStep === 'voice' ? 'step-current' : ''}`}>
-          <span className="kicker">ÉTAPE 02 / VOIX OFF</span><h2>Préparer et lisser la voix off</h2>
+          <span className="kicker">VOIX OFF</span><h2>Préparer et lisser la voix off</h2>
           <p className="step-intro">La durée audio réelle est mesurée. Si le débit vocal est rapide, le texte est complété et resynthétisé ; le rendu reste bloqué tant que la voix ne couvre pas au moins {targetDurationSeconds - 10} secondes. Les petits blancs sont raccourcis prudemment sans couper les mots.</p>
           {!scriptReady && <p className="step-note">Générez d’abord le script à l’étape 1.</p>}
           <div className="duration-picker"><label htmlFor="target-video-duration">Durée cible de la vidéo</label><select id="target-video-duration" value={targetDurationSeconds} disabled={busy || renderingVideo} onChange={(event) => setTargetDurationSeconds(Number(event.target.value))}>{VIDEO_DURATION_OPTIONS.map((seconds) => <option value={seconds} key={seconds}>{formatVideoDuration(seconds)}</option>)}</select><p>Choisissez-la avant de générer la voix off. La voix off devra couvrir au moins {targetDurationSeconds - 10} secondes ; le texte sera complété et l’audio mesuré avant d’autoriser le rendu.</p></div>
@@ -2301,7 +2297,7 @@ function App() {
           {voiceReady && <button className="main-action" onClick={validateVoice} disabled={busy}>Valider la voix et continuer <Icon name="arrow"/></button>}
         </section>}
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>
-          <span className="kicker">ÉTAPE 03 / EXTRAITS VIDÉO</span><h2>Un clip muet par phrase</h2>
+          <span className="kicker">EXTRAITS VIDÉO</span><h2>Un clip muet par phrase</h2>
           <p className="step-intro">Choisissez un extrait Sakugabooru ou importez un clip pour chaque phrase. Vérifiez vous-même la correspondance entre l’image et la narration ainsi que les droits de réutilisation. Chaque clip vidéo est lu une seule fois ; s’il se termine avant la phrase, sa dernière image reste affichée jusqu’au plan suivant.</p>
           <div className="image-search-bar video-only-status" role="status"><span>{scenes.filter((scene) => scene.videoUrl).length}/{scenes.length} clips vidéo prêts · aucun rendu image</span></div>
           <SakugabooruClipSearch key={`${contentMode}:${anime.title}`} anime={isGeneralMode ? '' : anime.title} mode={isGeneralMode ? 'mixed' : 'series'} scenes={scenes} onUseClip={useSakugabooruClip} onAutoSelectClips={autoSelectSakugabooruClips} onClearDuplicateClips={clearRepeatedSakugabooruClips} autoSearch={false} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
@@ -2325,7 +2321,7 @@ function App() {
           <button className="main-action" onClick={validateImages} disabled={!videosReady || renderingVideo || clipSearchBusy}>Valider les visuels et continuer <Icon name="arrow"/></button>
         </section>}
         {imagesValidated && <section id="production-step-done" className={`wizard-step ${wizardStep === 'done' ? 'step-current' : ''}`}>
-          <span className="kicker">ÉTAPE 04 / RENDU FINAL</span><h2>{videoUrl ? 'Votre vidéo est prête' : renderMusicVolume > 0 ? 'Rendu et ambiance sonore' : 'Rendu · voix off seule'}</h2>
+          <span className="kicker">RENDU FINAL</span><h2>{videoUrl ? 'Votre vidéo est prête' : renderMusicVolume > 0 ? 'Rendu et ambiance sonore' : 'Rendu · voix off seule'}</h2>
           <p className="step-intro">{isGeneralMode ? 'MODE GÉNÉRAL · le montage réunit des extraits variés à titre d’illustration ; le fil conducteur reste la qualité de l’enseignement, sans série unique.' : 'Le rendu reprend le clip attaché à chaque scène dans l’ordre du storyboard, sans remplacer une scène par une autre et sans recycler un extrait.'} La liste ci-dessous garde la correspondance entre chaque phrase et sa source vidéo.</p>
           <div className="render-source-list" aria-label="Correspondance entre la narration et les clips source">{scenes.map((scene) => <div className="render-source-row" key={scene.id}><b>{String(scene.id).padStart(2, '0')} · {scene.narration || scene.title}</b>{scene.videoSourceUrl && scene.videoSource?.startsWith('youtube') ? <a href={scene.videoSourceUrl} target="_blank" rel="noreferrer">YouTube{scene.videoLicense === 'creativeCommon' ? ' · Creative Commons' : ''} · {Number(scene.videoStartSeconds || 0).toFixed(1)}–{Number(scene.videoEndSeconds || 0).toFixed(1)} s</a> : <small>{scene.videoSource === 'sakugabooru' ? `Sakugabooru · droits non vérifiés${Number(scene.videoSourceDurationSeconds) > 0 ? ` · source ${Number(scene.videoSourceDurationSeconds).toFixed(2)} s / phrase ${Number(scene.seconds || 0).toFixed(2)} s` : ''}` : scene.videoUrl ? 'Clip importé' : 'Aucun clip associé'}</small>}</div>)}</div>
           {philosophyMode && <p className="step-note">{renderMusicVolume > 0 ? 'La musique de fond est de nouveau disponible en philosophie, discrètement sous la voix. Elle boucle automatiquement pour couvrir toute la durée du montage ; son niveau par défaut est de 8 %.' : 'Le volume musical est à zéro ; augmentez-le ci-dessous pour ajouter la musique aux vidéos philosophie.'}</p>}
