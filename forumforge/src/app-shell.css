@@ -465,28 +465,31 @@
 .workspace-shell .history-page {
   max-width: none;
   margin: 0;
-  padding: 32px 12px 48px;
+  padding: 32px 48px 48px;
 }
 .workspace-shell .history-page-heading {
   max-width: none;
-  margin: 0 0 8px;
+  margin: 0;
 }
 .workspace-shell .history-page-heading p {
   max-width: none;
+  margin: 16px 0;
   color: var(--text);
-  font-size: 12px;
-  line-height: 1.5;
+  font-family: system-ui, sans-serif;
+  font-size: 16px;
+  line-height: normal;
 }
 .workspace-shell .history-empty-message {
-  margin: 0;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.45;
+  margin: 0 0 14.4px;
+  color: #aaa;
+  font-family: system-ui, sans-serif;
+  font-size: 14.4px;
+  line-height: normal;
 }
 .workspace-shell .history-project-grid {
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
-  max-width: 900px;
+  max-width: none;
 }
 .workspace-shell .history-project-grid .history-project {
   min-height: 0;
@@ -513,6 +516,9 @@
 }
 
 @media (max-width: 600px) {
+  .workspace-shell .history-page {
+    padding: 24px 16px 48px;
+  }
   .workspace-shell .history-project-grid .history-project {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "date" "title" "theme" "meta" "open";
