@@ -29,3 +29,84 @@
   .script-actions { align-items: stretch; flex-direction: column; }
   .script-actions > button { justify-content: center; }
 }
+
+/* FormPage mobile finish: visible product identity, icon-only navigation, black canvas. */
+html,
+body,
+#root,
+.workspace-shell {
+  background-color: #000;
+}
+
+.workspace-shell {
+  background: #000 !important;
+}
+
+@media (min-width: 861px) {
+  .app-splash { display: none !important; }
+}
+
+@media (max-width: 860px) {
+  .workspace-shell {
+    background: #000 !important;
+  }
+  .workspace-shell > .wizard-header {
+    position: sticky;
+    z-index: 30;
+    top: 0;
+    display: flex;
+    height: 58px;
+    min-height: 58px;
+    padding: 0 16px;
+    background: #000;
+    border-bottom: 1px solid #222;
+  }
+  .workspace-shell > .wizard-header .brand {
+    display: flex !important;
+    visibility: visible !important;
+    gap: 9px;
+  }
+  .workspace-shell > .wizard-header .brand .autopod-brand-icon {
+    width: 30px;
+    height: 30px;
+  }
+  .workspace-shell > .wizard-header .brand strong {
+    color: #f5f5f5;
+    font: 700 17px/1 var(--display);
+    letter-spacing: -.035em;
+  }
+  .workspace-shell > .wizard-header .wizard-header-actions,
+  .workspace-shell > .wizard-header > .back-link {
+    display: none !important;
+  }
+  .workspace-shell > .wizard-header:has(.history-project-back) .wizard-header-actions {
+    display: flex !important;
+  }
+  .workspace-shell > .wizard-header .history-project-back {
+    display: inline-flex !important;
+  }
+  .app-bottom-nav {
+    background: #000 !important;
+    border-top-color: #242424;
+  }
+  .app-bottom-link {
+    gap: 0;
+    border-radius: 0;
+    background: transparent !important;
+    color: #858585;
+  }
+  .app-bottom-link .icon {
+    width: 27px;
+    height: 27px;
+    transition: color .16s ease, transform .16s ease;
+  }
+  .app-bottom-link.is-active {
+    background: transparent !important;
+    color: #858585;
+  }
+  .app-bottom-link.is-active .icon {
+    color: var(--suki-accent, #facc15);
+    transform: scale(1.06);
+  }
+  .app-bottom-link:active { background: transparent !important; }
+}

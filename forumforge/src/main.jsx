@@ -59,6 +59,10 @@ const DEFAULT_ARTICLE_SOURCES = PERSONAL_GROWTH_THEMES.map((theme, index) => ({
 }));
 const DEMO_SOURCES = DEFAULT_ARTICLE_SOURCES;
 
+function isDefaultArticleSource(source) {
+  return String(source?.id || '').startsWith('default-');
+}
+
 const DEMO_ANALYSIS = {
   angle: 'Ce n’est pas seulement une querelle sur la fin : c’est un conflit entre deux façons de mesurer la cohérence d’une histoire.',
   ideas: [
@@ -223,26 +227,27 @@ function CRMWorkspace({ contacts, onAddContact, onStageChange, onRemove }) {
   </main>;
 }
 
-function ArticleSuggestions({ sources, sourceStatus, sourceRefreshing, busy, onRefresh, onSelect, onSelectFixed }) {
+function ArticleSuggestions({ sources, sourceStatus, sourceRefreshing, sourceProviderMode, busy, onRefresh, onSelect, onSelectFixed }) {
+  const tavilySources = sourceProviderMode === 'tavily' ? sources.filter((source) => !isDefaultArticleSource(source)) : [];
   return <main className="article-suggestions-page">
     <div className="article-suggestions-heading">
       <div><p>Dernières discussions anime/manga : ouvre un sujet, puis transforme ses idées en vidéo en un clic.</p></div>
       <button type="button" className="main-action" onClick={onRefresh} disabled={sourceRefreshing || busy}>{sourceRefreshing ? 'Actualisation…' : 'Actualiser les suggestions'} <Icon name="refresh" size={15}/></button>
     </div>
+    <section className="article-suggestions-list" aria-label="Suggestions d’articles">
+      <div className="article-suggestions-toolbar"><span>{sourceRefreshing && !tavilySources.length ? 'Chargement des propositions Tavily…' : sourceStatus || `${tavilySources.length} proposition${tavilySources.length > 1 ? 's' : ''} Tavily`}</span><small>Les articles sont triés du plus récent au plus ancien.</small></div>
+      {!tavilySources.length && <p className="article-empty-state" role="status">{sourceRefreshing ? 'Recherche des propositions Tavily en cours…' : sourceStatus || 'Aucune proposition Tavily disponible. Les propositions fixes apparaissent juste en dessous.'}</p>}
+      {tavilySources.map((source) => <article className="article-suggestion-card" key={source.id || source.url}>
+        <div><h2>{source.title}</h2><span className="article-suggestion-meta">{source.domain || 'Article'} · {source.date || 'date inconnue'}</span><p>{source.excerpt || 'Ouvrez cet article pour construire une réflexion originale.'}</p></div>
+        <button type="button" className="secondary-action" onClick={() => onSelect(source)} disabled={busy}>Utiliser cet article <Icon name="arrow" size={15}/></button>
+      </article>)}
+    </section>
     <section className="fixed-suggestions-block" aria-labelledby="fixed-suggestions-title">
-      <div className="fixed-suggestions-heading"><div><span className="kicker">TOUJOURS DISPONIBLES</span><h2 id="fixed-suggestions-title">Proposition fixe</h2><p>Ces propositions sont conservées ici et ne changent pas lors de l’actualisation des articles.</p></div></div>
+      <div className="fixed-suggestions-heading"><div><span className="kicker">TOUJOURS DISPONIBLES</span><h2 id="fixed-suggestions-title">Proposition fixe</h2><p>Ces propositions restent identiques et sont affichées après les résultats Tavily.</p></div></div>
       <div className="fixed-suggestions-grid">{PERSONAL_GROWTH_THEMES.map((theme) => <article className="fixed-suggestion-card" key={theme.id}>
         <span className="fixed-suggestion-label">PROPOSITION FIXE</span><h3>{theme.title}</h3><p>{theme.description}</p>
         <button type="button" className="secondary-action" onClick={() => onSelectFixed(theme)} disabled={busy}>Utiliser cette proposition <Icon name="arrow" size={15}/></button>
       </article>)}</div>
-    </section>
-    <section className="article-suggestions-list" aria-label="Suggestions d’articles">
-      <div className="article-suggestions-toolbar"><span>{sourceStatus || `${sources.length} suggestion${sources.length > 1 ? 's' : ''}`}</span><small>Les articles sont triés du plus récent au plus ancien.</small></div>
-      {!sources.length && <p className="article-empty-state">{sourceRefreshing ? 'Recherche d’articles en cours…' : 'Aucune suggestion disponible. Actualisez la recherche pour réessayer.'}</p>}
-      {sources.map((source) => <article className="article-suggestion-card" key={source.id || source.url}>
-        <div><h2>{source.title}</h2><span className="article-suggestion-meta">{source.domain || 'Article'} · {source.date || 'date inconnue'}</span><p>{source.excerpt || 'Ouvrez cet article pour construire une réflexion originale.'}</p></div>
-        <button type="button" className="secondary-action" onClick={() => onSelect(source)} disabled={busy}>Utiliser cet article <Icon name="arrow" size={15}/></button>
-      </article>)}
     </section>
   </main>;
 }
@@ -294,6 +299,8 @@ function App() {
   const [sourceUpdatedAt, setSourceUpdatedAt] = useState('');
   const [sourceStatus, setSourceStatus] = useState('');
   const [sourceSearchStarted, setSourceSearchStarted] = useState(false);
+  const [suggestionsLoaded, setSuggestionsLoaded] = useState(false);
+  const [sourceProviderMode, setSourceProviderMode] = useState('');
   const sourceRefreshLock = useRef(null);
   const sourceSearchEpoch = useRef(0);
   const [selectedIds, setSelectedIds] = useState(new Set(DEMO_SOURCES.map((source) => source.id)));
@@ -341,6 +348,7 @@ function App() {
   const [crmContacts, setCrmContacts] = useState([]);
   const [crmLoaded, setCrmLoaded] = useState(false);
   const [showSplash, setShowSplash] = useState(() => {
+    if (!window.matchMedia('(max-width: 860px)').matches) return false;
     try { return window.sessionStorage.getItem('forumforge-splash-seen') !== '1'; }
     catch { return false; }
   });
@@ -390,11 +398,20 @@ function App() {
 
   useEffect(() => {
     if (!showSplash) return undefined;
+    const mobileQuery = window.matchMedia('(max-width: 860px)');
+    const hideOnDesktop = (event) => {
+      if (!event.matches) setShowSplash(false);
+    };
+    mobileQuery.addEventListener?.('change', hideOnDesktop);
+    if (!mobileQuery.matches) setShowSplash(false);
     const timer = window.setTimeout(() => {
       try { window.sessionStorage.setItem('forumforge-splash-seen', '1'); } catch {}
       setShowSplash(false);
     }, 2100);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      mobileQuery.removeEventListener?.('change', hideOnDesktop);
+    };
   }, [showSplash]);
 
   useEffect(() => {
@@ -639,18 +656,11 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!hydrated || sourceSearchStarted || sourceRefreshLock.current) return;
+    if (!hydrated || view !== 'crm' || suggestionsLoaded || sourceRefreshLock.current) return;
+    setSuggestionsLoaded(true);
     setSourceSearchStarted(true);
-    void refreshArticleList();
-  }, [hydrated]);
-
-  useEffect(() => {
-    if (!hydrated || !sourceSearchStarted) return undefined;
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void refreshArticleList({ silent: true, background: true });
-    }, 300000);
-    return () => window.clearInterval(timer);
-  }, [hydrated, sourceSearchStarted]);
+    void refreshArticleList({ silent: true, background: true });
+  }, [hydrated, suggestionsLoaded, view]);
 
   useEffect(() => {
     if (philosophyMode && !previousPhilosophyMode.current) setVoiceProvider('google-translate-free');
@@ -2064,8 +2074,12 @@ function App() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Recherche d’articles impossible.');
       if (requestEpoch !== sourceSearchEpoch.current) return;
+      setSourceProviderMode(data.mode || (data.warning ? 'fallback' : 'tavily'));
       const fresh = sortArticleResults(isGeneralMode ? (Array.isArray(data.sources) ? data.sources : []) : selectAnimeSources(Array.isArray(data.sources) ? data.sources : [], animeTitle)).slice(0, ARTICLE_RESULT_LIMIT);
-      const combined = background ? sortArticleResults([...fresh, ...sources]) : fresh;
+      const retainedTavily = background && sourceProviderMode === 'tavily'
+        ? sources.filter((source) => !isDefaultArticleSource(source))
+        : [];
+      const combined = sortArticleResults([...fresh, ...retainedTavily]);
       const seenUrls = new Set();
       const unique = combined.filter((source) => {
         let key = source.url || source.id;
@@ -2083,17 +2097,23 @@ function App() {
       setThemePage(1);
       const updatedAt = data.updatedAt || new Date().toISOString();
       setSourceUpdatedAt(updatedAt);
-      const displayedCount = unique.length || DEFAULT_ARTICLE_SOURCES.length;
-      setSourceStatus(data.warning ? `${displayedCount} proposition${displayedCount > 1 ? 's' : ''} · ${data.warning}` : `${displayedCount} proposition${displayedCount > 1 ? 's' : ''} · actualisé le ${new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(updatedAt))}`);
-      if (!silent) notify(unique.length ? `Recherche terminée · ${unique.length} réflexion${unique.length > 1 ? 's' : ''} affichée${unique.length > 1 ? 's' : ''}.` : 'Aucune réflexion pertinente trouvée. Vous pouvez relancer la recherche.');
+      const displayedCount = data.mode === 'tavily' ? unique.filter((source) => !isDefaultArticleSource(source)).length : 0;
+      const updatedLabel = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(updatedAt));
+      setSourceStatus(displayedCount
+        ? `${displayedCount} proposition${displayedCount > 1 ? 's' : ''} Tavily · actualisé le ${updatedLabel}${data.warning ? ` · ${data.warning}` : ''}`
+        : data.warning || 'Aucune proposition Tavily disponible pour le moment. Les propositions fixes restent affichées dessous.');
+      if (!silent) notify(displayedCount ? `Recherche terminée · ${displayedCount} réflexion${displayedCount > 1 ? 's' : ''} Tavily affichée${displayedCount > 1 ? 's' : ''}.` : data.warning || 'Aucune proposition Tavily pertinente trouvée. Vous pouvez relancer la recherche.');
     } catch (error) {
       if (requestEpoch === sourceSearchEpoch.current) {
-        const keptSources = background && sources.length > 0;
+        const keptSources = background && sourceProviderMode === 'tavily' && sources.some((source) => !isDefaultArticleSource(source));
         if (!keptSources) {
-          setSources(DEFAULT_ARTICLE_SOURCES);
-          setSelectedIds(new Set(DEFAULT_ARTICLE_SOURCES.map((source) => source.id)));
+          if (!background) {
+            setSources(DEFAULT_ARTICLE_SOURCES);
+            setSelectedIds(new Set(DEFAULT_ARTICLE_SOURCES.map((source) => source.id)));
+          }
+          setSourceProviderMode('error');
         }
-        setSourceStatus(keptSources ? `Actualisation impossible · ${sources.length} suggestions conservées.` : `Suggestions par défaut · ${DEFAULT_ARTICLE_SOURCES.length} propositions (recherche indisponible).`);
+        setSourceStatus(keptSources ? `Actualisation Tavily impossible · ${sources.filter((source) => !isDefaultArticleSource(source)).length} propositions précédentes conservées.` : 'Recherche Tavily impossible. Les propositions fixes restent disponibles dessous.');
         if (!silent) notify(error.message || 'Recherche Tavily indisponible · réessayez dans quelques instants.');
       }
     } finally {
@@ -2233,7 +2253,7 @@ function App() {
   if (view === 'crm') return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><button type="button" className="back-link" onClick={() => setView('studio')}>← Accueil</button></header>
-    <ArticleSuggestions sources={orderedSources} sourceStatus={sourceStatus} sourceRefreshing={sourceRefreshing} busy={busy} onRefresh={() => void refreshArticleList({ background: true })} onSelect={(source) => { setView('studio'); void makeScript(source); }} onSelectFixed={(theme) => { setView('studio'); void makeThematicScript(theme); }}/>
+    <ArticleSuggestions sources={orderedSources} sourceStatus={sourceStatus} sourceRefreshing={sourceRefreshing} sourceProviderMode={sourceProviderMode} busy={busy} onRefresh={() => void refreshArticleList({ background: true })} onSelect={(source) => { setView('studio'); void makeScript(source); }} onSelectFixed={(theme) => { setView('studio'); void makeThematicScript(theme); }}/>
     {toast && <div className="toast">{toast}</div>}
   </div>;
   if (view === 'logs') return <div className="wizard-shell workspace-shell">
