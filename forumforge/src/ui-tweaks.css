@@ -110,3 +110,14 @@ body,
   }
   .app-bottom-link:active { background: transparent !important; }
 }
+
+/* Shared menu copy: match the History introduction across every menu screen. */
+.workspace-shell .article-suggestions-page p,
+.workspace-shell .history-page p,
+.workspace-shell .logs-page p,
+.workspace-shell .crm-page p {
+  font-family: system-ui, sans-serif !important;
+  font-size: 16px !important;
+  font-weight: 400 !important;
+  line-height: 1.45;
+}
