@@ -294,3 +294,11 @@
   min-height: 100vh;
   overflow: visible;
 }
+
+/* Production steps must never become hidden scroll traps under the workspace shell. */
+.workspace-shell .production-sheet .wizard-step {
+  height: auto;
+  max-height: none;
+  overflow: visible;
+  overscroll-behavior: auto;
+}
