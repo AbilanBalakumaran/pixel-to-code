@@ -24,6 +24,8 @@
 .fixed-suggestion-card .secondary-action { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; margin-top: 4px; }
 .script-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
 .script-actions .main-action { margin-top: 0; }
+/* Desktop: primary generation action on the left, clear action on the right. */
+.prompt-actions { flex-direction: row-reverse; }
 .script-actions .clear-action {
   border-color: #333;
   background: #333;
