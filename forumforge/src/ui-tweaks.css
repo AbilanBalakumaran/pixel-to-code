@@ -88,8 +88,8 @@ body,
   }
   .workspace-shell > .wizard-header .brand strong {
     color: #f5f5f5;
-    font: 700 17px/1 var(--display);
-    letter-spacing: -.035em;
+    font: 700 18px/1.1 "Obelix Pro", "Arial Black", var(--display);
+    letter-spacing: .05em;
   }
   .workspace-shell > .wizard-header .wizard-header-actions,
   .workspace-shell > .wizard-header > .back-link {
