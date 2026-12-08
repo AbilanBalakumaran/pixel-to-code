@@ -50,7 +50,7 @@ const DEFAULT_ARTICLE_SOURCES = PERSONAL_GROWTH_THEMES.map((theme, index) => ({
   id: `default-${theme.id}`,
   type: 'Article',
   title: theme.title,
-  domain: 'ForumForge',
+  domain: 'FormPage',
   date: 'Suggestion par défaut',
   excerpt: theme.description,
   url: 'https://forumforge.pages.dev/',
@@ -161,8 +161,8 @@ function Icon({ name, size = 18 }) {
 function AppNavigation({ view, onNavigate }) {
   return <>
     <aside className="app-sidebar" aria-label="Navigation principale">
-      <button type="button" className="app-brand" onClick={() => onNavigate('studio')} aria-label="ForumForge, aller au studio">
-        <img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><span className="app-brand-name">ForumForge</span>
+      <button type="button" className="app-brand" onClick={() => onNavigate('studio')} aria-label="FormPage, aller au studio">
+        <img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><span className="app-brand-name">FormPage</span>
       </button>
       <span className="app-sidebar-label">ESPACE DE TRAVAIL</span>
       <nav className="app-sidebar-links">
@@ -182,9 +182,7 @@ function AppNavigation({ view, onNavigate }) {
 
 function SplashScreen({ visible }) {
   return <div className={`app-splash ${visible ? 'is-visible' : ''}`} aria-hidden={!visible}>
-    <strong className="app-splash-title">ForumForge</strong>
-    <span className="app-splash-caption">Anime · débats · création vidéo</span>
-    <span className="app-splash-loader"><i/></span>
+    <img className="app-splash-art" src="/branding/autopod-icon.svg" alt="Briquet FormPage" />
   </div>;
 }
 
@@ -243,11 +241,11 @@ function ArticleSuggestions({ sources, sourceStatus, sourceRefreshing, busy, onR
 
 function ThemeLibrary({ onSelect }) {
   return <div className="theme-shell">
-    <header className="theme-topbar"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><span>ForumForge</span></div><span className="theme-version">ANIME DEBATE LAB · v0.1</span></header>
+    <header className="theme-topbar"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><span>FormPage</span></div><span className="theme-version">ANIME DEBATE LAB · v0.1</span></header>
     <main className="theme-main">
       <div className="theme-kicker"><span className="red-line" /> THEME LIBRARY</div>
       <h1>Choose a theme.<br /><em>We make the film.</em></h1>
-      <p className="theme-intro">Start with a question worth a video. ForumForge reads discussions, builds the reasoning and prepares a landscape edit.</p>
+      <p className="theme-intro">Start with a question worth a video. FormPage reads discussions, builds the reasoning and prepares a landscape edit.</p>
       <div className="theme-toolbar"><span>6 ready-to-run angles</span><span className="theme-toolbar-note">1 theme → 1 script → 1 video</span></div>
       <section className="theme-grid" aria-label="Thèmes à aborder">{THEMES.map((theme) => <button key={theme.id} className={`theme-card theme-tone-${theme.tone}`} onClick={() => onSelect(theme)}><div className="theme-card-top"><span>{theme.index}</span><span>{theme.eyebrow}</span></div><div className="theme-graphic"><img src={THEME_ART[theme.id]} alt={theme.title} /><span>{theme.id === 'ending' ? 'VS' : theme.id === 'theory' ? '?' : theme.id === 'character' ? '01' : theme.id === 'powerscaling' ? '∞' : theme.id === 'adaptation' ? '↔' : '◌'}</span></div><div className="theme-card-bottom"><h2>{theme.title}</h2><p>{theme.description}</p><div className="theme-meta"><span>{theme.meta}</span><Icon name="arrow" size={15} /></div></div></button>)}</section>
       <footer className="theme-footer"><span><img className="brand-icon autopod-brand-icon-small" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /> Une idée de communauté, racontée proprement.</span><span>Les sources restent traçables · les opinions restent des opinions</span></footer>
@@ -452,7 +450,7 @@ function App() {
   }
 
   function downloadDebugLogs() {
-    const payload = { app: 'ForumForge', exportedAt: new Date().toISOString(), page: window.location.href, userAgent: navigator.userAgent, logs: debugLogs };
+    const payload = { app: 'FormPage', exportedAt: new Date().toISOString(), page: window.location.href, userAgent: navigator.userAgent, logs: debugLogs };
     const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
@@ -1519,7 +1517,7 @@ function App() {
     setScenes((current) => current.map((scene) => scene.id === id ? attachSakugabooruClip(scene, clip, videoUrl) : scene));
     setImagesValidated(false);
     setVideoUrl('');
-    notify(`Clip Sakugabooru #${clip.id} ajouté au plan ${id} · la licence n’a pas été vérifiée par ForumForge.`);
+    notify(`Clip Sakugabooru #${clip.id} ajouté au plan ${id} · la licence n’a pas été vérifiée par FormPage.`);
   }
 
   function autoSelectSakugabooruClips(assignments) {
@@ -1900,7 +1898,7 @@ function App() {
   }
 
   function exportProject() {
-    const payload = { project: 'ForumForge', contentMode, contentIdentity: isGeneralMode ? 'Enseignement général · anime variés en illustration' : anime.title, query, createdAt: new Date().toISOString(), requestedDurationSeconds: targetDurationSeconds, suggestedTitle: analysis.suggestedTitle || fallbackVideoTitle(anime.title), sources: selectedSources, analysis, script, scenes, voice: { mode: providers.voice ? 'provider-ready' : 'browser-preview', durationEstimateSeconds: Math.round(wordCount / (DEFAULT_NARRATION_WPM / 60)), profile: requiredVoiceProfile }, musicVolume: renderMusicVolume, providers };
+    const payload = { project: 'FormPage', contentMode, contentIdentity: isGeneralMode ? 'Enseignement général · anime variés en illustration' : anime.title, query, createdAt: new Date().toISOString(), requestedDurationSeconds: targetDurationSeconds, suggestedTitle: analysis.suggestedTitle || fallbackVideoTitle(anime.title), sources: selectedSources, analysis, script, scenes, voice: { mode: providers.voice ? 'provider-ready' : 'browser-preview', durationEstimateSeconds: Math.round(wordCount / (DEFAULT_NARRATION_WPM / 60)), profile: requiredVoiceProfile }, musicVolume: renderMusicVolume, providers };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
@@ -2222,13 +2220,13 @@ function App() {
   }
   if (view === 'crm') return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>ForumForge</strong></div><span className="wizard-format">SUGGESTIONS · ARTICLES</span></header>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><button type="button" className="back-link" onClick={() => setView('studio')}>← Accueil</button></header>
     <ArticleSuggestions sources={orderedSources} sourceStatus={sourceStatus} sourceRefreshing={sourceRefreshing} busy={busy} onRefresh={() => void refreshArticleList({ background: true })} onSelect={(source) => { setView('studio'); void makeScript(source); }}/>
     {toast && <div className="toast">{toast}</div>}
   </div>;
   if (view === 'logs') return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>ForumForge</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('studio')}>← Accueil</button><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique</button></div></header>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('studio')}>← Accueil</button><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique</button></div></header>
     <main className="logs-page">
       <div className="logs-heading"><p>Ces logs aident à comprendre les erreurs de génération.</p><div className="logs-actions"><button type="button" className="main-action" onClick={downloadDebugLogs} disabled={!debugLogs.length}>Télécharger les logs</button><button type="button" className="secondary-action" onClick={clearDebugLogs} disabled={!debugLogs.length}>Effacer</button></div></div>
       {!debugLogs.length ? <section className="logs-empty"><Icon name="settings" size={28}/><h2>Aucun événement pour le moment</h2><p>Retournez au studio, relancez la recherche d’images, puis revenez ici.</p></section> : <section className="logs-list" aria-label="Événements de diagnostic">{[...debugLogs].reverse().map((entry) => <article className={`log-entry log-${entry.level}`} key={entry.id}><div className="log-entry-top"><span className="log-level">{entry.level.toUpperCase()}</span><time dateTime={entry.at}>{new Date(entry.at).toLocaleString('fr-FR')}</time><b>{entry.event}</b></div><pre>{JSON.stringify(entry.details || {}, null, 2)}</pre></article>)}</section>}
@@ -2237,7 +2235,7 @@ function App() {
   </div>;
   if (view === 'history' && !historyProjectOpen) return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>ForumForge</strong></div><button type="button" className="back-link" onClick={() => setView('studio')}>← Accueil</button></header>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><button type="button" className="back-link" onClick={() => setView('studio')}>← Accueil</button></header>
     <main className="history-page">
       <div className="history-page-heading"><p>Tes générations précédentes, gardées dans ce navigateur (pas besoin de tout stocker sur ton téléphone).</p></div>
       {!generationHistory.length ? <p className="history-empty-message">Aucune génération sauvegardée pour l'instant.</p> : <section className="history-project-grid" aria-label="Projets archivés">
@@ -2259,7 +2257,7 @@ function App() {
 
   return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>ForumForge</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('crm')}><Icon name="arrow" size={15}/> Suggestions</button><button type="button" className="back-link" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}><Icon name="history" size={15}/> Historique <span>{generationHistory.length}</span></button><button type="button" className="back-link" onClick={() => setView('logs')}><Icon name="settings" size={15}/> Logs <span>{debugLogs.length}</span></button><span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('crm')}><Icon name="arrow" size={15}/> Suggestions</button><button type="button" className="back-link" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}><Icon name="history" size={15}/> Historique <span>{generationHistory.length}</span></button><button type="button" className="back-link" onClick={() => setView('logs')}><Icon name="settings" size={15}/> Logs <span>{debugLogs.length}</span></button><span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
     <main className="wizard-main">
       {projectReady && <div className="production-sheet">
         <section id="production-step-script" className={`wizard-step ${wizardStep === 'script' ? 'step-current' : ''}`}>

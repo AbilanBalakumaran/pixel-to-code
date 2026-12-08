@@ -1,13 +1,14 @@
-const CACHE_NAME = 'forumforge-shell-v2';
+const CACHE_NAME = 'forumforge-shell-v3';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
-  '/icons/forumforge-icon.svg',
-  '/icons/forumforge-icon-192.png',
-  '/icons/forumforge-icon-512.png',
-  '/splash/forumforge-splash.svg',
-  '/splash/forumforge-splash.png',
+  '/branding/autopod-icon.svg',
+  '/icons/formpage-icon-192.png',
+  '/icons/formpage-icon-512.png',
+  '/branding/autopod-icon.svg',
+  '/splash/formpage-splash.svg',
+  '/splash/formpage-splash.png',
   '/fonts/ObelixProB-cyr-fr.ttf'
 ];
 const LOCAL_STATIC_PATHS = new Set(APP_SHELL);
