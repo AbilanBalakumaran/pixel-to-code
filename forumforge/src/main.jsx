@@ -112,8 +112,8 @@ const EMPTY_ANALYSIS = { angle: '', ideas: [], tensions: [], script: '', suggest
 const THEME_ART = { ending: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg', theory: 'https://cdn.myanimelist.net/images/anime/1286/99889l.jpg', character: 'https://cdn.myanimelist.net/images/anime/1244/138851l.jpg', powerscaling: 'https://cdn.myanimelist.net/images/anime/1079/138100l.jpg', adaptation: 'https://cdn.myanimelist.net/images/anime/1440/128879l.jpg', hidden: 'https://cdn.myanimelist.net/images/anime/1806/126216l.jpg' };
 const NAV_ITEMS = [
   { view: 'studio', label: 'Studio', icon: 'home' },
-  { view: 'crm', label: 'Historique', icon: 'users' },
-  { view: 'history', label: 'Setting', icon: 'history' },
+  { view: 'crm', label: 'Suggestions', icon: 'search' },
+  { view: 'history', label: 'Historique', icon: 'history' },
   { view: 'logs', label: 'Log', icon: 'settings' },
 ];
 
@@ -211,6 +211,33 @@ function CRMWorkspace({ contacts, onAddContact, onStageChange, onRemove }) {
       {filteredContacts.length ? <div className="crm-contact-list">{filteredContacts.map((contact) => <article className="crm-contact-card" key={contact.id}><span className="crm-avatar">{contact.name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</span><div className="crm-contact-copy"><strong>{contact.name}</strong><span>{contact.company || 'Organisation non renseignée'}</span>{contact.email && <a href={`mailto:${contact.email}`}>{contact.email}</a>}</div><label className={`crm-stage crm-stage-${contact.stage === 'Client' ? 'client' : contact.stage === 'À relancer' ? 'followup' : 'new'}`}><span>{contact.stage}</span><select value={contact.stage} onChange={(event) => onStageChange(contact.id, event.target.value)} aria-label={`Étape CRM pour ${contact.name}`}><option>Nouveau</option><option>À relancer</option><option>Client</option></select></label><button type="button" className="crm-remove" onClick={() => onRemove(contact.id)} aria-label={`Supprimer ${contact.name}`} title="Supprimer ce contact">×</button></article>)}</div> : <div className="crm-empty"><span className="crm-empty-mark"><Icon name="users" size={22}/></span><h3>{contacts.length ? 'Aucun résultat pour cette recherche.' : 'Votre carnet commence ici.'}</h3><p>{contacts.length ? 'Essayez un autre nom, une organisation ou une adresse e-mail.' : 'Ajoutez votre premier contact pour suivre simplement les personnes et partenaires qui accompagnent vos projets.'}</p>{!contacts.length && <button type="button" className="secondary-action" onClick={() => setShowForm(true)}>Créer ma première fiche <Icon name="arrow" size={14}/></button>}</div>}
     </section>
     <p className="crm-privacy-note">Les fiches CRM sont stockées localement dans le navigateur et ne sont pas synchronisées avec un serveur.</p>
+  </main>;
+}
+
+function ArticleSuggestions({ sources, sourceStatus, sourceRefreshing, busy, onRefresh, onSelect }) {
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
+  const pageCount = Math.max(1, Math.ceil(sources.length / pageSize));
+  const visibleSources = sources.slice((page - 1) * pageSize, page * pageSize);
+
+  useEffect(() => {
+    setPage((current) => Math.min(current, pageCount));
+  }, [pageCount]);
+
+  return <main className="article-suggestions-page">
+    <div className="article-suggestions-heading">
+      <div><span className="kicker">SOURCES ÉDITORIALES · LOCAL</span><h1>Suggestions d’articles</h1><p>Parcourez les articles récents pour trouver une idée, puis ouvrez-la directement dans l’éditeur de script.</p></div>
+      <button type="button" className="main-action" onClick={onRefresh} disabled={sourceRefreshing || busy}>{sourceRefreshing ? 'Actualisation…' : 'Actualiser les suggestions'} <Icon name="refresh" size={15}/></button>
+    </div>
+    <section className="article-suggestions-list" aria-label="Suggestions d’articles">
+      <div className="article-suggestions-toolbar"><span>{sourceStatus || `${sources.length} suggestion${sources.length > 1 ? 's' : ''}`}</span><small>Les articles sont triés du plus récent au plus ancien.</small></div>
+      {!visibleSources.length && <p className="article-empty-state">{sourceRefreshing ? 'Recherche d’articles en cours…' : 'Aucune suggestion disponible. Actualisez la recherche pour réessayer.'}</p>}
+      {visibleSources.map((source) => <article className="article-suggestion-card" key={source.id || source.url}>
+        <div><span className="article-suggestion-meta">{source.domain || 'Article'} · {source.date || 'date inconnue'}</span><h2>{source.title}</h2><p>{source.excerpt || 'Ouvrez cet article pour construire une réflexion originale.'}</p></div>
+        <button type="button" className="secondary-action" onClick={() => onSelect(source)} disabled={busy}>Utiliser cet article <Icon name="arrow" size={15}/></button>
+      </article>)}
+      {pageCount > 1 && <nav className="article-pagination" aria-label="Pages des suggestions d’articles"><button type="button" onClick={() => setPage((current) => Math.max(1, current - 1))} disabled={page === 1}>Précédent</button><span>Page {page} / {pageCount}</span><button type="button" onClick={() => setPage((current) => Math.min(pageCount, current + 1))} disabled={page === pageCount}>Suivant</button></nav>}
+    </section>
   </main>;
 }
 
@@ -314,7 +341,7 @@ function App() {
   const [anime, setAnime] = useState(EMPTY_ANIME);
   const [visuals, setVisuals] = useState([]);
   const [wizardStep, setWizardStep] = useState('script');
-  const [scriptReady, setScriptReady] = useState(false);
+  const [scriptReady, setScriptReady] = useState(true);
   const [scriptValidated, setScriptValidated] = useState(false);
   const [voiceValidated, setVoiceValidated] = useState(false);
   const [imagesValidated, setImagesValidated] = useState(false);
@@ -2186,8 +2213,8 @@ function App() {
   }
   if (view === 'crm') return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>ForumForge</strong></div><span className="wizard-format">ESPACE CRM · LOCAL</span></header>
-    <CRMWorkspace contacts={crmContacts} onAddContact={addCRMContact} onStageChange={(id, stage) => setCrmContacts((current) => current.map((contact) => contact.id === id ? { ...contact, stage } : contact))} onRemove={(id) => setCrmContacts((current) => current.filter((contact) => contact.id !== id))}/>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>ForumForge</strong></div><span className="wizard-format">SUGGESTIONS · ARTICLES</span></header>
+    <ArticleSuggestions sources={orderedSources} sourceStatus={sourceStatus} sourceRefreshing={sourceRefreshing} busy={busy} onRefresh={() => void refreshArticleList({ background: true })} onSelect={(source) => { setView('studio'); void makeScript(source); }}/>
     {toast && <div className="toast">{toast}</div>}
   </div>;
   if (view === 'logs') return <div className="wizard-shell workspace-shell">
@@ -2232,7 +2259,7 @@ function App() {
       {projectReady && sourceSearchStarted && wizardSteps.length > 1 && <div className="wizard-progress" aria-label="Étapes de production">{wizardSteps.filter((step) => step.id !== 'script').map((step, index) => <button type="button" className={`wizard-progress-item ${wizardStep === step.id ? 'active' : ''} ${step.done ? 'done' : ''}`} disabled={busy || renderingVideo} onClick={() => jumpToStep(step.id)} key={step.id}><span>0{index + 2}</span><b>{step.label}</b></button>)}</div>}
       {projectReady && <div className="production-sheet">
         <section id="production-step-script" className={`wizard-step ${wizardStep === 'script' ? 'step-current' : ''}`}>
-          <p className="step-intro">Partez d’une réflexion récente ou d’un thème de philosophie pratique, puis construisez une leçon utile, nuancée et originale. Les extraits vidéo restent de simples illustrations.</p>
+          <p className="step-intro">Écrivez ou collez directement votre script, puis validez-le pour préparer la voix off. Les suggestions d’articles sont disponibles dans l’espace Suggestions.</p>
           {projectReady && sourceSearchStarted && !scriptReady && <div className="article-results" aria-label="Réflexions philosophiques trouvées">
             <div className="article-results-toolbar"><div><span>PROPOSITIONS DE RÉFLEXIONS · PLUS RÉCENT AU PLUS ANCIEN</span><small>{sourceStatus || `${orderedSources.length} réflexion${orderedSources.length > 1 ? 's' : ''}`} · jusqu’à 60 propositions</small></div><button type="button" className="article-refresh" onClick={() => void refreshArticleList({ background: true })} disabled={sourceRefreshing || busy}>{sourceRefreshing ? 'Actualisation…' : 'Actualiser'} <Icon name="refresh" size={14}/></button></div><div className="inline-task-log" aria-live="polite">{taskLogs.filter((task) => task.label === 'Traitement de la demande').slice(0, 1).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : 'Terminé'}</small></div>)}</div>
             {!articlePage.items.length && <p className="article-empty-state" role="status">{sourceRefreshing ? 'Recherche d’articles en cours…' : sourceStatus || 'Aucun article daté disponible. Actualisez la recherche pour réessayer.'} Les thèmes permanents sont séparés ci-dessous et ne représentent pas des articles récents.</p>}
@@ -2250,7 +2277,7 @@ function App() {
               <small className="growth-themes-note">La leçon reste complète sans connaître d’anime. Les extraits variés sont uniquement illustratifs ; aucune scène, citation ou épisode précis n’est inventé.</small>
             </section>
           </>}
-          {scriptReady && <><div className="script-meta"><span>PHILOSOPHIE · DÉVELOPPEMENT PERSONNEL</span><span>{wordCount} mots · environ {Math.round(wordCount / (DEFAULT_NARRATION_WPM / 60))} s / {targetDurationSeconds} s visées</span></div><textarea className="wizard-script" aria-label="Script vidéo" value={script} onChange={(event) => editScript(event.target.value)} disabled={busy || renderingVideo}/><button className="main-action" disabled={busy || renderingVideo} onClick={validateScript}>Valider le script et continuer <Icon name="arrow"/></button></>}
+          {scriptReady && <><div className="script-meta"><span>VOTRE SCRIPT · ÉDITEUR DIRECT</span><span>{wordCount} mots · environ {Math.round(wordCount / (DEFAULT_NARRATION_WPM / 60))} s / {targetDurationSeconds} s visées</span></div><textarea className="wizard-script" aria-label="Script vidéo" placeholder="Écrivez ou collez votre script ici…" value={script} onChange={(event) => editScript(event.target.value)} disabled={busy || renderingVideo}/><button className="main-action" disabled={busy || renderingVideo} onClick={validateScript}>Valider le script et continuer <Icon name="arrow"/></button></>}
         </section>
         {scriptValidated && <section id="production-step-voice" className={`wizard-step ${wizardStep === 'voice' ? 'step-current' : ''}`}>
           <span className="kicker">ÉTAPE 02 / VOIX OFF</span><h2>Préparer et lisser la voix off</h2>
