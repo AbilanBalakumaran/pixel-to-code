@@ -302,3 +302,42 @@
   overflow: visible;
   overscroll-behavior: auto;
 }
+
+/* Larger AutoShort-style navigation rail and product identity. */
+@media (min-width: 861px) {
+  .workspace-shell {
+    padding-left: 286px;
+  }
+  .app-sidebar {
+    width: 286px;
+    padding: 28px 18px 20px;
+  }
+  .app-brand {
+    min-height: 58px;
+    padding: 8px 13px;
+    gap: 14px;
+  }
+  .app-brand .autopod-brand-icon {
+    width: 43px;
+    height: 43px;
+  }
+  .app-brand-name {
+    font-size: 18px;
+    line-height: 1.1;
+  }
+  .app-sidebar-links {
+    gap: 8px;
+    margin-top: 38px;
+  }
+  .app-nav-link {
+    min-height: 54px;
+    padding: 0 17px;
+    gap: 15px;
+    border-radius: 12px;
+    font-size: 15px;
+  }
+  .app-nav-link .icon {
+    width: 19px;
+    height: 19px;
+  }
+}
