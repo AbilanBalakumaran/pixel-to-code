@@ -341,6 +341,7 @@ function App() {
   const [youtubeBusySceneId, setYoutubeBusySceneId] = useState(null);
   const sceneVideoObjectUrls = useRef(new Set());
   const [view, setView] = useState('studio');
+  const [historyProjectOpen, setHistoryProjectOpen] = useState(false);
   const [crmContacts, setCrmContacts] = useState([]);
   const [crmLoaded, setCrmLoaded] = useState(false);
   const [showSplash, setShowSplash] = useState(() => {
@@ -387,6 +388,9 @@ function App() {
   const selectedVoiceProvider = effectiveVoiceProvider({ contentMode, editorialTheme }, voiceProvider);
   const renderMusicVolume = effectiveMusicVolume({ contentMode, editorialTheme }, musicVolume);
   const projectReady = true;
+  useEffect(() => {
+    if (view !== 'history' && historyProjectOpen) setHistoryProjectOpen(false);
+  }, [historyProjectOpen, view]);
 
   useEffect(() => {
     if (!showSplash) return undefined;
@@ -2033,7 +2037,8 @@ function App() {
     setSourceSearchStarted(true);
     const restoredStep = refreshPhilosophyMedia ? (snapshot.scriptValidated ? 'voice' : 'script') : snapshot.wizardStep || 'script';
     setWizardStep(restoredStep);
-    setView('studio');
+    setHistoryProjectOpen(true);
+    setView('history');
     requestAnimationFrame(() => document.getElementById(`production-step-${restoredStep}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     if (refreshPhilosophyMedia) notify('Ancien projet philosophie restauré. Régénérez la voix du profil philosophie et les plans liés au texte ; les anciennes pistes restent dans l’archive mais ne sont pas réutilisées.');
     else if (!snapshot.version) notify('Ancien projet restauré · les étapes non archivées peuvent être reprises depuis la fiche.');
@@ -2235,28 +2240,24 @@ function App() {
     </main>
     {toast && <div className="toast">{toast}</div>}
   </div>;
-  if (view === 'history') return <div className="wizard-shell workspace-shell">
+  if (view === 'history' && !historyProjectOpen) return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>ForumForge</strong></div><button type="button" className="back-link" onClick={() => setView('studio')}>← Accueil</button></header>
     <main className="history-page">
-      <div className="history-page-heading"><span className="kicker">ARCHIVE LOCALE · {generationHistory.length} / 15</span><h1>Historique des générations</h1><p>Sélectionnez un projet pour retrouver sa fiche de production, ses étapes validées, ses scènes et ses médias conservés sur cet appareil.</p></div>
-      <div className="history-layout">
-        <aside className="history-sidebar" aria-label="Projets archivés"><div className="history-sidebar-heading">PROJETS RÉCENTS</div>
-          {!generationHistory.length && <p className="history-empty">Aucun projet archivé pour le moment. Les générations apparaîtront ici.</p>}
-          {generationHistory.map((entry) => {
-            const snapshot = readProjectSnapshot(entry);
-            const date = entry.createdAt ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.createdAt)) : 'Date inconnue';
-            const progress = [snapshot.scriptReady, snapshot.voiceValidated, snapshot.imagesValidated, Boolean(entry.hasVideo)].filter(Boolean).length;
-            return <button type="button" className="history-project" key={entry.id} onClick={() => void restoreGeneration(entry)}>
-              <span className="history-project-date">{date}</span><strong>{'Philosophie & développement personnel'} · {entry.editorialThemeTitle || entry.sourceTitle || 'Projet vidéo'}</strong>
-              {entry.editorialTheme && <span className="history-project-theme">PHILOSOPHIE · DÉVELOPPEMENT PERSONNEL</span>}
-              <span className="history-project-meta">{progress}/4 étapes · {entry.hasVideo ? `vidéo complète${entry.renderVersions?.length ? ` · ${entry.renderVersions.length} version${entry.renderVersions.length > 1 ? 's' : ''}` : ''}` : entry.renderJob ? `rendu ${entry.renderJob.status === 'failed' ? 'échoué' : 'en cours'}` : 'rendu incomplet'}</span>
-              <span className="history-project-open">Ouvrir la fiche complète <Icon name="arrow" size={14}/></span>
-            </button>;
-          })}
-        </aside>
-        <section className="history-welcome"><span className="history-welcome-mark">FF/</span><h2>Vos projets, étape par étape.</h2><p>Chaque projet s’ouvre dans l’atelier avec son script, ses sources, son storyboard, ses validations et, lorsqu’ils sont encore présents sur cet appareil, la voix off et le rendu vidéo.</p><div className="history-step-chips"><span>02 · Voix</span><span>03 · Clips vidéo</span><span>04 · Rendu final</span></div></section>
-      </div>
+      <div className="history-page-heading"><span className="kicker">ARCHIVE LOCALE · {generationHistory.length} / 15</span><h1>Historique</h1><p>Retrouvez vos projets et ouvrez une production sans quitter cet espace.</p></div>
+      {!generationHistory.length ? <section className="history-empty-state"><span className="history-welcome-mark">FF/</span><h2>Aucun projet pour le moment</h2><p>Validez un script depuis l’Accueil pour créer votre première production.</p><button type="button" className="main-action" onClick={() => setView('studio')}>← Accueil</button></section> : <section className="history-project-grid" aria-label="Projets archivés">
+        {generationHistory.map((entry) => {
+          const snapshot = readProjectSnapshot(entry);
+          const date = entry.createdAt ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.createdAt)) : 'Date inconnue';
+          const progress = [snapshot.scriptReady, snapshot.voiceValidated, snapshot.imagesValidated, Boolean(entry.hasVideo)].filter(Boolean).length;
+          return <button type="button" className="history-project" key={entry.id} onClick={() => void restoreGeneration(entry)}>
+            <span className="history-project-date">{date}</span><strong>{entry.editorialThemeTitle || entry.sourceTitle || 'Projet vidéo'}</strong>
+            <span className="history-project-theme">PHILOSOPHIE · DÉVELOPPEMENT PERSONNEL</span>
+            <span className="history-project-meta">{progress}/4 étapes · {entry.hasVideo ? 'vidéo complète' : entry.renderJob ? `rendu ${entry.renderJob.status === 'failed' ? 'échoué' : 'en cours'}` : 'rendu incomplet'}</span>
+            <span className="history-project-open">Ouvrir le projet <Icon name="arrow" size={14}/></span>
+          </button>;
+        })}
+      </section>}
     </main>
     {toast && <div className="toast">{toast}</div>}
   </div>;
