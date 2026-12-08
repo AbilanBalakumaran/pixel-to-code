@@ -7,7 +7,7 @@
 }
 
 :root {
-  --app-nav-width: 252px;
+  --app-nav-width: 240px;
   --app-radius: 16px;
 }
 
@@ -25,7 +25,7 @@
   display: flex;
   width: var(--app-nav-width);
   flex-direction: column;
-  padding: 27px 17px 17px;
+  padding: 20px 14px;
   border-right: 1px solid var(--line);
   background: rgba(13, 13, 16, .97);
   box-shadow: 16px 0 48px rgba(0, 0, 0, .14);
@@ -35,10 +35,10 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 46px;
-  padding: 0 10px;
+  min-height: 40px;
+  padding: 8px 10px;
   border: 0;
-  border-radius: 13px;
+  border-radius: 10px;
   background: transparent;
   color: var(--text);
   text-align: left;
@@ -54,26 +54,26 @@
 }
 
 .app-sidebar-label {
-  margin: 45px 11px 12px;
+  margin: 45px 10px 12px;
   color: var(--dim);
   font: 9px var(--mono);
   letter-spacing: .1em;
 }
 
-.app-sidebar-links { display: grid; gap: 7px; }
+.app-sidebar-links { display: grid; gap: 4px; }
 .app-nav-link {
   display: flex;
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 46px;
-  padding: 0 12px;
+  min-height: 44px;
+  padding: 12px 14px;
   border: 1px solid transparent;
   border-radius: 13px;
   background: transparent;
   color: var(--muted);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   text-align: left;
   transition: background .16s, border-color .16s, color .16s, transform .16s;
 }
@@ -82,8 +82,8 @@
 .app-nav-link:hover { background: rgba(255, 255, 255, .045); color: var(--text); transform: translateX(2px); }
 .app-nav-link.is-active {
   border-color: rgba(250, 204, 21, .18);
-  background: rgba(250, 204, 21, .095);
-  color: var(--yellow);
+  background: linear-gradient(135deg, rgba(250, 204, 21, .16), rgba(202, 138, 4, .08));
+  color: var(--text);
 }
 .app-nav-link.is-active .icon { color: var(--yellow); }
 .app-sidebar-bottom {
@@ -99,6 +99,18 @@
 }
 .app-sidebar-status-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--yellow); box-shadow: 0 0 0 4px rgba(250, 204, 21, .08); }
 .app-bottom-nav { display: none; }
+
+/* Desktop placement follows AutoShort: the sidebar owns the full viewport and
+   the application header disappears so the brand is shown only in the rail. */
+@media (min-width: 861px) {
+  .workspace-shell > .wizard-header { display: none; }
+  .workspace-shell .wizard-main,
+  .workspace-shell .crm-page,
+  .workspace-shell .history-page,
+  .workspace-shell .logs-page { width: 100%; max-width: none; margin: 0; }
+  .workspace-shell .wizard-main { padding: 32px 48px 70px; }
+}
+
 
 .workspace-shell > .wizard-header {
   position: sticky;

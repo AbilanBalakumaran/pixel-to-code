@@ -6,7 +6,6 @@ const APP_SHELL = [
   '/icons/forumforge-icon.svg',
   '/icons/forumforge-icon-192.png',
   '/icons/forumforge-icon-512.png',
-  '/branding/sanji-splash.svg',
   '/splash/forumforge-splash.svg',
   '/splash/forumforge-splash.png',
   '/fonts/ObelixProB-cyr-fr.ttf'

@@ -112,9 +112,9 @@ const EMPTY_ANALYSIS = { angle: '', ideas: [], tensions: [], script: '', suggest
 const THEME_ART = { ending: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg', theory: 'https://cdn.myanimelist.net/images/anime/1286/99889l.jpg', character: 'https://cdn.myanimelist.net/images/anime/1244/138851l.jpg', powerscaling: 'https://cdn.myanimelist.net/images/anime/1079/138100l.jpg', adaptation: 'https://cdn.myanimelist.net/images/anime/1440/128879l.jpg', hidden: 'https://cdn.myanimelist.net/images/anime/1806/126216l.jpg' };
 const NAV_ITEMS = [
   { view: 'studio', label: 'Studio', icon: 'home' },
-  { view: 'crm', label: 'CRM', icon: 'users' },
-  { view: 'history', label: 'Projets', icon: 'history' },
-  { view: 'logs', label: 'Réglages', icon: 'settings' },
+  { view: 'crm', label: 'Historique', icon: 'users' },
+  { view: 'history', label: 'Setting', icon: 'history' },
+  { view: 'logs', label: 'Log', icon: 'settings' },
 ];
 
 const THEMES = [
@@ -152,7 +152,7 @@ function AppNavigation({ view, onNavigate }) {
   return <>
     <aside className="app-sidebar" aria-label="Navigation principale">
       <button type="button" className="app-brand" onClick={() => onNavigate('studio')} aria-label="ForumForge, aller au studio">
-        <span className="brand-mark">FF/</span><span className="app-brand-name">ForumForge</span>
+        <img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><span className="app-brand-name">ForumForge</span>
       </button>
       <span className="app-sidebar-label">ESPACE DE TRAVAIL</span>
       <nav className="app-sidebar-links">
@@ -172,10 +172,8 @@ function AppNavigation({ view, onNavigate }) {
 
 function SplashScreen({ visible }) {
   return <div className={`app-splash ${visible ? 'is-visible' : ''}`} aria-hidden={!visible}>
-    <img className="app-splash-art" src="/branding/sanji-splash.svg" alt="" />
-    <span className="app-splash-kicker">LE CUISINIER DE L’ÉQUIPAGE</span>
     <strong className="app-splash-title">ForumForge</strong>
-    <span className="app-splash-caption">Des idées qui restent. · Grand Line edition</span>
+    <span className="app-splash-caption">Anime · débats · création vidéo</span>
     <span className="app-splash-loader"><i/></span>
   </div>;
 }
@@ -218,14 +216,14 @@ function CRMWorkspace({ contacts, onAddContact, onStageChange, onRemove }) {
 
 function ThemeLibrary({ onSelect }) {
   return <div className="theme-shell">
-    <header className="theme-topbar"><div className="brand"><span className="brand-mark">FF/</span><span>ForumForge</span></div><span className="theme-version">ANIME DEBATE LAB · v0.1</span></header>
+    <header className="theme-topbar"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><span>ForumForge</span></div><span className="theme-version">ANIME DEBATE LAB · v0.1</span></header>
     <main className="theme-main">
       <div className="theme-kicker"><span className="red-line" /> THEME LIBRARY</div>
       <h1>Choose a theme.<br /><em>We make the film.</em></h1>
       <p className="theme-intro">Start with a question worth a video. ForumForge reads discussions, builds the reasoning and prepares a landscape edit.</p>
       <div className="theme-toolbar"><span>6 ready-to-run angles</span><span className="theme-toolbar-note">1 theme → 1 script → 1 video</span></div>
       <section className="theme-grid" aria-label="Thèmes à aborder">{THEMES.map((theme) => <button key={theme.id} className={`theme-card theme-tone-${theme.tone}`} onClick={() => onSelect(theme)}><div className="theme-card-top"><span>{theme.index}</span><span>{theme.eyebrow}</span></div><div className="theme-graphic"><img src={THEME_ART[theme.id]} alt={theme.title} /><span>{theme.id === 'ending' ? 'VS' : theme.id === 'theory' ? '?' : theme.id === 'character' ? '01' : theme.id === 'powerscaling' ? '∞' : theme.id === 'adaptation' ? '↔' : '◌'}</span></div><div className="theme-card-bottom"><h2>{theme.title}</h2><p>{theme.description}</p><div className="theme-meta"><span>{theme.meta}</span><Icon name="arrow" size={15} /></div></div></button>)}</section>
-      <footer className="theme-footer"><span><span className="brand-mark small">FF/</span> Une idée de communauté, racontée proprement.</span><span>Les sources restent traçables · les opinions restent des opinions</span></footer>
+      <footer className="theme-footer"><span><img className="brand-icon autopod-brand-icon-small" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /> Une idée de communauté, racontée proprement.</span><span>Les sources restent traçables · les opinions restent des opinions</span></footer>
     </main>
   </div>;
 }
@@ -2188,13 +2186,13 @@ function App() {
   }
   if (view === 'crm') return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><span className="wizard-format">ESPACE CRM · LOCAL</span></header>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>ForumForge</strong></div><span className="wizard-format">ESPACE CRM · LOCAL</span></header>
     <CRMWorkspace contacts={crmContacts} onAddContact={addCRMContact} onStageChange={(id, stage) => setCrmContacts((current) => current.map((contact) => contact.id === id ? { ...contact, stage } : contact))} onRemove={(id) => setCrmContacts((current) => current.filter((contact) => contact.id !== id))}/>
     {toast && <div className="toast">{toast}</div>}
   </div>;
   if (view === 'logs') return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('studio')}>← Retour au studio</button><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique</button></div></header>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>ForumForge</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('studio')}>← Retour au studio</button><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique</button></div></header>
     <main className="logs-page">
       <div className="logs-heading"><span className="kicker">DIAGNOSTIC LOCAL · {debugLogs.length} ÉVÉNEMENTS</span><h1>Logs de production</h1><p>Ces informations servent à identifier pourquoi une recherche d’images échoue. Les clés Tavily et Gemini ne sont jamais enregistrées. Lancez une recherche, puis téléchargez ce fichier et envoyez-le avec le message d’erreur.</p><div className="logs-actions"><button type="button" className="main-action" onClick={downloadDebugLogs} disabled={!debugLogs.length}>Télécharger les logs</button><button type="button" className="secondary-action" onClick={clearDebugLogs} disabled={!debugLogs.length}>Effacer</button></div></div>
       {!debugLogs.length ? <section className="logs-empty"><Icon name="settings" size={28}/><h2>Aucun événement pour le moment</h2><p>Retournez au studio, relancez la recherche d’images, puis revenez ici.</p></section> : <section className="logs-list" aria-label="Événements de diagnostic">{[...debugLogs].reverse().map((entry) => <article className={`log-entry log-${entry.level}`} key={entry.id}><div className="log-entry-top"><span className="log-level">{entry.level.toUpperCase()}</span><time dateTime={entry.at}>{new Date(entry.at).toLocaleString('fr-FR')}</time><b>{entry.event}</b></div><pre>{JSON.stringify(entry.details || {}, null, 2)}</pre></article>)}</section>}
@@ -2203,7 +2201,7 @@ function App() {
   </div>;
   if (view === 'history') return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><button type="button" className="back-link" onClick={() => setView('studio')}>← Retour au studio</button></header>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>ForumForge</strong></div><button type="button" className="back-link" onClick={() => setView('studio')}>← Retour au studio</button></header>
     <main className="history-page">
       <div className="history-page-heading"><span className="kicker">ARCHIVE LOCALE · {generationHistory.length} / 15</span><h1>Historique des générations</h1><p>Sélectionnez un projet pour retrouver sa fiche de production, ses étapes validées, ses scènes et ses médias conservés sur cet appareil.</p></div>
       <div className="history-layout">
@@ -2221,7 +2219,7 @@ function App() {
             </button>;
           })}
         </aside>
-        <section className="history-welcome"><span className="history-welcome-mark">FF/</span><h2>Vos projets, étape par étape.</h2><p>Chaque projet s’ouvre dans l’atelier avec son script, ses sources, son storyboard, ses validations et, lorsqu’ils sont encore présents sur cet appareil, la voix off et le rendu vidéo.</p><div className="history-step-chips"><span>01 · Script</span><span>02 · Voix</span><span>03 · Clips vidéo</span><span>04 · Rendu final</span></div></section>
+        <section className="history-welcome"><span className="history-welcome-mark">FF/</span><h2>Vos projets, étape par étape.</h2><p>Chaque projet s’ouvre dans l’atelier avec son script, ses sources, son storyboard, ses validations et, lorsqu’ils sont encore présents sur cet appareil, la voix off et le rendu vidéo.</p><div className="history-step-chips"><span>02 · Voix</span><span>03 · Clips vidéo</span><span>04 · Rendu final</span></div></section>
       </div>
     </main>
     {toast && <div className="toast">{toast}</div>}
@@ -2229,25 +2227,12 @@ function App() {
 
   return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('logs')}><Icon name="settings" size={15}/> Logs <span>{debugLogs.length}</span></button><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique <span>{generationHistory.length}</span></button><span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>ForumForge</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('logs')}><Icon name="settings" size={15}/> Logs <span>{debugLogs.length}</span></button><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique <span>{generationHistory.length}</span></button><span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
     <main className="wizard-main">
-      {projectReady && sourceSearchStarted && <div className="wizard-progress" aria-label="Étapes de production">{wizardSteps.map((step, index) => <button type="button" className={`wizard-progress-item ${wizardStep === step.id ? 'active' : ''} ${step.done ? 'done' : ''}`} disabled={busy || renderingVideo} onClick={() => jumpToStep(step.id)} key={step.id}><span>0{index + 1}</span><b>{step.label}</b></button>)}</div>}
-      <section className="wizard-anime without-cover philosophy-hero">
-        <div><span className="kicker">PHILOSOPHIE · DÉVELOPPEMENT PERSONNEL</span><h1>Des idées qui restent.</h1><p>Choisissez une réflexion récente ou un thème de développement personnel, développez-le en enseignement original, puis illustrez-le avec des extraits vidéo variés.</p></div>
-      </section>
+      {projectReady && sourceSearchStarted && wizardSteps.length > 1 && <div className="wizard-progress" aria-label="Étapes de production">{wizardSteps.filter((step) => step.id !== 'script').map((step, index) => <button type="button" className={`wizard-progress-item ${wizardStep === step.id ? 'active' : ''} ${step.done ? 'done' : ''}`} disabled={busy || renderingVideo} onClick={() => jumpToStep(step.id)} key={step.id}><span>0{index + 2}</span><b>{step.label}</b></button>)}</div>}
       {projectReady && <div className="production-sheet">
         <section id="production-step-script" className={`wizard-step ${wizardStep === 'script' ? 'step-current' : ''}`}>
-          <span className="kicker">ÉTAPE 01 / SCRIPT</span><h2>Choisir un script · Philosophie &amp; développement personnel</h2>
           <p className="step-intro">Partez d’une réflexion récente ou d’un thème de philosophie pratique, puis construisez une leçon utile, nuancée et originale. Les extraits vidéo restent de simples illustrations.</p>
-          <div className="duration-picker"><label htmlFor="target-video-duration">Durée cible de la vidéo</label><select id="target-video-duration" value={targetDurationSeconds} disabled={busy} onChange={(event) => {
-            const nextDuration = Number(event.target.value);
-            setTargetDurationSeconds(nextDuration);
-            if (scriptReady) {
-              setScriptReady(false);
-              editScript('');
-              notify('Durée modifiée. Régénérez le script pour appliquer cette durée.');
-            }
-          }}>{VIDEO_DURATION_OPTIONS.map((seconds) => <option value={seconds} key={seconds}>{formatVideoDuration(seconds)}</option>)}</select><p>{scriptReady ? 'Changer la durée efface le script courant de l’éditeur afin de le régénérer à la nouvelle durée.' : `Choisissez-la avant de générer le script. La voix off devra couvrir au moins ${targetDurationSeconds - 10} secondes ; le texte sera complété et l’audio mesuré avant d’autoriser le rendu.`}</p></div>
           {projectReady && sourceSearchStarted && !scriptReady && <div className="article-results" aria-label="Réflexions philosophiques trouvées">
             <div className="article-results-toolbar"><div><span>PROPOSITIONS DE RÉFLEXIONS · PLUS RÉCENT AU PLUS ANCIEN</span><small>{sourceStatus || `${orderedSources.length} réflexion${orderedSources.length > 1 ? 's' : ''}`} · jusqu’à 60 propositions</small></div><button type="button" className="article-refresh" onClick={() => void refreshArticleList({ background: true })} disabled={sourceRefreshing || busy}>{sourceRefreshing ? 'Actualisation…' : 'Actualiser'} <Icon name="refresh" size={14}/></button></div><div className="inline-task-log" aria-live="polite">{taskLogs.filter((task) => task.label === 'Traitement de la demande').slice(0, 1).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : 'Terminé'}</small></div>)}</div>
             {!articlePage.items.length && <p className="article-empty-state" role="status">{sourceRefreshing ? 'Recherche d’articles en cours…' : sourceStatus || 'Aucun article daté disponible. Actualisez la recherche pour réessayer.'} Les thèmes permanents sont séparés ci-dessous et ne représentent pas des articles récents.</p>}
@@ -2271,6 +2256,7 @@ function App() {
           <span className="kicker">ÉTAPE 02 / VOIX OFF</span><h2>Préparer et lisser la voix off</h2>
           <p className="step-intro">La durée audio réelle est mesurée. Si le débit vocal est rapide, le texte est complété et resynthétisé ; le rendu reste bloqué tant que la voix ne couvre pas au moins {targetDurationSeconds - 10} secondes. Les petits blancs sont raccourcis prudemment sans couper les mots.</p>
           {!scriptReady && <p className="step-note">Générez d’abord le script à l’étape 1.</p>}
+          <div className="duration-picker"><label htmlFor="target-video-duration">Durée cible de la vidéo</label><select id="target-video-duration" value={targetDurationSeconds} disabled={busy || renderingVideo} onChange={(event) => setTargetDurationSeconds(Number(event.target.value))}>{VIDEO_DURATION_OPTIONS.map((seconds) => <option value={seconds} key={seconds}>{formatVideoDuration(seconds)}</option>)}</select><p>Choisissez-la avant de générer la voix off. La voix off devra couvrir au moins {targetDurationSeconds - 10} secondes ; le texte sera complété et l’audio mesuré avant d’autoriser le rendu.</p></div>
           <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={selectedVoiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{VOICE_PROVIDER_OPTIONS.map((option) => { const groqVoice = option.id.startsWith('groq-orpheus-') ? option.id.split('-').at(-1) : ''; const femaleGroqVoice = ['autumn', 'diana', 'hannah'].includes(groqVoice); const disabled = groqVoice && (!providers.groq || (philosophyMode && femaleGroqVoice)); const suffix = groqVoice && !providers.groq ? ' · clé GROQ_API_KEY requise' : philosophyMode && femaleGroqVoice ? ' · indisponible en philosophie' : ''; return <option value={option.id} key={option.id} disabled={Boolean(disabled)}>{option.id === 'gemini' && philosophyMode ? 'Gemini TTS (Puck · upbeat)' : option.label}{suffix}</option>; })}</select></label><button className="voice-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying ? 'pause' : 'play'}/> {voicePlaying ? 'Pause' : voicePaused ? 'Reprendre' : 'Écouter'}</button><span>Anglais · {wordCount} mots</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onLoadedMetadata={(event) => setVoiceDuration(Number(event.currentTarget.duration) || 0)} onTimeUpdate={(event) => setVoicePosition(Number(event.currentTarget.currentTime) || 0)} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); setVoicePosition(0); }} preload="auto" /></div><div className="inline-task-log" aria-live="polite">{taskLogs.filter((task) => task.label === 'Traitement de la demande').slice(0, 1).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : 'Terminé'}</small></div>)}</div>{voiceReady && <div className="voice-timeline" aria-label="Timeline de la voix off"><div className="voice-timeline-head"><b>Timeline voix off</b><span>{voicePosition.toFixed(1)} s / {(voiceDuration || voiceTimeline.at(-1)?.end || 0).toFixed(1)} s</span></div><input type="range" min="0" max={voiceDuration || voiceTimeline.at(-1)?.end || 1} step="0.01" value={Math.min(voicePosition, voiceDuration || voiceTimeline.at(-1)?.end || 1)} onChange={(event) => { const next = Number(event.target.value); setVoicePosition(next); if (voiceAudioRef.current) voiceAudioRef.current.currentTime = next; }} aria-label="Naviguer dans la voix off"/><div className="voice-timeline-scenes">{voiceTimeline.map((segment, index) => <button type="button" key={`${segment.start}-${index}`} onClick={() => { if (voiceAudioRef.current) voiceAudioRef.current.currentTime = segment.start; setVoicePosition(segment.start); }} className={voicePosition >= segment.start && voicePosition < segment.end ? 'is-active' : ''}><span>0{index + 1}</span><small>{segment.text}</small></button>)}</div></div>}
           {philosophyMode && <p className="step-note">Google TTS reste disponible mais ne garantit pas un timbre masculin. Pour un timbre masculin, choisissez Gemini (Puck), Aura-2 (Zeus) ou Groq Orpheus (Austin, Daniel ou Troy) ; les voix Groq féminines restent réservées aux autres profils. Orpheus applique un style chaleureux et assuré, mais n’offre pas les mêmes contrôles fins que Gemini. Automatique essaie Gemini, puis Aura-2, puis Orpheus. Le script reste original, sans imitation de voix réelle.</p>}
           {voiceReady && <button className="main-action" onClick={validateVoice} disabled={busy}>Valider la voix et continuer <Icon name="arrow"/></button>}
