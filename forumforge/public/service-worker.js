@@ -1,4 +1,4 @@
-const CACHE_NAME = 'forumforge-shell-v1';
+const CACHE_NAME = 'forumforge-shell-v2';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -53,9 +53,19 @@ self.addEventListener('fetch', (event) => {
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
     const cached = await cache.match(request);
-    if (cached) return cached;
+    const isJavaScript = url.pathname.endsWith('.js');
+    const isStylesheet = url.pathname.endsWith('.css');
+    const hasExpectedType = (response) => {
+      const contentType = response.headers.get('content-type') || '';
+      return (!isJavaScript || contentType.includes('javascript'))
+        && (!isStylesheet || contentType.includes('text/css'));
+    };
+    if (cached && hasExpectedType(cached)) return cached;
+    if (cached) await cache.delete(request);
     const response = await fetch(request);
-    if (response.ok && response.type === 'basic') await cache.put(request, response.clone());
+    if (response.ok && response.type === 'basic' && hasExpectedType(response)) {
+      await cache.put(request, response.clone());
+    }
     return response;
   })());
 });
