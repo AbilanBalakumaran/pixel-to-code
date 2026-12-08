@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
 import './app-shell.css';
+import './ui-tweaks.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, preserveSceneImages } from './scene-images.js';
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
@@ -222,12 +223,19 @@ function CRMWorkspace({ contacts, onAddContact, onStageChange, onRemove }) {
   </main>;
 }
 
-function ArticleSuggestions({ sources, sourceStatus, sourceRefreshing, busy, onRefresh, onSelect }) {
+function ArticleSuggestions({ sources, sourceStatus, sourceRefreshing, busy, onRefresh, onSelect, onSelectFixed }) {
   return <main className="article-suggestions-page">
     <div className="article-suggestions-heading">
       <div><p>Dernières discussions anime/manga : ouvre un sujet, puis transforme ses idées en vidéo en un clic.</p></div>
       <button type="button" className="main-action" onClick={onRefresh} disabled={sourceRefreshing || busy}>{sourceRefreshing ? 'Actualisation…' : 'Actualiser les suggestions'} <Icon name="refresh" size={15}/></button>
     </div>
+    <section className="fixed-suggestions-block" aria-labelledby="fixed-suggestions-title">
+      <div className="fixed-suggestions-heading"><div><span className="kicker">TOUJOURS DISPONIBLES</span><h2 id="fixed-suggestions-title">Proposition fixe</h2><p>Ces propositions sont conservées ici et ne changent pas lors de l’actualisation des articles.</p></div></div>
+      <div className="fixed-suggestions-grid">{PERSONAL_GROWTH_THEMES.map((theme) => <article className="fixed-suggestion-card" key={theme.id}>
+        <span className="fixed-suggestion-label">PROPOSITION FIXE</span><h3>{theme.title}</h3><p>{theme.description}</p>
+        <button type="button" className="secondary-action" onClick={() => onSelectFixed(theme)} disabled={busy}>Utiliser cette proposition <Icon name="arrow" size={15}/></button>
+      </article>)}</div>
+    </section>
     <section className="article-suggestions-list" aria-label="Suggestions d’articles">
       <div className="article-suggestions-toolbar"><span>{sourceStatus || `${sources.length} suggestion${sources.length > 1 ? 's' : ''}`}</span><small>Les articles sont triés du plus récent au plus ancien.</small></div>
       {!sources.length && <p className="article-empty-state">{sourceRefreshing ? 'Recherche d’articles en cours…' : 'Aucune suggestion disponible. Actualisez la recherche pour réessayer.'}</p>}
@@ -2225,7 +2233,7 @@ function App() {
   if (view === 'crm') return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><button type="button" className="back-link" onClick={() => setView('studio')}>← Accueil</button></header>
-    <ArticleSuggestions sources={orderedSources} sourceStatus={sourceStatus} sourceRefreshing={sourceRefreshing} busy={busy} onRefresh={() => void refreshArticleList({ background: true })} onSelect={(source) => { setView('studio'); void makeScript(source); }}/>
+    <ArticleSuggestions sources={orderedSources} sourceStatus={sourceStatus} sourceRefreshing={sourceRefreshing} busy={busy} onRefresh={() => void refreshArticleList({ background: true })} onSelect={(source) => { setView('studio'); void makeScript(source); }} onSelectFixed={(theme) => { setView('studio'); void makeThematicScript(theme); }}/>
     {toast && <div className="toast">{toast}</div>}
   </div>;
   if (view === 'logs') return <div className="wizard-shell workspace-shell">
@@ -2261,7 +2269,7 @@ function App() {
 
   return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('crm')}><Icon name="arrow" size={15}/> Suggestions</button><button type="button" className="back-link" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}><Icon name="history" size={15}/> Historique <span>{generationHistory.length}</span></button><button type="button" className="back-link" onClick={() => setView('logs')}><Icon name="settings" size={15}/> Logs <span>{debugLogs.length}</span></button><span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions">{historyProjectOpen ? <button type="button" className="back-link history-project-back" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}><Icon name="arrow" size={15}/> Retour à l’historique</button> : <><button type="button" className="back-link" onClick={() => setView('crm')}><Icon name="arrow" size={15}/> Suggestions</button><button type="button" className="back-link" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}><Icon name="history" size={15}/> Historique <span>{generationHistory.length}</span></button><button type="button" className="back-link" onClick={() => setView('logs')}><Icon name="settings" size={15}/> Logs <span>{debugLogs.length}</span></button></>}<span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
     <main className="wizard-main">
       {projectReady && <div className="production-sheet">
         <section id="production-step-script" className={`wizard-step ${wizardStep === 'script' ? 'step-current' : ''}`}>
@@ -2283,7 +2291,7 @@ function App() {
               <small className="growth-themes-note">La leçon reste complète sans connaître d’anime. Les extraits variés sont uniquement illustratifs ; aucune scène, citation ou épisode précis n’est inventé.</small>
             </section>
           </>}
-          {scriptReady && <><div className="script-meta"><span>VOTRE SCRIPT · ÉDITEUR DIRECT</span><span>{wordCount} mots · environ {Math.round(wordCount / (DEFAULT_NARRATION_WPM / 60))} s / {targetDurationSeconds} s visées</span></div><textarea className="wizard-script" aria-label="Script vidéo" placeholder="Écrivez ou collez votre script ici…" value={script} onChange={(event) => editScript(event.target.value)} disabled={busy || renderingVideo}/><button className="main-action" disabled={busy || renderingVideo} onClick={validateScript}>Valider le script et continuer <Icon name="arrow"/></button></>}
+          {scriptReady && <><div className="script-meta"><span>VOTRE SCRIPT · ÉDITEUR DIRECT</span><span>{wordCount} mots · environ {Math.round(wordCount / (DEFAULT_NARRATION_WPM / 60))} s / {targetDurationSeconds} s visées</span></div><textarea className="wizard-script" aria-label="Script vidéo" placeholder="Écrivez ou collez votre script ici…" value={script} onChange={(event) => editScript(event.target.value)} disabled={busy || renderingVideo}/><div className="script-actions"><button type="button" className="secondary-action" disabled={busy || renderingVideo || !script.trim()} onClick={() => editScript('')}>Vider</button><button type="button" className="main-action" disabled={busy || renderingVideo} onClick={validateScript}>Valider le script et continuer <Icon name="arrow"/></button></div></>}
         </section>
         {scriptValidated && <section id="production-step-voice" className={`wizard-step ${wizardStep === 'voice' ? 'step-current' : ''}`}>
           <span className="kicker">VOIX OFF</span><h2>Préparer et lisser la voix off</h2>

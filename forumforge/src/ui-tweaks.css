@@ -1,0 +1,31 @@
+/* Match AutoShort's system-ui body copy and avoid the overly light instruction text. */
+.step-intro,
+.step-note,
+.article-suggestions-heading p,
+.fixed-suggestion-card p {
+  font-family: system-ui, sans-serif;
+  font-weight: 500;
+}
+
+.fixed-suggestions-block {
+  margin: 0 0 28px;
+  padding: 22px;
+  border: 1px solid #3d3523;
+  background: linear-gradient(145deg, rgba(250, 204, 21, .055), rgba(20, 20, 23, .72));
+}
+.fixed-suggestions-heading { margin-bottom: 16px; }
+.fixed-suggestions-heading h2 { margin: 6px 0; font: 700 25px/1.1 var(--display); letter-spacing: -.05em; }
+.fixed-suggestions-heading p { margin: 0; color: var(--muted); font: 12px/1.5 system-ui, sans-serif; }
+.fixed-suggestions-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 10px; }
+.fixed-suggestion-card { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; padding: 14px; border: 1px solid var(--line); background: rgba(9, 9, 11, .7); }
+.fixed-suggestion-label { color: var(--yellow); font: 9px var(--mono); letter-spacing: .08em; }
+.fixed-suggestion-card h3 { margin: 0; font: 600 15px/1.25 var(--body); }
+.fixed-suggestion-card p { flex: 1; margin: 0; color: var(--muted); font: 12px/1.5 system-ui, sans-serif; }
+.fixed-suggestion-card .secondary-action { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; margin-top: 4px; }
+.script-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
+.script-actions .main-action { margin-top: 0; }
+@media (max-width: 800px) {
+  .fixed-suggestions-block { padding: 16px; }
+  .script-actions { align-items: stretch; flex-direction: column; }
+  .script-actions > button { justify-content: center; }
+}

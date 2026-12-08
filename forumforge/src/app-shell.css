@@ -521,3 +521,25 @@
     text-align: left;
   }
 }
+
+
+/* AutoShort-style mobile navigation: keep the bottom bar icon-only. */
+@media (max-width: 860px) {
+  .app-bottom-link > span { display: none; }
+}
+
+/* On phones, the bottom navigation is the only general navigation. Keep a
+   contextual return only while a project opened from History is displayed. */
+@media (max-width: 560px) {
+  .workspace-shell > .wizard-header > .back-link,
+  .workspace-shell .wizard-header-actions .back-link:not(.history-project-back) { display: none; }
+  .workspace-shell .wizard-header-actions .history-project-back {
+    width: auto;
+    min-width: 35px;
+    justify-content: center;
+    gap: 7px;
+    padding: 0 10px;
+    overflow: visible;
+    font-size: 10px;
+  }
+}
