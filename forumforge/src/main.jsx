@@ -304,7 +304,7 @@ function App() {
   const [script, setScript] = useState('');
   const [pendingPrompt, setPendingPrompt] = useState(null);
   const [promptDraft, setPromptDraft] = useState('');
-  const [promptDurationMinutes, setPromptDurationMinutes] = useState('1');
+  const [promptDurationMinutes, setPromptDurationMinutes] = useState('3');
   const [editorialTheme, setEditorialTheme] = useState('');
   const [contentMode, setContentMode] = useState('general');
   const [stage, setStage] = useState('collect');
@@ -2419,7 +2419,7 @@ function App() {
       {projectReady && <div className="production-sheet">
         <section id="production-step-script" className={`wizard-step ${wizardStep === 'script' ? 'step-current' : ''}`}>
           <p className="step-intro">Écrivez votre script, puis validez-le pour préparer la voix off.</p>
-          {!scriptReady && <section className="prompt-duration-panel"><label className="prompt-field"><textarea id="script-prompt" aria-label="Prompt du script" value={promptDraft} onChange={(event) => setPromptDraft(event.target.value)} disabled={busy || renderingVideo} placeholder="Écrivez le thème ou les instructions de votre script…" rows={5} /></label><div className="duration-picker"><label htmlFor="target-script-duration">Durée de la voix off (minutes)</label><input id="target-script-duration" type="number" min="0.5" max="5" step="0.1" value={promptDurationMinutes} disabled={busy || renderingVideo} onChange={(event) => setPromptDurationMinutes(event.target.value)} /><p>Exemple : 2 signifie que le script doit être écrit pour environ 2 minutes de lecture.</p></div><button type="button" className="main-action" onClick={generatePendingPrompt} disabled={busy || renderingVideo || !promptDraft.trim()}>Générer le script <Icon name="arrow" size={15}/></button></section>}
+          {!scriptReady && <section className="prompt-duration-panel"><label className="prompt-field"><textarea id="script-prompt" aria-label="Prompt du script" value={promptDraft} onChange={(event) => setPromptDraft(event.target.value)} disabled={busy || renderingVideo} placeholder="Écrivez le thème ou les instructions de votre script…" rows={5} /></label><div className="duration-picker"><label htmlFor="target-script-duration">Durée de la voix off (minutes)</label><input id="target-script-duration" type="number" min="0.5" max="5" step="0.1" value={promptDurationMinutes} disabled={busy || renderingVideo} onChange={(event) => setPromptDurationMinutes(event.target.value)} /></div><button type="button" className="main-action" onClick={generatePendingPrompt} disabled={busy || renderingVideo || !promptDraft.trim()}>Générer le script <Icon name="arrow" size={15}/></button></section>}
           {scriptReady && <><textarea className="wizard-script" aria-label="Script vidéo" placeholder="Écrivez ou collez votre script ici…" value={script} onChange={(event) => editScript(event.target.value)} disabled={busy || renderingVideo}/><div className="script-actions"><button type="button" className="secondary-action clear-action" disabled={busy || renderingVideo || !script.trim()} onClick={() => editScript('')}>Vider</button><button type="button" className="main-action" disabled={busy || renderingVideo} onClick={validateScript}>Valider le script et continuer <Icon name="arrow"/></button></div></>}
         </section>
         {scriptValidated && <section id="production-step-voice" className={`wizard-step ${wizardStep === 'voice' ? 'step-current' : ''}`}>
