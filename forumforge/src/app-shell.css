@@ -287,3 +287,10 @@
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
+
+/* Let an opened historical project use the document scroll instead of a nested viewport. */
+.workspace-shell {
+  height: auto;
+  min-height: 100vh;
+  overflow: visible;
+}
