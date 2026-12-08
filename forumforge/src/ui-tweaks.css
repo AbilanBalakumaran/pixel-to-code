@@ -48,7 +48,12 @@
 }
 .prompt-duration-panel h3 { margin: 0; color: var(--text); font: 600 22px/1.15 var(--display); }
 .prompt-duration-panel > p { margin: 0; color: var(--muted); font: 13px/1.5 system-ui, sans-serif; }
+.prompt-field { display: grid; gap: 7px; margin: 0; color: var(--yellow); font: 10px var(--mono); text-transform: uppercase; }
+.prompt-field textarea { width: 100%; min-height: 116px; margin: 0; padding: 12px; resize: vertical; background: var(--bg); border: 1px solid var(--line); color: var(--text); font: 13px/1.5 system-ui, sans-serif; text-transform: none; }
+.prompt-field textarea:focus { outline: 1px solid var(--yellow); border-color: var(--yellow); }
 .prompt-duration-panel .duration-picker { margin: 4px 0 0; }
+.prompt-duration-panel .duration-picker input { width: 150px; min-height: 42px; padding: 0 12px; background: #111114; border: 1px solid var(--yellow); color: var(--text); font: 15px var(--body); }
+.prompt-duration-panel .duration-picker input:focus { outline: 1px solid var(--yellow-hi); }
 .prompt-duration-panel .main-action { justify-self: start; }
 @media (max-width: 800px) {
   .fixed-suggestions-block { padding: 16px; }
