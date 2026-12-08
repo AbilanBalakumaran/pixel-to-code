@@ -326,9 +326,9 @@ body,
 /* Keep settings navigation in the page body and present logs as one clear block. */
 .settings-page .settings-submenu-back{margin:0 0 20px}
 .settings-logs-panel{padding:22px;border:1px solid var(--line);border-radius:12px;background:rgba(20,20,23,.72)}
-.settings-logs-panel .logs-actions{display:flex;gap:10px}
-.settings-logs-panel .logs-actions button{display:inline-flex;flex:1 1 0;align-items:center;justify-content:center;min-width:0;height:42px;white-space:nowrap}
-@media (max-width:560px){.settings-logs-panel{padding:15px}.settings-logs-panel .logs-actions{gap:8px}}
+.settings-logs-panel .logs-actions{display:grid;width:100%;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:10px}
+.settings-logs-panel .logs-actions button{display:inline-flex;width:100%;box-sizing:border-box;align-items:center;justify-content:center;min-width:0;height:42px;padding:0 8px;white-space:nowrap}
+@media (max-width:560px){.settings-logs-panel{padding:15px}.settings-logs-panel .logs-actions{gap:8px}.settings-logs-panel .logs-actions button{font-size:12px}}
 
 /* Softer, more compact cards on the settings landing page. */
 .settings-entry{border-radius:14px}
