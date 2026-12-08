@@ -119,6 +119,7 @@ const LEGACY_STORAGE_KEY = 'forumforge-project-v3';
 const CRM_STORAGE_KEY = 'forumforge-crm-v1';
 const LOG_STORAGE_KEY = 'forumforge-debug-logs-v1';
 const TASK_LOG_STORAGE_KEY = 'forumforge-task-logs-v1';
+const SCRIPT_DURATION_STORAGE_KEY = 'forumforge-script-duration-minutes-v1';
 const DEMO_ANIME = { title: 'Jujutsu Kaisen', japaneseTitle: '呪術廻戦', synopsis: 'A supernatural action anime where character choices and world rules fuel as many debates as battles.', source: 'Déduit de la requête et des discussions sélectionnées', confidence: 'ÉLEVÉE', coverUrl: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg' };
 const EMPTY_ANIME = { ...DEMO_ANIME, title: '', synopsis: '', source: '', confidence: '', coverUrl: '' };
 const EMPTY_ANALYSIS = { angle: '', ideas: [], tensions: [], script: '', suggestedTitle: '' };
@@ -127,7 +128,7 @@ const NAV_ITEMS = [
   { view: 'studio', label: 'Accueil', icon: 'home' },
   { view: 'crm', label: 'Suggestions', icon: 'compass' },
   { view: 'history', label: 'Historique', icon: 'clock' },
-  { view: 'logs', label: 'Log', icon: 'gear' },
+  { view: 'settings', label: 'Paramètres', icon: 'gear' },
 ];
 
 const THEMES = [
@@ -152,6 +153,9 @@ function Icon({ name, size = 18 }) {
     download: <><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M4 20h16" /></>,
     compass: <><circle cx="12" cy="12" r="10" /><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" /></>,
     clock: <><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></>,
+    list: <><path d="M8 6h13M8 12h13M8 18h13" /><path d="M3 6h.01M3 12h.01M3 18h.01" /></>,
+    activity: <><path d="M3 12h4l3-8 4 16 3-8h4" /></>,
+    database: <><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5" /><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3" /></>,
     gear: <><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></>,
     check: <path d="m5 12 4 4L19 6" />,
     plus: <><path d="M12 5v14" /><path d="M5 12h14" /></>,
@@ -305,7 +309,12 @@ function App() {
   const [script, setScript] = useState('');
   const [pendingPrompt, setPendingPrompt] = useState(null);
   const [promptDraft, setPromptDraft] = useState('');
-  const [promptDurationMinutes, setPromptDurationMinutes] = useState('3');
+  const [promptDurationMinutes, setPromptDurationMinutes] = useState(() => {
+    try {
+      const saved = Number(window.localStorage.getItem(SCRIPT_DURATION_STORAGE_KEY));
+      return Number.isFinite(saved) && saved >= 0.5 && saved <= 5 ? String(saved) : '3';
+    } catch { return '3'; }
+  });
   const [editorialTheme, setEditorialTheme] = useState('');
   const [contentMode, setContentMode] = useState('general');
   const [stage, setStage] = useState('collect');
@@ -343,6 +352,7 @@ function App() {
   const [youtubeBusySceneId, setYoutubeBusySceneId] = useState(null);
   const sceneVideoObjectUrls = useRef(new Set());
   const [view, setView] = useState('studio');
+  const [settingsSection, setSettingsSection] = useState('');
   const [historyProjectOpen, setHistoryProjectOpen] = useState(false);
   const [crmContacts, setCrmContacts] = useState([]);
   const [crmLoaded, setCrmLoaded] = useState(false);
@@ -437,6 +447,12 @@ function App() {
     if (!crmLoaded) return;
     try { window.localStorage.setItem(CRM_STORAGE_KEY, JSON.stringify(crmContacts)); } catch {}
   }, [crmContacts, crmLoaded]);
+
+  useEffect(() => {
+    const minutes = Number(promptDurationMinutes);
+    if (!Number.isFinite(minutes) || minutes < 0.5 || minutes > 5) return;
+    try { window.localStorage.setItem(SCRIPT_DURATION_STORAGE_KEY, String(minutes)); } catch {}
+  }, [promptDurationMinutes]);
 
   function addCRMContact(contact) {
     const id = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -943,6 +959,7 @@ function App() {
 
   function navigateTo(nextView) {
     if (nextView === 'studio' && historyProjectOpen) resetRestoredProject();
+    if (nextView === 'settings') setSettingsSection('');
     setView(nextView);
   }
 
@@ -2377,8 +2394,8 @@ function App() {
   function generatePendingPrompt() {
     if (!pendingPrompt && !promptDraft.trim()) return notify('Écrivez un prompt ou choisissez une suggestion.');
     const minutes = Number(promptDurationMinutes);
-    if (!Number.isFinite(minutes) || minutes <= 0) return notify('Saisissez une durée en minutes supérieure à zéro.');
-    const durationSeconds = Math.min(300, Math.max(20, Math.round(minutes * 60)));
+    if (!Number.isFinite(minutes) || minutes < 0.5 || minutes > 5) return notify('Choisissez une durée comprise entre 0,5 et 5 minutes dans Paramètres.');
+    const durationSeconds = Math.round(minutes * 60);
     setTargetDurationSeconds(durationSeconds);
     if (!pendingPrompt) return void makeCustomScript(promptDraft, durationSeconds);
     if (pendingPrompt.type === 'article') return void makeScript(pendingPrompt.source, promptDraft, durationSeconds);
@@ -2390,12 +2407,44 @@ function App() {
     <ArticleSuggestions sources={orderedSources} sourceStatus={sourceStatus} sourceRefreshing={sourceRefreshing} sourceProviderMode={sourceProviderMode} busy={busy} onRefresh={() => void refreshArticleList({ background: true })} onSelectPrompt={selectSuggestionPrompt}/>
     {toast && <div className="toast">{toast}</div>}
   </div>;
-  if (view === 'logs') return <div className="wizard-shell workspace-shell">
+  if (view === 'settings') return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => navigateTo('studio')}>← Accueil</button><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique</button></div></header>
-    <main className="logs-page">
-      <div className="logs-heading"><p>Ces logs aident à comprendre les erreurs de génération.</p><div className="logs-actions"><button type="button" className="main-action" onClick={downloadDebugLogs} disabled={!debugLogs.length}>Télécharger les logs</button><button type="button" className="secondary-action" onClick={clearDebugLogs} disabled={!debugLogs.length}>Effacer</button></div></div>
-      {!debugLogs.length ? <section className="logs-empty"><Icon name="gear" size={28}/><h2>Aucun événement pour le moment</h2><p>Retournez au studio, relancez la recherche d’images, puis revenez ici.</p></section> : <section className="logs-list" aria-label="Événements de diagnostic">{[...debugLogs].reverse().map((entry) => <article className={`log-entry log-${entry.level}`} key={entry.id}><div className="log-entry-top"><span className="log-level">{entry.level.toUpperCase()}</span><time dateTime={entry.at}>{new Date(entry.at).toLocaleString('fr-FR')}</time><b>{entry.event}</b></div><pre>{JSON.stringify(entry.details || {}, null, 2)}</pre></article>)}</section>}
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions">{settingsSection && <button type="button" className="back-link settings-submenu-back" onClick={() => setSettingsSection('')}><Icon name="arrow" size={15}/> Paramètres</button>}<button type="button" className="back-link" onClick={() => navigateTo('studio')}><Icon name="arrow" size={15}/> Accueil</button></div></header>
+    <main className={`settings-page ${settingsSection ? 'settings-page-detail' : ''}`}>
+      {!settingsSection ? <>
+        <div className="settings-heading"><span className="kicker">ESPACE DE TRAVAIL · FORMPAGE</span><h1>Paramètres</h1><p>Retrouvez les journaux, l’activité et les informations conservées dans ce navigateur.</p></div>
+        <nav className="settings-menu" aria-label="Sous-menus des paramètres">
+          <button type="button" className="settings-entry" onClick={() => setSettingsSection('duration')}>
+            <span className="settings-entry-icon"><Icon name="clock" size={19}/></span><span className="settings-entry-text"><strong>Durée du script</strong><span>Définir la durée appliquée aux prochains scripts.</span></span><span className="settings-entry-meta">{Number(promptDurationMinutes) >= 0.5 && Number(promptDurationMinutes) <= 5 ? `${Number(promptDurationMinutes).toLocaleString('fr-FR')} min` : 'À régler'}<Icon name="arrow" size={15}/></span>
+          </button>
+          <button type="button" className="settings-entry" onClick={() => setSettingsSection('logs')}>
+            <span className="settings-entry-icon"><Icon name="list" size={19}/></span><span className="settings-entry-text"><strong>Journal des logs</strong><span>Consulter, télécharger ou effacer les événements de diagnostic.</span></span><span className="settings-entry-meta">{debugLogs.length}<Icon name="arrow" size={15}/></span>
+          </button>
+          <button type="button" className="settings-entry" onClick={() => setSettingsSection('tasks')}>
+            <span className="settings-entry-icon"><Icon name="activity" size={19}/></span><span className="settings-entry-text"><strong>Activité des tâches</strong><span>Suivre les recherches, générations et rendus récents.</span></span><span className="settings-entry-meta">{taskLogs.length}<Icon name="arrow" size={15}/></span>
+          </button>
+          <button type="button" className="settings-entry" onClick={() => setSettingsSection('data')}>
+            <span className="settings-entry-icon"><Icon name="database" size={19}/></span><span className="settings-entry-text"><strong>Données locales</strong><span>Voir ce qui est conservé dans votre navigateur.</span></span><span className="settings-entry-meta"><Icon name="arrow" size={15}/></span>
+          </button>
+        </nav>
+      </> : settingsSection === 'logs' ? <>
+        <div className="settings-detail-heading"><span className="kicker">PARAMÈTRES · JOURNAL</span><h1>Journal des logs</h1><p>Ces événements aident à comprendre les erreurs de génération.</p><div className="logs-actions"><button type="button" className="main-action" onClick={downloadDebugLogs} disabled={!debugLogs.length}>Télécharger les logs</button><button type="button" className="secondary-action" onClick={clearDebugLogs} disabled={!debugLogs.length}>Effacer</button></div></div>
+        {!debugLogs.length ? <section className="logs-empty"><Icon name="list" size={28}/><h2>Aucun événement pour le moment</h2><p>Les prochains événements de diagnostic apparaîtront ici.</p></section> : <section className="logs-list" aria-label="Événements de diagnostic">{[...debugLogs].reverse().map((entry) => <article className={`log-entry log-${entry.level}`} key={entry.id}><div className="log-entry-top"><span className="log-level">{entry.level.toUpperCase()}</span><time dateTime={entry.at}>{new Date(entry.at).toLocaleString('fr-FR')}</time><b>{entry.event}</b></div><pre>{JSON.stringify(entry.details || {}, null, 2)}</pre></article>)}</section>}
+      </> : settingsSection === 'duration' ? <>
+        <div className="settings-detail-heading"><span className="kicker">PARAMÈTRES · SCRIPT</span><h1>Durée du script</h1><p>Choisissez la durée de narration utilisée automatiquement pour vos prochaines générations.</p></div>
+        <section className="settings-duration-control" aria-label="Réglage de durée des scripts">
+          <label htmlFor="settings-script-duration">Durée souhaitée</label>
+          <div className="settings-duration-input-wrap"><input id="settings-script-duration" type="number" min="0.5" max="5" step="0.1" inputMode="decimal" value={promptDurationMinutes} onChange={(event) => setPromptDurationMinutes(event.target.value)} /><span>minutes</span></div>
+          <p>Choisissez une valeur entre 0,5 et 5 minutes. Elle sera mémorisée dans ce navigateur et préremplira les prochaines générations.</p>
+          {Number.isFinite(Number(promptDurationMinutes)) && Number(promptDurationMinutes) >= 0.5 && Number(promptDurationMinutes) <= 5 && <small>Durée sélectionnée : {Number(promptDurationMinutes).toLocaleString('fr-FR')} min · {Math.round(Number(promptDurationMinutes) * 60)} s</small>}
+        </section>
+      </> : settingsSection === 'tasks' ? <>
+        <div className="settings-detail-heading"><span className="kicker">PARAMÈTRES · ACTIVITÉ</span><h1>Activité des tâches</h1><p>Les tâches les plus récentes, avec leur état et leurs détails.</p></div>
+        {!taskLogs.length ? <section className="logs-empty"><Icon name="activity" size={28}/><h2>Aucune tâche récente</h2><p>Les tâches apparaîtront ici lorsqu’une recherche ou une génération sera lancée.</p></section> : <section className="settings-activity-list" aria-label="Activité récente">{taskLogs.map((task) => <article className="settings-activity-entry" key={task.id}><div className="settings-activity-top"><Icon name="activity" size={17}/><div><strong>{task.label}</strong><time dateTime={task.at}>{task.at ? new Date(task.at).toLocaleString('fr-FR') : 'Date inconnue'}</time></div><span className={`settings-task-status task-${task.status}`}>{task.status === 'running' ? 'En cours' : task.status === 'completed' ? 'Terminé' : task.status === 'failed' ? 'Échec' : task.status}</span></div>{task.details && Object.keys(task.details).length > 0 && <pre>{JSON.stringify(task.details, null, 2)}</pre>}</article>)}</section>}
+      </> : <>
+        <div className="settings-detail-heading"><span className="kicker">PARAMÈTRES · DONNÉES</span><h1>Données locales</h1><p>Cette vue affiche les volumes de projets, contacts et journaux conservés dans ce navigateur. Elle ne modifie ni n’efface vos données.</p></div>
+        <section className="settings-data-grid" aria-label="Résumé des données locales"><article><Icon name="clock" size={19}/><strong>{generationHistory.length}</strong><span>projets dans l’historique</span></article><article><Icon name="users" size={19}/><strong>{crmContacts.length}</strong><span>contacts dans les suggestions</span></article><article><Icon name="list" size={19}/><strong>{debugLogs.length + taskLogs.length}</strong><span>éléments de journalisation</span></article></section>
+      </>}
     </main>
     {toast && <div className="toast">{toast}</div>}
   </div>;
@@ -2423,12 +2472,12 @@ function App() {
 
   return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions">{historyProjectOpen ? <button type="button" className="back-link history-project-back" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}><Icon name="arrow" size={15}/> Retour à l’historique</button> : <><button type="button" className="back-link" onClick={() => setView('crm')}><Icon name="arrow" size={15}/> Suggestions</button><button type="button" className="back-link" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}><Icon name="clock" size={15}/> Historique <span>{generationHistory.length}</span></button><button type="button" className="back-link" onClick={() => setView('logs')}><Icon name="gear" size={15}/> Logs <span>{debugLogs.length}</span></button></>}<span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions">{historyProjectOpen ? <button type="button" className="back-link history-project-back" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}><Icon name="arrow" size={15}/> Retour à l’historique</button> : <><button type="button" className="back-link" onClick={() => setView('crm')}><Icon name="arrow" size={15}/> Suggestions</button><button type="button" className="back-link" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}><Icon name="clock" size={15}/> Historique <span>{generationHistory.length}</span></button><button type="button" className="back-link" onClick={() => navigateTo('settings')}><Icon name="gear" size={15}/> Paramètres</button></>}<span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
     <main className="wizard-main">
       {projectReady && <div className="production-sheet">
         <section id="production-step-script" className={`wizard-step ${wizardStep === 'script' ? 'step-current' : ''}`}>
           <p className="step-intro">Écrivez votre script, puis validez-le pour préparer la voix off.</p>
-          {!scriptReady && <section className="prompt-duration-panel"><label className="prompt-field"><textarea id="script-prompt" aria-label="Prompt du script" value={promptDraft} onChange={(event) => setPromptDraft(event.target.value)} disabled={busy || renderingVideo} placeholder="Écrivez le thème ou les instructions de votre script…" rows={5} /></label><div className="duration-picker"><label htmlFor="target-script-duration">Durée de la voix off (minutes)</label><input id="target-script-duration" type="number" min="0.5" max="5" step="0.1" value={promptDurationMinutes} disabled={busy || renderingVideo} onChange={(event) => setPromptDurationMinutes(event.target.value)} /></div><button type="button" className="main-action" onClick={generatePendingPrompt} disabled={busy || renderingVideo || !promptDraft.trim()}>Générer le script <Icon name="arrow" size={15}/></button></section>}
+          {!scriptReady && <section className="prompt-duration-panel"><label className="prompt-field"><textarea id="script-prompt" aria-label="Prompt du script" value={promptDraft} onChange={(event) => setPromptDraft(event.target.value)} disabled={busy || renderingVideo} placeholder="Écrivez le thème ou les instructions de votre script…" rows={5} /></label><button type="button" className="main-action" onClick={generatePendingPrompt} disabled={busy || renderingVideo || !promptDraft.trim()}>Générer le script <Icon name="arrow" size={15}/></button></section>}
           {scriptReady && <><textarea className="wizard-script" aria-label="Script vidéo" placeholder="Écrivez ou collez votre script ici…" value={script} onChange={(event) => editScript(event.target.value)} disabled={busy || renderingVideo}/><div className="script-actions"><button type="button" className="secondary-action clear-action" disabled={busy || renderingVideo || !script.trim()} onClick={() => editScript('')}>Vider</button><button type="button" className="main-action" disabled={busy || renderingVideo} onClick={validateScript}>Valider le script et continuer <Icon name="arrow"/></button></div></>}
         </section>
         {scriptValidated && <section id="production-step-voice" className={`wizard-step ${wizardStep === 'voice' ? 'step-current' : ''}`}>

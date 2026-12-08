@@ -202,7 +202,7 @@
 /* Sanji-flavoured opening screen. */
 .app-splash { position: fixed; z-index: 100; inset: 0; display: grid; align-content: center; justify-items: center; padding: 24px; overflow: hidden; background: var(--bg); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .42s ease, visibility .42s ease; }
 .app-splash.is-visible { opacity: 1; visibility: visible; pointer-events: auto; }
-.app-splash-art { width: min(72vw, 320px); height: min(56vh, 300px); object-fit: contain; animation: splash-arrive .8s cubic-bezier(.2,.8,.2,1) both; }
+.app-splash-art { width: min(36vw, 140px); height: min(36vw, 140px); object-fit: contain; animation: splash-arrive .8s cubic-bezier(.2,.8,.2,1) both; }
 @keyframes splash-arrive { from { opacity: 0; transform: translateY(12px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
 
 @media (max-width: 860px) {
@@ -256,7 +256,7 @@
   .crm-form-fields { grid-template-columns: 1fr; }
   .crm-form-actions { align-items: stretch; flex-direction: column; }
   .crm-form-actions .main-action, .crm-form-actions .secondary-action { justify-content: center; }
-  .app-splash-art { width: min(84vw, 300px); height: min(49vh, 260px); }
+  .app-splash-art { width: min(36vw, 140px); height: min(36vw, 140px); }
 }
 
 @media (prefers-reduced-motion: reduce) {
