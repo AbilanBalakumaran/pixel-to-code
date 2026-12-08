@@ -341,3 +341,34 @@
     height: 19px;
   }
 }
+
+/* Match the reference hover language: stable layout, border emphasis, soft active gradient. */
+.app-brand:hover {
+  background: transparent;
+}
+.app-nav-link:hover {
+  transform: none;
+  border-color: rgba(250, 204, 21, .38);
+  background: rgba(255, 255, 255, .045);
+}
+.app-nav-link.is-active {
+  border-color: rgba(250, 204, 21, .22);
+  background: linear-gradient(135deg, rgba(250, 204, 21, .16), rgba(202, 138, 4, .08));
+  color: #fff;
+}
+.app-nav-link.is-active:hover {
+  border-color: rgba(250, 204, 21, .55);
+  background: linear-gradient(135deg, rgba(250, 204, 21, .2), rgba(202, 138, 4, .1));
+}
+@media (hover: hover) {
+  .history-project:hover,
+  .article-suggestion-card:hover {
+    border-color: rgba(250, 204, 21, .6);
+    background: rgba(20, 20, 23, .72);
+  }
+  .growth-theme-card:hover:not(:disabled) {
+    border-color: rgba(196, 181, 246, .6);
+    background: rgba(12, 11, 17, .76);
+    transform: none;
+  }
+}
