@@ -181,6 +181,7 @@ body,
     box-sizing: border-box;
     width: 100%;
     max-width: 480px;
+    min-width: 0;
     margin-right: auto;
     margin-left: auto;
     padding: 16px 16px 48px;
@@ -200,8 +201,16 @@ body,
 }
 
 @media (max-width: 860px) {
-  .workspace-shell > .wizard-main {
-    padding-top: 0;
+  .workspace-shell > :is(.wizard-main, .article-suggestions-page, .history-page, .logs-page, .crm-page) {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .workspace-shell > .wizard-main,
+  .workspace-shell .production-sheet {
+    width: 100%;
+    max-width: none;
+    box-sizing: border-box;
   }
 
   .workspace-shell .production-sheet {
