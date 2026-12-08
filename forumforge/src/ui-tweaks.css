@@ -186,3 +186,15 @@ body,
     padding: 16px 16px 48px;
   }
 }
+
+/* The History intro is the reference origin: every first content block starts
+   16px inside its page and the Home production sheet is never re-centered. */
+.workspace-shell .production-sheet {
+  max-width: none;
+  margin: 16px 0 0;
+}
+.workspace-shell .article-suggestions-heading,
+.workspace-shell .logs-heading,
+.workspace-shell .crm-heading-row {
+  margin-top: 16px;
+}
