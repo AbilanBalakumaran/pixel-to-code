@@ -225,15 +225,6 @@ function CRMWorkspace({ contacts, onAddContact, onStageChange, onRemove }) {
 }
 
 function ArticleSuggestions({ sources, sourceStatus, sourceRefreshing, busy, onRefresh, onSelect }) {
-  const [page, setPage] = useState(1);
-  const pageSize = 10;
-  const pageCount = Math.max(1, Math.ceil(sources.length / pageSize));
-  const visibleSources = sources.slice((page - 1) * pageSize, page * pageSize);
-
-  useEffect(() => {
-    setPage((current) => Math.min(current, pageCount));
-  }, [pageCount]);
-
   return <main className="article-suggestions-page">
     <div className="article-suggestions-heading">
       <div><p>Dernières discussions anime/manga : ouvre un sujet, puis transforme ses idées en vidéo en un clic.</p></div>
@@ -241,12 +232,11 @@ function ArticleSuggestions({ sources, sourceStatus, sourceRefreshing, busy, onR
     </div>
     <section className="article-suggestions-list" aria-label="Suggestions d’articles">
       <div className="article-suggestions-toolbar"><span>{sourceStatus || `${sources.length} suggestion${sources.length > 1 ? 's' : ''}`}</span><small>Les articles sont triés du plus récent au plus ancien.</small></div>
-      {!visibleSources.length && <p className="article-empty-state">{sourceRefreshing ? 'Recherche d’articles en cours…' : 'Aucune suggestion disponible. Actualisez la recherche pour réessayer.'}</p>}
-      {visibleSources.map((source) => <article className="article-suggestion-card" key={source.id || source.url}>
+      {!sources.length && <p className="article-empty-state">{sourceRefreshing ? 'Recherche d’articles en cours…' : 'Aucune suggestion disponible. Actualisez la recherche pour réessayer.'}</p>}
+      {sources.map((source) => <article className="article-suggestion-card" key={source.id || source.url}>
         <div><h2>{source.title}</h2><span className="article-suggestion-meta">{source.domain || 'Article'} · {source.date || 'date inconnue'}</span><p>{source.excerpt || 'Ouvrez cet article pour construire une réflexion originale.'}</p></div>
         <button type="button" className="secondary-action" onClick={() => onSelect(source)} disabled={busy}>Utiliser cet article <Icon name="arrow" size={15}/></button>
       </article>)}
-      {pageCount > 1 && <nav className="article-pagination" aria-label="Pages des suggestions d’articles"><button type="button" onClick={() => setPage((current) => Math.max(1, current - 1))} disabled={page === 1}>Précédent</button><span>Page {page} / {pageCount}</span><button type="button" onClick={() => setPage((current) => Math.min(pageCount, current + 1))} disabled={page === pageCount}>Suivant</button></nav>}
     </section>
   </main>;
 }
@@ -2074,7 +2064,7 @@ function App() {
         seenUrls.add(key);
         return true;
       }).slice(0, ARTICLE_RESULT_LIMIT);
-      if (unique.length || !background) {
+      if (unique.length || !background || !sources.length) {
         const nextSources = unique.length ? unique : DEFAULT_ARTICLE_SOURCES;
         setSources(nextSources);
         setSelectedIds(new Set(nextSources.map((source) => source.id)));
@@ -2088,7 +2078,12 @@ function App() {
       if (!silent) notify(unique.length ? `Recherche terminée · ${unique.length} réflexion${unique.length > 1 ? 's' : ''} affichée${unique.length > 1 ? 's' : ''}.` : 'Aucune réflexion pertinente trouvée. Vous pouvez relancer la recherche.');
     } catch (error) {
       if (requestEpoch === sourceSearchEpoch.current) {
-        setSourceStatus(background && sources.length ? 'Actualisation impossible · les derniers résultats restent affichés.' : 'Recherche indisponible · réessayez dans quelques instants.');
+        const keptSources = background && sources.length > 0;
+        if (!keptSources) {
+          setSources(DEFAULT_ARTICLE_SOURCES);
+          setSelectedIds(new Set(DEFAULT_ARTICLE_SOURCES.map((source) => source.id)));
+        }
+        setSourceStatus(keptSources ? `Actualisation impossible · ${sources.length} suggestions conservées.` : `Suggestions par défaut · ${DEFAULT_ARTICLE_SOURCES.length} propositions (recherche indisponible).`);
         if (!silent) notify(error.message || 'Recherche Tavily indisponible · réessayez dans quelques instants.');
       }
     } finally {
