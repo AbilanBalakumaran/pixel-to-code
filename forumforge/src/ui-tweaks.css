@@ -213,6 +213,10 @@ body,
     box-sizing: border-box;
   }
 
+  .workspace-shell .production-sheet .wizard-step {
+    padding: 0;
+  }
+
   .workspace-shell .production-sheet {
     margin-top: 0;
   }
