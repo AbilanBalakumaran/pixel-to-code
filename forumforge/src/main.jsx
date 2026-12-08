@@ -125,9 +125,9 @@ const EMPTY_ANALYSIS = { angle: '', ideas: [], tensions: [], script: '', suggest
 const THEME_ART = { ending: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg', theory: 'https://cdn.myanimelist.net/images/anime/1286/99889l.jpg', character: 'https://cdn.myanimelist.net/images/anime/1244/138851l.jpg', powerscaling: 'https://cdn.myanimelist.net/images/anime/1079/138100l.jpg', adaptation: 'https://cdn.myanimelist.net/images/anime/1440/128879l.jpg', hidden: 'https://cdn.myanimelist.net/images/anime/1806/126216l.jpg' };
 const NAV_ITEMS = [
   { view: 'studio', label: 'Accueil', icon: 'home' },
-  { view: 'crm', label: 'Suggestions', icon: 'search' },
-  { view: 'history', label: 'Historique', icon: 'history' },
-  { view: 'logs', label: 'Log', icon: 'settings' },
+  { view: 'crm', label: 'Suggestions', icon: 'compass' },
+  { view: 'history', label: 'Historique', icon: 'clock' },
+  { view: 'logs', label: 'Log', icon: 'gear' },
 ];
 
 const THEMES = [
@@ -150,8 +150,9 @@ function Icon({ name, size = 18 }) {
     play: <path d="m9 6 9 6-9 6V6Z" />,
     pause: <><path d="M8 6v12" /><path d="M16 6v12" /></>,
     download: <><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M4 20h16" /></>,
-    history: <><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /><path d="M12 7v5l3 2" /></>,
-    settings: <><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z" /><path d="M19 12h2M3 12h2M12 3v2M12 19v2" /></>,
+    compass: <><circle cx="12" cy="12" r="10" /><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" /></>,
+    clock: <><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></>,
+    gear: <><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></>,
     check: <path d="m5 12 4 4L19 6" />,
     plus: <><path d="M12 5v14" /><path d="M5 12h14" /></>,
     refresh: <><path d="M20 7v5h-5" /><path d="M4 17v-5h5" /><path d="M6.1 7a7 7 0 0 1 11.6-1L20 9M4 15l2.3 3A7 7 0 0 0 17.9 17" /></>,
@@ -2386,7 +2387,7 @@ function App() {
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => navigateTo('studio')}>← Accueil</button><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique</button></div></header>
     <main className="logs-page">
       <div className="logs-heading"><p>Ces logs aident à comprendre les erreurs de génération.</p><div className="logs-actions"><button type="button" className="main-action" onClick={downloadDebugLogs} disabled={!debugLogs.length}>Télécharger les logs</button><button type="button" className="secondary-action" onClick={clearDebugLogs} disabled={!debugLogs.length}>Effacer</button></div></div>
-      {!debugLogs.length ? <section className="logs-empty"><Icon name="settings" size={28}/><h2>Aucun événement pour le moment</h2><p>Retournez au studio, relancez la recherche d’images, puis revenez ici.</p></section> : <section className="logs-list" aria-label="Événements de diagnostic">{[...debugLogs].reverse().map((entry) => <article className={`log-entry log-${entry.level}`} key={entry.id}><div className="log-entry-top"><span className="log-level">{entry.level.toUpperCase()}</span><time dateTime={entry.at}>{new Date(entry.at).toLocaleString('fr-FR')}</time><b>{entry.event}</b></div><pre>{JSON.stringify(entry.details || {}, null, 2)}</pre></article>)}</section>}
+      {!debugLogs.length ? <section className="logs-empty"><Icon name="gear" size={28}/><h2>Aucun événement pour le moment</h2><p>Retournez au studio, relancez la recherche d’images, puis revenez ici.</p></section> : <section className="logs-list" aria-label="Événements de diagnostic">{[...debugLogs].reverse().map((entry) => <article className={`log-entry log-${entry.level}`} key={entry.id}><div className="log-entry-top"><span className="log-level">{entry.level.toUpperCase()}</span><time dateTime={entry.at}>{new Date(entry.at).toLocaleString('fr-FR')}</time><b>{entry.event}</b></div><pre>{JSON.stringify(entry.details || {}, null, 2)}</pre></article>)}</section>}
     </main>
     {toast && <div className="toast">{toast}</div>}
   </div>;
@@ -2414,7 +2415,7 @@ function App() {
 
   return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions">{historyProjectOpen ? <button type="button" className="back-link history-project-back" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}><Icon name="arrow" size={15}/> Retour à l’historique</button> : <><button type="button" className="back-link" onClick={() => setView('crm')}><Icon name="arrow" size={15}/> Suggestions</button><button type="button" className="back-link" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}><Icon name="history" size={15}/> Historique <span>{generationHistory.length}</span></button><button type="button" className="back-link" onClick={() => setView('logs')}><Icon name="settings" size={15}/> Logs <span>{debugLogs.length}</span></button></>}<span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions">{historyProjectOpen ? <button type="button" className="back-link history-project-back" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}><Icon name="arrow" size={15}/> Retour à l’historique</button> : <><button type="button" className="back-link" onClick={() => setView('crm')}><Icon name="arrow" size={15}/> Suggestions</button><button type="button" className="back-link" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}><Icon name="clock" size={15}/> Historique <span>{generationHistory.length}</span></button><button type="button" className="back-link" onClick={() => setView('logs')}><Icon name="gear" size={15}/> Logs <span>{debugLogs.length}</span></button></>}<span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
     <main className="wizard-main">
       {projectReady && <div className="production-sheet">
         <section id="production-step-script" className={`wizard-step ${wizardStep === 'script' ? 'step-current' : ''}`}>

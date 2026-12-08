@@ -53,6 +53,8 @@
 .prompt-duration-panel .duration-picker input { width: 150px; min-height: 42px; padding: 0 12px; background: #111114; border: 1px solid var(--line); color: var(--text); font: 15px var(--body); }
 .prompt-duration-panel .duration-picker input:focus { outline: 1px solid var(--line); }
 .prompt-duration-panel .main-action { justify-self: start; }
+.app-nav-link,
+.app-bottom-link { border-radius: 8px; }
 @media (max-width: 800px) {
   .fixed-suggestions-block { padding: 16px; }
   .script-actions { align-items: stretch; flex-direction: column; }
@@ -175,10 +177,12 @@ body,
     background: transparent !important;
     color: #858585;
   }
-  .app-bottom-link.is-active .icon {
+.app-bottom-link.is-active .icon {
     color: var(--suki-accent, #facc15);
     transform: scale(1.06);
   }
+  .app-nav-link,
+  .app-bottom-link { border-radius: 8px; }
   .app-bottom-link:active { background: transparent !important; }
 }
 
