@@ -2484,7 +2484,7 @@ function App() {
     {toast && <div className="toast">{toast}</div>}
   </div>;
 
-  return <div className="wizard-shell workspace-shell">
+  return <div className={`wizard-shell workspace-shell ${historyProjectOpen ? 'history-project-workspace' : ''}`}>
     <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions">{!historyProjectOpen && <><button type="button" className="back-link" onClick={() => setView('crm')}><Icon name="arrow" size={15}/> Suggestions</button><button type="button" className="back-link" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}><Icon name="clock" size={15}/> Historique <span>{generationHistory.length}</span></button><button type="button" className="back-link" onClick={() => navigateTo('settings')}><Icon name="gear" size={15}/> Paramètres</button></>}<span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
     <main className="wizard-main">

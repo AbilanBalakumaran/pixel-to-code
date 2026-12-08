@@ -340,3 +340,10 @@ body,
 
 /* Submenu page titles follow the compact AutoShort section-heading scale. */
 .settings-page .settings-detail-heading h1{margin:8px 0 9px;font:600 20px/1.2 var(--display);letter-spacing:-.02em}
+
+
+/* Keep restored projects in the desktop content column beside the fixed rail. */
+@media (min-width:861px){
+  .workspace-shell.history-project-workspace{box-sizing:border-box;width:100%;padding-left:240px}
+  .workspace-shell.history-project-workspace>.wizard-main{box-sizing:border-box;width:100%;max-width:none;min-width:0;margin:0;padding:32px clamp(32px,4vw,56px) 70px}
+}

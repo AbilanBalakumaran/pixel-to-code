@@ -228,7 +228,7 @@
 /* Sukishort-style studio shell for ForumForge: same UI rhythm, ForumForge yellow accent. */
 :root {
   --suki-black: #080808;
-  --suki-sidebar: #0b0b0b;
+  --suki-sidebar: #000;
   --suki-field: #171717;
   --suki-border: #292929;
   --suki-accent: #facc15;
