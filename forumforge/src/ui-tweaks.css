@@ -198,3 +198,9 @@ body,
 .workspace-shell .crm-heading-row {
   margin-top: 16px;
 }
+
+@media (max-width: 860px) {
+  .workspace-shell .production-sheet {
+    margin-top: 0;
+  }
+}
