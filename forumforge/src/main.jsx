@@ -358,7 +358,7 @@ function App() {
   const [anime, setAnime] = useState(EMPTY_ANIME);
   const [visuals, setVisuals] = useState([]);
   const [wizardStep, setWizardStep] = useState('script');
-  const [scriptReady, setScriptReady] = useState(true);
+  const [scriptReady, setScriptReady] = useState(false);
   const [scriptValidated, setScriptValidated] = useState(false);
   const [voiceValidated, setVoiceValidated] = useState(false);
   const [imagesValidated, setImagesValidated] = useState(false);
@@ -2340,12 +2340,46 @@ function App() {
       setBusy(false);
     }
   }
+  async function makeCustomScript(promptText, durationSeconds = targetDurationSeconds) {
+    const epoch = imageEpoch.current;
+    if (!String(promptText || '').trim()) return notify('Écrivez un prompt pour générer le script.');
+    setEditorialTheme('');
+    setSelectedIds(new Set());
+    setArticleImages([]);
+    setArticleContext('');
+    setBusy(true);
+    try {
+      const response = await fetch('/api/analyze', {
+        method: 'POST', signal: AbortSignal.timeout(200_000),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sources: [], prompt: promptText, anime: '', contentMode: 'general', durationSeconds }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error([result.error, result.detail].filter(Boolean).join(' — ') || `Erreur de génération (${response.status}).`);
+      if (epoch !== imageEpoch.current) return;
+      const generatedScript = cleanNarration(result.analysis?.script || '');
+      if (!generatedScript) throw new Error('Le fournisseur IA n’a pas renvoyé de narration exploitable.');
+      setAnalysis(result.analysis);
+      editScript(generatedScript);
+      setScriptReady(true);
+      setSourceSearchStarted(true);
+      notify('Script généré à partir de votre prompt.');
+    } catch (error) {
+      if (epoch === imageEpoch.current) {
+        setScriptReady(false);
+        notify(error.message || 'Génération du script impossible.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
   function generatePendingPrompt() {
-    if (!pendingPrompt) return notify('Choisissez d’abord un prompt dans le menu Suggestions.');
+    if (!pendingPrompt && !promptDraft.trim()) return notify('Écrivez un prompt ou choisissez une suggestion.');
     const minutes = Number(promptDurationMinutes);
     if (!Number.isFinite(minutes) || minutes <= 0) return notify('Saisissez une durée en minutes supérieure à zéro.');
     const durationSeconds = Math.min(300, Math.max(20, Math.round(minutes * 60)));
     setTargetDurationSeconds(durationSeconds);
+    if (!pendingPrompt) return void makeCustomScript(promptDraft, durationSeconds);
     if (pendingPrompt.type === 'article') return void makeScript(pendingPrompt.source, promptDraft, durationSeconds);
     return void makeThematicScript(pendingPrompt.theme, promptDraft, durationSeconds);
   }
@@ -2393,7 +2427,7 @@ function App() {
       {projectReady && <div className="production-sheet">
         <section id="production-step-script" className={`wizard-step ${wizardStep === 'script' ? 'step-current' : ''}`}>
           <p className="step-intro">Écrivez votre script, puis validez-le pour préparer la voix off.</p>
-          {!scriptReady && pendingPrompt && <section className="prompt-duration-panel" aria-labelledby="prompt-duration-title"><span className="kicker">PROMPT DU SCRIPT</span><label className="prompt-field" htmlFor="script-prompt"><span>Prompt</span><textarea id="script-prompt" value={promptDraft} onChange={(event) => setPromptDraft(event.target.value)} disabled={busy || renderingVideo} rows={5} /></label><div className="duration-picker"><label htmlFor="target-script-duration">Durée de la voix off (minutes)</label><input id="target-script-duration" type="number" min="0.5" max="5" step="0.1" value={promptDurationMinutes} disabled={busy || renderingVideo} onChange={(event) => setPromptDurationMinutes(event.target.value)} /><p>Exemple : 2 signifie que le script doit être écrit pour environ 2 minutes de lecture.</p></div><button type="button" className="main-action" onClick={generatePendingPrompt} disabled={busy || renderingVideo || !promptDraft.trim()}>Générer le script <Icon name="arrow" size={15}/></button></section>}
+          {!scriptReady && <section className="prompt-duration-panel" aria-labelledby="prompt-duration-title"><span className="kicker">PROMPT DU SCRIPT</span><label className="prompt-field" htmlFor="script-prompt"><span>Prompt</span><textarea id="script-prompt" value={promptDraft} onChange={(event) => setPromptDraft(event.target.value)} disabled={busy || renderingVideo} placeholder="Écrivez le thème ou les instructions de votre script…" rows={5} /></label><div className="duration-picker"><label htmlFor="target-script-duration">Durée de la voix off (minutes)</label><input id="target-script-duration" type="number" min="0.5" max="5" step="0.1" value={promptDurationMinutes} disabled={busy || renderingVideo} onChange={(event) => setPromptDurationMinutes(event.target.value)} /><p>Exemple : 2 signifie que le script doit être écrit pour environ 2 minutes de lecture.</p></div><button type="button" className="main-action" onClick={generatePendingPrompt} disabled={busy || renderingVideo || !promptDraft.trim()}>Générer le script <Icon name="arrow" size={15}/></button></section>}
           {projectReady && sourceSearchStarted && !scriptReady && !pendingPrompt && <div className="article-results" aria-label="Réflexions philosophiques trouvées">
             <div className="article-results-toolbar"><div><span>PROPOSITIONS DE RÉFLEXIONS · PLUS RÉCENT AU PLUS ANCIEN</span><small>{sourceStatus || `${orderedSources.length} réflexion${orderedSources.length > 1 ? 's' : ''}`} · jusqu’à 60 propositions</small></div><button type="button" className="article-refresh" onClick={() => void refreshArticleList({ background: true })} disabled={sourceRefreshing || busy}>{sourceRefreshing ? 'Actualisation…' : 'Actualiser'} <Icon name="refresh" size={14}/></button></div><div className="inline-task-log" aria-live="polite">{taskLogs.filter((task) => task.label === 'Traitement de la demande').slice(0, 1).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : 'Terminé'}</small></div>)}</div>
             {!articlePage.items.length && <p className="article-empty-state" role="status">{sourceRefreshing ? 'Recherche d’articles en cours…' : sourceStatus || 'Aucun article daté disponible. Actualisez la recherche pour réessayer.'} Les thèmes permanents sont séparés ci-dessous et ne représentent pas des articles récents.</p>}
