@@ -393,7 +393,7 @@ function App() {
   const renderMusicVolume = effectiveMusicVolume({ contentMode, editorialTheme }, musicVolume);
   const projectReady = true;
   useEffect(() => {
-    if (view !== 'history' && historyProjectOpen) setHistoryProjectOpen(false);
+    if (view !== 'history' && historyProjectOpen) resetRestoredProject();
   }, [historyProjectOpen, view]);
 
   useEffect(() => {
@@ -886,6 +886,60 @@ function App() {
         sceneVideoObjectUrls.current.delete(scene.videoUrl);
       }
     }
+  }
+
+  function resetRestoredProject() {
+    sourceSearchEpoch.current += 1;
+    sourceRefreshLock.current = null;
+    imageEpoch.current += 1;
+    imageLocks.current.clear();
+    releaseSceneVideoUrls();
+    for (const url of [voiceAudioUrl, videoUrl, ...Object.values(historyVideoUrls)]) {
+      if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
+    }
+    activeGenerationId.current = '';
+    animeManuallySelected.current = false;
+    setHistoryProjectOpen(false);
+    setAnime(EMPTY_ANIME);
+    setContentMode('general');
+    setQuery('');
+    setSources(DEMO_SOURCES);
+    setSelectedIds(new Set(DEMO_SOURCES.map((source) => source.id)));
+    setArticleImages([]);
+    setArticleContext('');
+    setEditorialTheme('');
+    setAnalysis(EMPTY_ANALYSIS);
+    setScript('');
+    setScriptReady(false);
+    setScriptValidated(false);
+    setVoiceValidated(false);
+    setImagesValidated(false);
+    setVoiceReady(false);
+    setVoiceArchiveSaved(false);
+    setVoiceTimeline([]);
+    setVoicedScript('');
+    setVoiceAudioUrl('');
+    setVideoUrl('');
+    setVideoTitle('');
+    setThumbnailImages([]);
+    setThumbnailSources([]);
+    setThumbnailFiles({ svgUrl: '', pngUrl: '' });
+    setThumbnailFrameIndex(0);
+    setScenes(SCENES.map(resetSceneImage));
+    setHistoryVideoUrls({});
+    setSourceSearchStarted(false);
+    setSourcePage(1);
+    setThemePage(1);
+    setSourceStatus('');
+    setStage('collect');
+    setWizardStep('script');
+    setRenderedMusicVolume(null);
+    setYoutubeKit({ status: 'idle', titles: [], description: '', tags: [], error: '' });
+  }
+
+  function navigateTo(nextView) {
+    if (nextView === 'studio' && historyProjectOpen) resetRestoredProject();
+    setView(nextView);
   }
 
   function scenesForApi() {
@@ -2251,14 +2305,14 @@ function App() {
     }
   }
   if (view === 'crm') return <div className="wizard-shell workspace-shell">
-    <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><button type="button" className="back-link" onClick={() => setView('studio')}>← Accueil</button></header>
+    <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><button type="button" className="back-link" onClick={() => navigateTo('studio')}>← Accueil</button></header>
     <ArticleSuggestions sources={orderedSources} sourceStatus={sourceStatus} sourceRefreshing={sourceRefreshing} sourceProviderMode={sourceProviderMode} busy={busy} onRefresh={() => void refreshArticleList({ background: true })} onSelect={(source) => { setView('studio'); void makeScript(source); }} onSelectFixed={(theme) => { setView('studio'); void makeThematicScript(theme); }}/>
     {toast && <div className="toast">{toast}</div>}
   </div>;
   if (view === 'logs') return <div className="wizard-shell workspace-shell">
-    <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('studio')}>← Accueil</button><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique</button></div></header>
+    <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => navigateTo('studio')}>← Accueil</button><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique</button></div></header>
     <main className="logs-page">
       <div className="logs-heading"><p>Ces logs aident à comprendre les erreurs de génération.</p><div className="logs-actions"><button type="button" className="main-action" onClick={downloadDebugLogs} disabled={!debugLogs.length}>Télécharger les logs</button><button type="button" className="secondary-action" onClick={clearDebugLogs} disabled={!debugLogs.length}>Effacer</button></div></div>
       {!debugLogs.length ? <section className="logs-empty"><Icon name="settings" size={28}/><h2>Aucun événement pour le moment</h2><p>Retournez au studio, relancez la recherche d’images, puis revenez ici.</p></section> : <section className="logs-list" aria-label="Événements de diagnostic">{[...debugLogs].reverse().map((entry) => <article className={`log-entry log-${entry.level}`} key={entry.id}><div className="log-entry-top"><span className="log-level">{entry.level.toUpperCase()}</span><time dateTime={entry.at}>{new Date(entry.at).toLocaleString('fr-FR')}</time><b>{entry.event}</b></div><pre>{JSON.stringify(entry.details || {}, null, 2)}</pre></article>)}</section>}
@@ -2266,8 +2320,8 @@ function App() {
     {toast && <div className="toast">{toast}</div>}
   </div>;
   if (view === 'history' && !historyProjectOpen) return <div className="wizard-shell workspace-shell">
-    <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><button type="button" className="back-link" onClick={() => setView('studio')}>← Accueil</button></header>
+    <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><button type="button" className="back-link" onClick={() => navigateTo('studio')}>← Accueil</button></header>
     <main className="history-page">
       <div className="history-page-heading"><p>Tes générations précédentes, gardées dans ce navigateur (pas besoin de tout stocker sur ton téléphone).</p></div>
       {!generationHistory.length ? <p className="history-empty-message">Aucune génération sauvegardée pour l'instant.</p> : <section className="history-project-grid" aria-label="Projets archivés">
@@ -2288,7 +2342,7 @@ function App() {
   </div>;
 
   return <div className="wizard-shell workspace-shell">
-    <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
+    <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions">{historyProjectOpen ? <button type="button" className="back-link history-project-back" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}><Icon name="arrow" size={15}/> Retour à l’historique</button> : <><button type="button" className="back-link" onClick={() => setView('crm')}><Icon name="arrow" size={15}/> Suggestions</button><button type="button" className="back-link" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}><Icon name="history" size={15}/> Historique <span>{generationHistory.length}</span></button><button type="button" className="back-link" onClick={() => setView('logs')}><Icon name="settings" size={15}/> Logs <span>{debugLogs.length}</span></button></>}<span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
     <main className="wizard-main">
       {projectReady && <div className="production-sheet">

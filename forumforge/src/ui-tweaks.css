@@ -153,6 +153,7 @@ body,
 }
 
 /* Shared menu copy: match the History introduction across every menu screen. */
+.workspace-shell .step-intro,
 .workspace-shell .article-suggestions-page p,
 .workspace-shell .history-page p,
 .workspace-shell .logs-page p,
