@@ -167,19 +167,20 @@ body,
     border-radius: 0;
     background: transparent !important;
     color: #858585;
+    transition: none !important;
   }
   .app-bottom-link .icon {
     width: 27px;
     height: 27px;
-    transition: color .16s ease, transform .16s ease;
+    transition: none !important;
   }
   .app-bottom-link.is-active {
     background: transparent !important;
     color: #858585;
   }
-.app-bottom-link.is-active .icon {
+  .app-bottom-link.is-active .icon {
     color: var(--suki-accent, #facc15);
-    transform: scale(1.06);
+    transform: none;
   }
   .app-nav-link,
   .app-bottom-link { border-radius: 8px; }
