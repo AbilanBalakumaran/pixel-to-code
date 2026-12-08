@@ -403,10 +403,6 @@ function App() {
   const renderMusicVolume = effectiveMusicVolume({ contentMode, editorialTheme }, musicVolume);
   const projectReady = true;
   useEffect(() => {
-    if (view !== 'history' && historyProjectOpen) resetRestoredProject();
-  }, [historyProjectOpen, view]);
-
-  useEffect(() => {
     if (!scriptReady) return;
     requestAnimationFrame(() => {
       const scriptField = document.querySelector('.wizard-script');
@@ -978,6 +974,7 @@ function App() {
   function navigateTo(nextView) {
     if (nextView === 'settings') setSettingsSection('');
     setView(nextView);
+    if (nextView !== 'history' && historyProjectOpen) resetRestoredProject();
   }
 
   function scenesForApi() {
