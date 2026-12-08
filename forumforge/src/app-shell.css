@@ -203,6 +203,9 @@
 .app-splash { position: fixed; z-index: 100; inset: 0; display: grid; align-content: center; justify-items: center; padding: 24px; overflow: hidden; background: var(--bg); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .42s ease, visibility .42s ease; }
 .app-splash.is-visible { opacity: 1; visibility: visible; pointer-events: auto; }
 .app-splash-art { width: min(36vw, 140px); height: min(36vw, 140px); object-fit: contain; animation: splash-arrive .8s cubic-bezier(.2,.8,.2,1) both; }
+.history-project-return { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; margin: 0 0 18px; padding: 0 14px; background: #303030; border: 1px solid #484848; border-radius: 7px; color: #f1f1f1; font: 500 13px system-ui, sans-serif; cursor: pointer; }
+.history-project-return:hover { background: #3b3b3b; border-color: #5a5a5a; }
+.prompt-actions { margin-top: 14px; }
 @keyframes splash-arrive { from { opacity: 0; transform: translateY(12px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
 
 @media (max-width: 860px) {

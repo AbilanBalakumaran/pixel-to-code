@@ -957,6 +957,19 @@ function App() {
     setYoutubeKit({ status: 'idle', titles: [], description: '', tags: [], error: '' });
   }
 
+  function clearHomeProject() {
+    if (busy || renderingVideo) return;
+    resetRestoredProject();
+    setPromptDraft('');
+    setPendingPrompt(null);
+    const minutes = Number(promptDurationMinutes);
+    setTargetDurationSeconds(Number.isFinite(minutes) && minutes >= 0.5 && minutes <= 5 ? Math.round(minutes * 60) : 60);
+    setVoicePlaying(false);
+    setVoicePaused(false);
+    setVoicePosition(0);
+    setView('studio');
+  }
+
   function navigateTo(nextView) {
     if (nextView === 'studio' && historyProjectOpen) resetRestoredProject();
     if (nextView === 'settings') setSettingsSection('');
@@ -2472,12 +2485,13 @@ function App() {
 
   return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions">{historyProjectOpen ? <button type="button" className="back-link history-project-back" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}><Icon name="arrow" size={15}/> Retour à l’historique</button> : <><button type="button" className="back-link" onClick={() => setView('crm')}><Icon name="arrow" size={15}/> Suggestions</button><button type="button" className="back-link" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}><Icon name="clock" size={15}/> Historique <span>{generationHistory.length}</span></button><button type="button" className="back-link" onClick={() => navigateTo('settings')}><Icon name="gear" size={15}/> Paramètres</button></>}<span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions">{!historyProjectOpen && <><button type="button" className="back-link" onClick={() => setView('crm')}><Icon name="arrow" size={15}/> Suggestions</button><button type="button" className="back-link" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}><Icon name="clock" size={15}/> Historique <span>{generationHistory.length}</span></button><button type="button" className="back-link" onClick={() => navigateTo('settings')}><Icon name="gear" size={15}/> Paramètres</button></>}<span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
     <main className="wizard-main">
+      {historyProjectOpen && <button type="button" className="history-project-return" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}>&lt; Retour</button>}
       {projectReady && <div className="production-sheet">
         <section id="production-step-script" className={`wizard-step ${wizardStep === 'script' ? 'step-current' : ''}`}>
           <p className="step-intro">Écrivez votre script, puis validez-le pour préparer la voix off.</p>
-          {!scriptReady && <section className="prompt-duration-panel"><label className="prompt-field"><textarea id="script-prompt" aria-label="Prompt du script" value={promptDraft} onChange={(event) => setPromptDraft(event.target.value)} disabled={busy || renderingVideo} placeholder="Écrivez le thème ou les instructions de votre script…" rows={5} /></label><button type="button" className="main-action" onClick={generatePendingPrompt} disabled={busy || renderingVideo || !promptDraft.trim()}>Générer le script <Icon name="arrow" size={15}/></button></section>}
+          {!scriptReady && <section className="prompt-duration-panel"><label className="prompt-field"><textarea id="script-prompt" aria-label="Prompt du script" value={promptDraft} onChange={(event) => setPromptDraft(event.target.value)} disabled={busy || renderingVideo} placeholder="Écrivez le thème ou les instructions de votre script…" rows={5} /></label><div className="script-actions prompt-actions"><button type="button" className="secondary-action clear-action" onClick={clearHomeProject} disabled={busy || renderingVideo}>Vider</button><button type="button" className="main-action" onClick={generatePendingPrompt} disabled={busy || renderingVideo || !promptDraft.trim()}>Générer le script <Icon name="arrow" size={15}/></button></div></section>}
           {scriptReady && <><textarea className="wizard-script" aria-label="Script vidéo" placeholder="Écrivez ou collez votre script ici…" value={script} onChange={(event) => editScript(event.target.value)} disabled={busy || renderingVideo}/><div className="script-actions"><button type="button" className="secondary-action clear-action" disabled={busy || renderingVideo || !script.trim()} onClick={() => editScript('')}>Vider</button><button type="button" className="main-action" disabled={busy || renderingVideo} onClick={validateScript}>Valider le script et continuer <Icon name="arrow"/></button></div></>}
         </section>
         {scriptValidated && <section id="production-step-voice" className={`wizard-step ${wizardStep === 'voice' ? 'step-current' : ''}`}>
