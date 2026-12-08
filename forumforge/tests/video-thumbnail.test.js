@@ -1,17 +1,35 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildYoutubeThumbnailSvg, extractSakugabooruFrame } from '../src/video-thumbnail.js';
+import { buildYoutubeThumbnailSvg, chooseThumbnailTitleAreaFromPixels, extractSakugabooruFrame } from '../src/video-thumbnail.js';
 
 const frame = 'data:image/jpeg;base64,aGVsbG8=';
 
-test('YouTube thumbnail uses a single generated-video frame and centered editorial title', () => {
-  const svg = buildYoutubeThumbnailSvg(frame, { title: 'Your Moment Is Here' });
+test('YouTube thumbnail uses one clean image with a title overlay and no brand mark or red stripe', () => {
+  const svg = buildYoutubeThumbnailSvg(frame, { title: 'Your Moment Is Here', titleArea: 'top-right' });
   assert.match(svg, /width="1280" height="720"/);
   assert.match(svg, /preserveAspectRatio="xMidYMid slice"/);
   assert.match(svg, /Georgia/);
   assert.match(svg, /Your Moment Is Here/);
-  assert.match(svg, /SukiAMV/);
+  assert.match(svg, /x="666" y="29"/);
+  assert.doesNotMatch(svg, /SukiAMV|buildSukiWatermark|#E63946|<rect[^>]+y="696"/i);
   assert.equal((svg.match(/<image href=/g) || []).length, 1);
+});
+
+test('thumbnail title area chooses the least detailed corner, away from the center', () => {
+  const width = 160;
+  const height = 90;
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const offset = (y * width + x) * 4;
+      const value = x >= 83 && y < 40 ? ((x + y) % 2 ? 0 : 255) : 120;
+      data[offset] = value;
+      data[offset + 1] = value;
+      data[offset + 2] = value;
+      data[offset + 3] = 255;
+    }
+  }
+  assert.equal(chooseThumbnailTitleAreaFromPixels(data, width, height), 'bottom-left');
 });
 
 test('YouTube thumbnail rejects external image URLs', () => {

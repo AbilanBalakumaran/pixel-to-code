@@ -39,6 +39,28 @@ test('metadata API returns five title variants, an SEO description and safe tags
   assert.match(prompt, /<SCRIPT>/);
 });
 
+test('metadata API falls back to Cloudflare Workers AI when Gemini is unavailable', async () => {
+  let requestedModel = '';
+  const kit = {
+    titles: ['Build Better Habits', 'Small Habits, Lasting Change', 'Consistency Beats Motivation', 'A Simple Way to Keep Growing', 'Make Progress One Day at a Time'],
+    description: 'Small habits can create meaningful progress over time. This video explains how consistent action can build momentum and invites you to share a habit that has helped you grow.',
+    tags: ['personal growth', 'daily habits', 'motivation'],
+  };
+  const response = await withFetch(async () => Response.json({ error: { message: 'temporarily unavailable' } }, { status: 503 }), () => onRequestPost({
+    request: request({ script: fullScript, subject: 'personal growth' }),
+    env: {
+      GEMINI_API_KEY: 'test-key',
+      AI: { run: async (model) => { requestedModel = model; return { response: JSON.stringify(kit) }; } },
+    },
+  }));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(requestedModel, '@cf/meta/llama-3.3-70b-instruct-fp8-fast');
+  assert.equal(body.provider, 'cloudflare-workers-ai-fallback');
+  assert.equal(body.titles.length, 5);
+  assert.ok(body.description.length > 30);
+});
+
 test('metadata API rejects scripts that are too short and works without an AI binding only with a clear error', async () => {
   const invalid = await onRequestPost({ request: request({ script: 'Too short.' }), env: { GEMINI_API_KEY: 'test-key' } });
   assert.equal(invalid.status, 400);

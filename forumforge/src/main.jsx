@@ -18,7 +18,7 @@ import { assembleSentenceAudio, encodeMonoWav, shotAtTime } from './audio-timeli
 import { buildNarrationScenes, avoidAdjacentDuplicates } from './narration-scenes.js';
 import { imageMotionRect, motionForShot } from './image-motion.js';
 import { fallbackVideoTitle } from './thumbnail.js';
-import { buildYoutubeThumbnailSvg, extractSakugabooruFrame, extractVideoFrames } from './video-thumbnail.js';
+import { buildYoutubeThumbnailSvg, chooseYoutubeThumbnailTitleArea, extractSakugabooruFrame, extractVideoFrames } from './video-thumbnail.js';
 import { rankSakugabooruThumbnailScenes } from './sakugabooru-thumbnail.js';
 import { buildGrowthThemeFeed, paginateArticleResults, sortArticleResults } from './article-results.js';
 import { findPersonalGrowthTheme, PERSONAL_GROWTH_THEMES } from '../lib/personal-growth-themes.js';
@@ -529,7 +529,8 @@ function App() {
     const createFiles = async () => {
       try {
         const selectedFrame = thumbnailImages[Math.min(thumbnailFrameIndex, thumbnailImages.length - 1)] || thumbnailImages[0];
-        const svg = buildYoutubeThumbnailSvg(selectedFrame, { title: videoTitle });
+        const titleArea = await chooseYoutubeThumbnailTitleArea(selectedFrame);
+        const svg = buildYoutubeThumbnailSvg(selectedFrame, { title: videoTitle, titleArea });
         const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
         objectUrls.push(svgUrl);
         if (cancelled) return;
@@ -584,7 +585,10 @@ function App() {
       }),
     }).then(async (response) => {
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'La fiche YouTube n’a pas pu être générée.');
+      if (!response.ok) {
+        const message = [data.error || 'La fiche YouTube n’a pas pu être générée.', data.detail].filter(Boolean).join(' — ');
+        throw new Error(message);
+      }
       if (!cancelled) setYoutubeKit({ status: 'ready', titles: data.titles || [], description: data.description || '', tags: data.tags || [], error: '' });
     }).catch((error) => {
       if (cancelled || error?.name === 'AbortError') return;

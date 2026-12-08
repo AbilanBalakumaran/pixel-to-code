@@ -1,8 +1,22 @@
 import { geminiGenerate, json, parseModelJson } from './_lib.js';
 
 const MODEL = 'gemini-3.5-flash-lite';
+const CLOUDFLARE_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const TAGS_MAX_CHARS = 500;
 const TAG_MAX_CHARS = 100;
+
+async function generateWithCloudflareAI(env, prompt) {
+  if (!env.AI?.run) throw new Error('Le fournisseur de secours Cloudflare AI n’est pas configuré.');
+  const result = await env.AI.run(CLOUDFLARE_MODEL, {
+    messages: [
+      { role: 'system', content: 'Return only valid JSON for a YouTube publishing kit. Follow the user requirements.' },
+      { role: 'user', content: prompt },
+    ],
+    max_tokens: 1800,
+    temperature: 0.45,
+  });
+  return typeof result?.response === 'string' ? result.response : typeof result?.result === 'string' ? result.result : '';
+}
 
 export function cleanYoutubeMetadata(value) {
   const titles = [];
@@ -55,20 +69,19 @@ export async function onRequestPost({ request, env }) {
     if (env.GEMINI_API_KEY) {
       const configuredModel = String(env.GEMINI_MODEL || '').trim();
       const selectedModel = /^gemini-(?:3\.8-flash|3\.6-flash|3\.5-flash-lite)$/.test(configuredModel) ? configuredModel : MODEL;
-      raw = await geminiGenerate(prompt, env.GEMINI_API_KEY, selectedModel, 30_000);
-      model = selectedModel;
-      provider = 'gemini';
+      try {
+        raw = await geminiGenerate(prompt, env.GEMINI_API_KEY, selectedModel, 30_000);
+        model = selectedModel;
+        provider = 'gemini';
+      } catch (geminiError) {
+        if (!env.AI?.run) throw geminiError;
+        raw = await generateWithCloudflareAI(env, prompt);
+        model = CLOUDFLARE_MODEL;
+        provider = 'cloudflare-workers-ai-fallback';
+      }
     } else if (env.AI?.run) {
-      const result = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
-        messages: [
-          { role: 'system', content: 'Return only valid JSON for a YouTube publishing kit. Follow the user requirements.' },
-          { role: 'user', content: prompt },
-        ],
-        max_tokens: 1800,
-        temperature: 0.45,
-      });
-      raw = typeof result?.response === 'string' ? result.response : typeof result?.result === 'string' ? result.result : '';
-      model = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+      raw = await generateWithCloudflareAI(env, prompt);
+      model = CLOUDFLARE_MODEL;
       provider = 'cloudflare-workers-ai';
     } else {
       return json({ error: 'La génération de la fiche YouTube nécessite un fournisseur IA configuré.' }, 503);

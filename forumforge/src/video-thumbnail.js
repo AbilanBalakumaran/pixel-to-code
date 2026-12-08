@@ -1,8 +1,62 @@
-import { buildSukiWatermarkSvg } from './suki-watermark.js';
-
 const escapeXml = (value) => String(value || '').replace(/[<>&"']/g, (character) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[character]);
 
-export function buildYoutubeThumbnailSvg(frameDataUrl, { title = '', brand = 'SukiAMV' } = {}) {
+const TITLE_AREAS = [
+  { id: 'bottom-left', x: 0.04, y: 0.57, width: 0.44, height: 0.39 },
+  { id: 'top-left', x: 0.04, y: 0.04, width: 0.44, height: 0.39 },
+  { id: 'bottom-right', x: 0.52, y: 0.57, width: 0.44, height: 0.39 },
+  { id: 'top-right', x: 0.52, y: 0.04, width: 0.44, height: 0.39 },
+];
+
+export function chooseThumbnailTitleAreaFromPixels(data, width, height) {
+  if (!data || !Number.isInteger(width) || !Number.isInteger(height) || data.length < width * height * 4) return 'bottom-left';
+  let bestArea = TITLE_AREAS[0];
+  let bestScore = Infinity;
+  for (const area of TITLE_AREAS) {
+    const left = Math.max(1, Math.floor(area.x * width));
+    const right = Math.min(width - 1, Math.ceil((area.x + area.width) * width));
+    const top = Math.max(1, Math.floor(area.y * height));
+    const bottom = Math.min(height - 1, Math.ceil((area.y + area.height) * height));
+    let edgeTotal = 0;
+    let samples = 0;
+    const grayAt = (x, y) => {
+      const offset = (y * width + x) * 4;
+      return (data[offset] * 0.299) + (data[offset + 1] * 0.587) + (data[offset + 2] * 0.114);
+    };
+    for (let y = top; y < bottom; y += 2) {
+      for (let x = left; x < right; x += 2) {
+        edgeTotal += Math.abs(grayAt(x, y) - grayAt(x + 1, y));
+        edgeTotal += Math.abs(grayAt(x, y) - grayAt(x, y + 1));
+        samples += 2;
+      }
+    }
+    const score = samples ? edgeTotal / samples : Infinity;
+    if (score < bestScore) {
+      bestScore = score;
+      bestArea = area;
+    }
+  }
+  return bestArea.id;
+}
+
+export async function chooseYoutubeThumbnailTitleArea(frameDataUrl) {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return 'bottom-left';
+  const image = new Image();
+  image.src = String(frameDataUrl || '');
+  if (typeof image.decode === 'function') await image.decode();
+  else await new Promise((resolve, reject) => {
+    image.onload = resolve;
+    image.onerror = () => reject(new Error('Impossible d’analyser l’image de la miniature.'));
+  });
+  const canvas = document.createElement('canvas');
+  canvas.width = 160;
+  canvas.height = 90;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) return 'bottom-left';
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return chooseThumbnailTitleAreaFromPixels(context.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
+}
+
+export function buildYoutubeThumbnailSvg(frameDataUrl, { title = '', titleArea = 'bottom-left' } = {}) {
   const image = String(frameDataUrl || '');
   if (!/^data:image\/(?:jpeg|jpg|png|webp);base64,[a-z\d+/=]+$/i.test(image)) {
     throw new TypeError('La miniature doit utiliser une image intégrée localement.');
@@ -13,26 +67,30 @@ export function buildYoutubeThumbnailSvg(frameDataUrl, { title = '', brand = 'Su
   let line = '';
   for (const word of words) {
     const next = line ? `${line} ${word}` : word;
-    if (line && next.length > 26) { lines.push(line); line = word; }
+    if (line && next.length > 23) { lines.push(line); line = word; }
     else line = next;
   }
   if (line) lines.push(line);
-  const displayLines = lines.slice(0, 3);
-  const fontSize = displayLines.length > 2 ? 62 : displayLines.some((item) => item.length > 23) ? 72 : 86;
-  const startY = 360 - ((displayLines.length - 1) * fontSize * 0.56);
-  const titleMarkup = displayLines.map((text, index) => `<text x="640" y="${Math.round(startY + index * fontSize * 1.1)}" text-anchor="middle" class="headline">${escapeXml(text)}</text>`).join('');
-  const brandText = escapeXml(String(brand || 'SukiAMV').slice(0, 32));
+  const displayLines = lines.slice(0, 5);
+  if (lines.length > displayLines.length) displayLines[displayLines.length - 1] = `${displayLines.at(-1).replace(/[.!?…]*$/, '')}…`;
+  const area = TITLE_AREAS.find((item) => item.id === titleArea) || TITLE_AREAS[0];
+  const x = Math.round(area.x * 1280);
+  const y = Math.round(area.y * 720);
+  const boxWidth = Math.round(area.width * 1280);
+  const boxHeight = Math.round(area.height * 720);
+  const fontSize = Math.max(38, Math.min(58, Math.floor(520 / (Math.max(...displayLines.map((item) => item.length), 1) * 0.62)), Math.floor(230 / displayLines.length / 1.08)));
+  const lineHeight = Math.round(fontSize * 1.08);
+  const textX = x + 28;
+  const firstBaseline = y + Math.max(fontSize + 18, Math.floor((boxHeight - lineHeight * displayLines.length) / 2) + fontSize);
+  const titleMarkup = displayLines.map((text, index) => `<text x="${textX}" y="${firstBaseline + index * lineHeight}" class="headline">${escapeXml(text)}</text>`).join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-label="${escapeXml(titleText)}">
 <defs>
-  <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#07101c" stop-opacity=".12"/><stop offset=".42" stop-color="#07101c" stop-opacity=".08"/><stop offset="1" stop-color="#07101c" stop-opacity=".64"/></linearGradient>
-  <linearGradient id="tint" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e56b47" stop-opacity=".16"/><stop offset=".55" stop-color="#102747" stop-opacity=".03"/><stop offset="1" stop-color="#091a33" stop-opacity=".34"/></linearGradient>
-  <filter id="shadow" x="-20%" y="-30%" width="140%" height="170%"><feGaussianBlur in="SourceAlpha" stdDeviation="5"/><feOffset dy="3"/><feComponentTransfer><feFuncA type="linear" slope=".55"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  <filter id="shadow" x="-20%" y="-30%" width="140%" height="170%"><feGaussianBlur in="SourceAlpha" stdDeviation="4"/><feOffset dy="3"/><feComponentTransfer><feFuncA type="linear" slope=".65"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
 </defs>
 <image href="${image}" x="0" y="0" width="1280" height="720" preserveAspectRatio="xMidYMid slice"/>
-<rect width="1280" height="720" fill="url(#tint)"/><rect width="1280" height="720" fill="url(#shade)"/>
-<g filter="url(#shadow)"><text x="640" y="94" text-anchor="middle" class="brand">${brandText}</text>${titleMarkup}</g>
-<style>.headline{font-family:Georgia,'Times New Roman',serif;font-size:${fontSize}px;font-weight:700;fill:#fffdf8;letter-spacing:-2px;paint-order:stroke;stroke:#10131b;stroke-width:2px;stroke-opacity:.35}.brand{font-family:Arial,Helvetica,sans-serif;font-size:22px;font-weight:700;letter-spacing:5px;fill:#fffdf8;opacity:.92}</style>
-${buildSukiWatermarkSvg(1280, 720)}
+<rect x="${x}" y="${y}" width="${boxWidth}" height="${boxHeight}" rx="18" fill="#08101a" fill-opacity=".48"/>
+<g filter="url(#shadow)">${titleMarkup}</g>
+<style>.headline{font-family:Georgia,'Times New Roman',serif;font-size:${fontSize}px;font-weight:700;fill:#fffdf8;letter-spacing:-1.2px;paint-order:stroke;stroke:#10131b;stroke-width:2px;stroke-opacity:.55}</style>
 </svg>`;
 }
 
