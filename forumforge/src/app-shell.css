@@ -465,7 +465,7 @@
 .workspace-shell .history-page {
   max-width: none;
   margin: 0;
-  padding: 0 12px 48px;
+  padding: 32px 12px 48px;
 }
 .workspace-shell .history-page-heading {
   max-width: none;
