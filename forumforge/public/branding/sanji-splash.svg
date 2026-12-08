@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Cuisinier blond stylisé devant une flamme jaune">
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fde047"/><stop offset="1" stop-color="#facc15"/></linearGradient>
+    <linearGradient id="skin" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#ffe2bd"/><stop offset="1" stop-color="#e9a978"/></linearGradient>
+    <clipPath id="round"><rect width="512" height="512" rx="112"/></clipPath>
+  </defs>
+  <g clip-path="url(#round)">
+    <rect width="512" height="512" fill="#09090b"/>
+    <path d="M398 55c-6 43-37 53-42 91-4 27 13 42 29 48-2-23 11-33 24-44 18 25 20 42 5 63 40-13 66-49 57-91-7-31-32-47-36-82-13 9-23 18-37 15Z" fill="#facc15" opacity=".92"/>
+    <path d="M423 114c-4 22-21 32-21 48 0 12 7 20 15 22-1-12 6-19 14-25 8 13 7 23-1 32 19-8 29-24 24-43-4-14-16-23-17-41-5 5-9 9-14 7Z" fill="#fff1a6"/>
+    <path d="M88 522c8-74 44-119 106-139l53-13 103 10c53 22 78 68 85 142Z" fill="#17171b" stroke="#35353b" stroke-width="8" stroke-linejoin="round"/>
+    <path d="m191 379 60 47 57-49 32 14-40 110H214l-45-107Z" fill="#f4f0e8"/>
+    <path d="m250 426 20 16-12 60h-28l-12-60 22-16Z" fill="#facc15"/>
+    <path d="m190 375 60 52-34 38-48-100Zm120 0-60 52 32 38 48-100Z" fill="#26262c" stroke="#47474f" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M184 207c4-54 47-86 98-82 52 4 78 45 71 105l-9 81c-5 48-38 76-84 73-44-3-70-37-68-84Z" fill="url(#skin)" stroke="#09090b" stroke-width="10"/>
+    <path d="M189 213c-24-28-24-78-2-112 24-37 71-57 121-45 44 11 69 45 63 87-4 27-20 44-39 55 7-29-3-42-21-52-11 22-29 34-55 39-21 4-42 0-67 28Z" fill="url(#gold)" stroke="#09090b" stroke-width="10" stroke-linejoin="round"/>
+    <path d="M217 155c14-36 47-54 86-48 25 4 41 18 48 37-26-12-49-8-68 9-17 15-39 22-66 19 14 14 35 18 57 11-16 19-39 28-67 25-17-2-28-8-38-18 10-11 29-22 48-21Z" fill="#ffe775"/>
+    <path d="M220 225c13-10 29-12 44-6" fill="none" stroke="#2c2117" stroke-width="8" stroke-linecap="round"/>
+    <path d="M277 214c19-21 49-17 53 3 4 18-12 27-24 23-10-3-11-16-2-19 6-2 10 2 9 7" fill="none" stroke="#34251d" stroke-width="7" stroke-linecap="round"/>
+    <path d="M281 256c12 5 23 5 34 0" fill="none" stroke="#5e382a" stroke-width="5" stroke-linecap="round"/>
+    <path d="M248 322c17 12 37 13 55 1" fill="none" stroke="#8c4434" stroke-width="6" stroke-linecap="round"/>
+    <path d="M329 272c13 3 22 0 28-9" fill="none" stroke="#bd805b" stroke-width="5" stroke-linecap="round"/>
+    <path d="M206 178c-4 17-11 31-22 43" fill="none" stroke="#e4b32a" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="315" cy="446" r="5" fill="#facc15"/>
+  </g>
+</svg>

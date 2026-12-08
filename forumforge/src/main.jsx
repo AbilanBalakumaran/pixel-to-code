@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
+import './app-shell.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, preserveSceneImages } from './scene-images.js';
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
@@ -102,13 +103,19 @@ const SOURCE_FILTERS = [
 const ANIME_SUGGESTIONS = ['One Piece', 'Naruto', 'Demon Slayer', 'Attack on Titan', 'My Hero Academia', 'Dragon Ball'];
 const STORAGE_KEY = 'forumforge-project-v4';
 const LEGACY_STORAGE_KEY = 'forumforge-project-v3';
+const CRM_STORAGE_KEY = 'forumforge-crm-v1';
 const LOG_STORAGE_KEY = 'forumforge-debug-logs-v1';
 const TASK_LOG_STORAGE_KEY = 'forumforge-task-logs-v1';
 const DEMO_ANIME = { title: 'Jujutsu Kaisen', japaneseTitle: '呪術廻戦', synopsis: 'A supernatural action anime where character choices and world rules fuel as many debates as battles.', source: 'Déduit de la requête et des discussions sélectionnées', confidence: 'ÉLEVÉE', coverUrl: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg' };
 const EMPTY_ANIME = { ...DEMO_ANIME, title: '', synopsis: '', source: '', confidence: '', coverUrl: '' };
 const EMPTY_ANALYSIS = { angle: '', ideas: [], tensions: [], script: '', suggestedTitle: '' };
 const THEME_ART = { ending: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg', theory: 'https://cdn.myanimelist.net/images/anime/1286/99889l.jpg', character: 'https://cdn.myanimelist.net/images/anime/1244/138851l.jpg', powerscaling: 'https://cdn.myanimelist.net/images/anime/1079/138100l.jpg', adaptation: 'https://cdn.myanimelist.net/images/anime/1440/128879l.jpg', hidden: 'https://cdn.myanimelist.net/images/anime/1806/126216l.jpg' };
-const NAV_ITEMS = [];
+const NAV_ITEMS = [
+  { view: 'studio', label: 'Studio', icon: 'home' },
+  { view: 'crm', label: 'CRM', icon: 'users' },
+  { view: 'history', label: 'Projets', icon: 'history' },
+  { view: 'logs', label: 'Réglages', icon: 'settings' },
+];
 
 const THEMES = [
   { id: 'ending', index: '01', eyebrow: 'ENDING DEBATE', title: 'The ending that divides fans', description: 'Pourquoi une conclusion peut-elle rendre une communauté impossible à départager ?', query: 'anime fin controversée débat forum', tone: 'coral', meta: 'Debate · 5 scenes' },
@@ -121,6 +128,8 @@ const THEMES = [
 
 function Icon({ name, size = 18 }) {
   const paths = {
+    home: <><path d="m3 10 9-7 9 7" /><path d="M5 9v11h14V9" /><path d="M9 20v-6h6v6" /></>,
+    users: <><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="10" cy="7" r="4" /><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></>,
     search: <><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.2 4.2" /></>,
     arrow: <><path d="M4 12h15" /><path d="m13 6 6 6-6 6" /></>,
     chevron: <path d="m8 10 4 4 4-4" />,
@@ -137,6 +146,74 @@ function Icon({ name, size = 18 }) {
     unlock: <><rect x="5" y="10" width="14" height="10" rx="1.5" /><path d="M8 10V7a4 4 0 0 1 7.2-2.4" /><path d="M12 14v2" /></>,
   };
   return <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name] || paths.plus}</svg>;
+}
+
+function AppNavigation({ view, onNavigate }) {
+  return <>
+    <aside className="app-sidebar" aria-label="Navigation principale">
+      <button type="button" className="app-brand" onClick={() => onNavigate('studio')} aria-label="ForumForge, aller au studio">
+        <span className="brand-mark">FF/</span><span className="app-brand-name">ForumForge</span>
+      </button>
+      <span className="app-sidebar-label">ESPACE DE TRAVAIL</span>
+      <nav className="app-sidebar-links">
+        {NAV_ITEMS.map((item) => <button type="button" key={item.view} className={`app-nav-link ${view === item.view ? 'is-active' : ''}`} aria-current={view === item.view ? 'page' : undefined} onClick={() => onNavigate(item.view)}>
+          <Icon name={item.icon} size={18}/><span>{item.label}</span>{item.view === 'history' && <small>{item.view === view ? 'ACTIF' : ''}</small>}
+        </button>)}
+      </nav>
+      <div className="app-sidebar-bottom"><span className="app-sidebar-status-dot"/><span>Vos projets restent sur cet appareil</span></div>
+    </aside>
+    <nav className="app-bottom-nav" aria-label="Navigation principale">
+      {NAV_ITEMS.map((item) => <button type="button" key={item.view} className={`app-bottom-link ${view === item.view ? 'is-active' : ''}`} aria-current={view === item.view ? 'page' : undefined} onClick={() => onNavigate(item.view)}>
+        <Icon name={item.icon} size={20}/><span>{item.label}</span>
+      </button>)}
+    </nav>
+  </>;
+}
+
+function SplashScreen({ visible }) {
+  return <div className={`app-splash ${visible ? 'is-visible' : ''}`} aria-hidden={!visible}>
+    <img className="app-splash-art" src="/branding/sanji-splash.svg" alt="" />
+    <span className="app-splash-kicker">LE CUISINIER DE L’ÉQUIPAGE</span>
+    <strong className="app-splash-title">ForumForge</strong>
+    <span className="app-splash-caption">Des idées qui restent. · Grand Line edition</span>
+    <span className="app-splash-loader"><i/></span>
+  </div>;
+}
+
+function CRMWorkspace({ contacts, onAddContact, onStageChange, onRemove }) {
+  const [search, setSearch] = useState('');
+  const [showForm, setShowForm] = useState(false);
+  const [draft, setDraft] = useState({ name: '', company: '', email: '', stage: 'Nouveau' });
+  const filteredContacts = contacts.filter((contact) => `${contact.name} ${contact.company} ${contact.email}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+  const activeCount = contacts.filter((contact) => contact.stage !== 'Client').length;
+
+  function submitContact(event) {
+    event.preventDefault();
+    if (!draft.name.trim()) return;
+    onAddContact({ ...draft, name: draft.name.trim(), company: draft.company.trim(), email: draft.email.trim() });
+    setDraft({ name: '', company: '', email: '', stage: 'Nouveau' });
+    setShowForm(false);
+  }
+
+  return <main className="crm-page">
+    <div className="crm-heading-row"><div className="crm-page-heading"><span className="kicker">CARNET D’ÉQUIPAGE · CRM</span><h1>Les bonnes rencontres font avancer les idées.</h1><p>Gardez vos contacts, partenaires et prochaines collaborations au même endroit.</p></div>
+      <button type="button" className="main-action crm-add-button" onClick={() => setShowForm((open) => !open)}><Icon name="plus" size={17}/>{showForm ? 'Fermer le formulaire' : 'Ajouter un contact'}</button>
+    </div>
+    <section className="crm-stats" aria-label="Aperçu du CRM">
+      <article className="crm-stat"><span>CONTACTS</span><strong>{contacts.length.toString().padStart(2, '0')}</strong><small>dans votre carnet</small></article>
+      <article className="crm-stat"><span>À SUIVRE</span><strong>{activeCount.toString().padStart(2, '0')}</strong><small>nouveaux contacts et pistes</small></article>
+      <article className="crm-stat"><span>CLIENTS</span><strong>{contacts.filter((contact) => contact.stage === 'Client').length.toString().padStart(2, '0')}</strong><small>collaborations confirmées</small></article>
+    </section>
+    {showForm && <form className="crm-form" onSubmit={submitContact}>
+      <div className="crm-form-heading"><div><span className="kicker">NOUVELLE FICHE</span><h2>Ajouter à l’équipage</h2></div><span className="crm-form-note">Enregistré localement sur cet appareil</span></div>
+      <div className="crm-form-fields"><label>Nom complet<input autoFocus required value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} placeholder="Ex. Nami" /></label><label>Organisation<input value={draft.company} onChange={(event) => setDraft((current) => ({ ...current, company: event.target.value }))} placeholder="Ex. Équipage du Chapeau de paille" /></label><label>Adresse e-mail<input type="email" value={draft.email} onChange={(event) => setDraft((current) => ({ ...current, email: event.target.value }))} placeholder="nom@exemple.fr" /></label><label>Étape<select value={draft.stage} onChange={(event) => setDraft((current) => ({ ...current, stage: event.target.value }))}><option>Nouveau</option><option>À relancer</option><option>Client</option></select></label></div>
+      <div className="crm-form-actions"><button type="submit" className="main-action">Enregistrer le contact <Icon name="arrow" size={15}/></button><button type="button" className="secondary-action" onClick={() => setShowForm(false)}>Annuler</button></div>
+    </form>}
+    <section className="crm-contacts-section"><div className="crm-list-heading"><div><span className="kicker">VOTRE RÉSEAU</span><h2>Contacts</h2></div><label className="crm-search"><Icon name="search" size={16}/><input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Rechercher un contact" aria-label="Rechercher un contact" /></label></div>
+      {filteredContacts.length ? <div className="crm-contact-list">{filteredContacts.map((contact) => <article className="crm-contact-card" key={contact.id}><span className="crm-avatar">{contact.name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</span><div className="crm-contact-copy"><strong>{contact.name}</strong><span>{contact.company || 'Organisation non renseignée'}</span>{contact.email && <a href={`mailto:${contact.email}`}>{contact.email}</a>}</div><label className={`crm-stage crm-stage-${contact.stage === 'Client' ? 'client' : contact.stage === 'À relancer' ? 'followup' : 'new'}`}><span>{contact.stage}</span><select value={contact.stage} onChange={(event) => onStageChange(contact.id, event.target.value)} aria-label={`Étape CRM pour ${contact.name}`}><option>Nouveau</option><option>À relancer</option><option>Client</option></select></label><button type="button" className="crm-remove" onClick={() => onRemove(contact.id)} aria-label={`Supprimer ${contact.name}`} title="Supprimer ce contact">×</button></article>)}</div> : <div className="crm-empty"><span className="crm-empty-mark"><Icon name="users" size={22}/></span><h3>{contacts.length ? 'Aucun résultat pour cette recherche.' : 'Votre carnet commence ici.'}</h3><p>{contacts.length ? 'Essayez un autre nom, une organisation ou une adresse e-mail.' : 'Ajoutez votre premier contact pour suivre simplement les personnes et partenaires qui accompagnent vos projets.'}</p>{!contacts.length && <button type="button" className="secondary-action" onClick={() => setShowForm(true)}>Créer ma première fiche <Icon name="arrow" size={14}/></button>}</div>}
+    </section>
+    <p className="crm-privacy-note">Les fiches CRM sont stockées localement dans le navigateur et ne sont pas synchronisées avec un serveur.</p>
+  </main>;
 }
 
 function ThemeLibrary({ onSelect }) {
@@ -229,6 +306,12 @@ function App() {
   const [youtubeBusySceneId, setYoutubeBusySceneId] = useState(null);
   const sceneVideoObjectUrls = useRef(new Set());
   const [view, setView] = useState('studio');
+  const [crmContacts, setCrmContacts] = useState([]);
+  const [crmLoaded, setCrmLoaded] = useState(false);
+  const [showSplash, setShowSplash] = useState(() => {
+    try { return window.sessionStorage.getItem('forumforge-splash-seen') !== '1'; }
+    catch { return false; }
+  });
   const [section, setSection] = useState('subjects');
   const [anime, setAnime] = useState(EMPTY_ANIME);
   const [visuals, setVisuals] = useState([]);
@@ -269,6 +352,37 @@ function App() {
   const selectedVoiceProvider = effectiveVoiceProvider({ contentMode, editorialTheme }, voiceProvider);
   const renderMusicVolume = effectiveMusicVolume({ contentMode, editorialTheme }, musicVolume);
   const projectReady = true;
+
+  useEffect(() => {
+    if (!showSplash) return undefined;
+    const timer = window.setTimeout(() => {
+      try { window.sessionStorage.setItem('forumforge-splash-seen', '1'); } catch {}
+      setShowSplash(false);
+    }, 2100);
+    return () => window.clearTimeout(timer);
+  }, [showSplash]);
+
+  useEffect(() => {
+    try {
+      const savedContacts = JSON.parse(window.localStorage.getItem(CRM_STORAGE_KEY) || '[]');
+      setCrmContacts(Array.isArray(savedContacts) ? savedContacts : []);
+    } catch {
+      setCrmContacts([]);
+    } finally {
+      setCrmLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!crmLoaded) return;
+    try { window.localStorage.setItem(CRM_STORAGE_KEY, JSON.stringify(crmContacts)); } catch {}
+  }, [crmContacts, crmLoaded]);
+
+  function addCRMContact(contact) {
+    const id = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    setCrmContacts((current) => [{ ...contact, id, createdAt: new Date().toISOString() }, ...current]);
+    notify(`${contact.name} a rejoint votre carnet d’équipage.`);
+  }
 
   function addDebugLog(level, event, details = {}) {
     const entry = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, at: new Date().toISOString(), level, event, details };
@@ -2072,7 +2186,14 @@ function App() {
       setBusy(false);
     }
   }
-  if (view === 'logs') return <div className="wizard-shell">
+  if (view === 'crm') return <div className="wizard-shell workspace-shell">
+    <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
+    <header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><span className="wizard-format">ESPACE CRM · LOCAL</span></header>
+    <CRMWorkspace contacts={crmContacts} onAddContact={addCRMContact} onStageChange={(id, stage) => setCrmContacts((current) => current.map((contact) => contact.id === id ? { ...contact, stage } : contact))} onRemove={(id) => setCrmContacts((current) => current.filter((contact) => contact.id !== id))}/>
+    {toast && <div className="toast">{toast}</div>}
+  </div>;
+  if (view === 'logs') return <div className="wizard-shell workspace-shell">
+    <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
     <header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('studio')}>← Retour au studio</button><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique</button></div></header>
     <main className="logs-page">
       <div className="logs-heading"><span className="kicker">DIAGNOSTIC LOCAL · {debugLogs.length} ÉVÉNEMENTS</span><h1>Logs de production</h1><p>Ces informations servent à identifier pourquoi une recherche d’images échoue. Les clés Tavily et Gemini ne sont jamais enregistrées. Lancez une recherche, puis téléchargez ce fichier et envoyez-le avec le message d’erreur.</p><div className="logs-actions"><button type="button" className="main-action" onClick={downloadDebugLogs} disabled={!debugLogs.length}>Télécharger les logs</button><button type="button" className="secondary-action" onClick={clearDebugLogs} disabled={!debugLogs.length}>Effacer</button></div></div>
@@ -2080,7 +2201,8 @@ function App() {
     </main>
     {toast && <div className="toast">{toast}</div>}
   </div>;
-  if (view === 'history') return <div className="wizard-shell">
+  if (view === 'history') return <div className="wizard-shell workspace-shell">
+    <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
     <header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><button type="button" className="back-link" onClick={() => setView('studio')}>← Retour au studio</button></header>
     <main className="history-page">
       <div className="history-page-heading"><span className="kicker">ARCHIVE LOCALE · {generationHistory.length} / 15</span><h1>Historique des générations</h1><p>Sélectionnez un projet pour retrouver sa fiche de production, ses étapes validées, ses scènes et ses médias conservés sur cet appareil.</p></div>
@@ -2105,7 +2227,8 @@ function App() {
     {toast && <div className="toast">{toast}</div>}
   </div>;
 
-  return <div className="wizard-shell">
+  return <div className="wizard-shell workspace-shell">
+    <AppNavigation view={view} onNavigate={setView}/><SplashScreen visible={showSplash}/>
     <header className="wizard-header"><div className="brand"><span className="brand-mark">FF/</span><strong>ForumForge</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => setView('logs')}><Icon name="settings" size={15}/> Logs <span>{debugLogs.length}</span></button><button type="button" className="back-link" onClick={() => setView('history')}><Icon name="history" size={15}/> Historique <span>{generationHistory.length}</span></button><span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
     <main className="wizard-main">
       {projectReady && sourceSearchStarted && <div className="wizard-progress" aria-label="Étapes de production">{wizardSteps.map((step, index) => <button type="button" className={`wizard-progress-item ${wizardStep === step.id ? 'active' : ''} ${step.done ? 'done' : ''}`} disabled={busy || renderingVideo} onClick={() => jumpToStep(step.id)} key={step.id}><span>0{index + 1}</span><b>{step.label}</b></button>)}</div>}
