@@ -83,13 +83,11 @@ export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], 
   const seenIds = new Set();
   const wanted = new Set(sceneActionTags(scene).filter((tag) => CHILL_TAGS.has(tag)));
   const themeTags = new Set(sceneThemeTags(scene));
-  const requiresThemeMatch = themeTags.size > 0 && clips.some((clip) => clipTags(clip).some((tag) => themeTags.has(tag)));
   const candidates = clips.filter((clip) => {
     const id = String(clip?.id ?? '');
     const duration = Number(clip?.durationSeconds);
     if (!id || excluded.has(id) || seenIds.has(id) || !isChillSakugabooruClip(clip)) return false;
     if (Number.isFinite(duration) && duration > 0 ? duration < MIN_SAKUGABOORU_DURATION_SECONDS : !allowUnmeasuredDuration) return false;
-    if (requiresThemeMatch && !clipTags(clip).some((tag) => themeTags.has(tag))) return false;
     seenIds.add(id);
     return true;
   }).map((clip) => {
@@ -175,13 +173,13 @@ export function allocateUniqueSakugabooruSuggestions(scenes = [], clips = [], { 
   return allocations;
 }
 
-export function firstSakugabooruSuggestionAssignments(scenes = [], suggestionsByScene = {}, { includeAutomatic = false, rotationByScene = {} } = {}) {
+export function firstSakugabooruSuggestionAssignments(scenes = [], suggestionsByScene = {}, { includeAutomatic = false, includeExisting = false, rotationByScene = {} } = {}) {
   return scenes
     .filter((scene) => {
       if (scene.videoLocked) return false;
       const empty = !scene.videoUrl && !scene.videoSource && !scene.videoClipId && !scene.videoFilename;
       const automatic = includeAutomatic && scene.videoSource === 'sakugabooru' && scene.videoRightsConfirmed === false && Boolean(scene.videoClipId);
-      return empty || automatic;
+      return empty || automatic || includeExisting;
     })
     .map((scene) => {
       const suggestions = suggestionsByScene[String(scene.id)] || [];

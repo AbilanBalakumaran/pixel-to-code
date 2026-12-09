@@ -665,6 +665,13 @@ body,
   justify-content: space-between;
   gap: 14px;
 }
+.sakuga-search-actions {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
 .sakuga-search-toolbar .sakuga-search-action {
   display: inline-flex;
   flex: 0 0 auto;
