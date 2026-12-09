@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
 import './app-shell.css';
@@ -296,6 +296,7 @@ function YoutubePublishKit({ kit, videoTitle, onChooseTitle, onCopy, onRetry, th
         const source = thumbnailSources?.[index];
         return <button type="button" key={source?.sceneId || index} className={thumbnailFrameIndex === index ? 'is-selected' : ''} onClick={() => onChooseFrame(index)} aria-label={`Choisir l’image ${index + 1} : ${source?.sceneTitle || 'scène Sakugabooru'}`} aria-pressed={thumbnailFrameIndex === index}><img src={frame} alt="" /><span>{source?.sceneTitle || `Image ${index + 1}`}</span></button>;
       })}</div>}
+      {!readOnly && thumbnailImages.length > 0 && <button type="button" className="publish-thumbnail-confirm" onClick={onGenerateThumbnail} disabled={thumbnailBusy}>Valider l’image et créer la miniature</button>}
       {!readOnly && thumbnailSources?.[thumbnailFrameIndex] && <div className="publish-thumbnail-source"><span>{thumbnailSources[thumbnailFrameIndex].sourceLabel || 'Sakugabooru'} · {thumbnailSources[thumbnailFrameIndex].tags?.slice(0, 6).join(', ') || 'tags non disponibles'}</span>{thumbnailSources[thumbnailFrameIndex].pageUrl && <a href={thumbnailSources[thumbnailFrameIndex].pageUrl} target="_blank" rel="noreferrer">Voir le clip Sakugabooru · droits à vérifier</a>}</div>}
       {!readOnly && <p className="publish-thumbnail-rights">Les images sont extraites des clips source Sakugabooru sélectionnés pour le script. Vérifiez les droits avant toute publication.</p>}
       {thumbnailUrl && <a className="publish-download-button" href={thumbnailUrl} download="forumforge-miniature-youtube.png">Télécharger la miniature PNG</a>}
@@ -318,6 +319,19 @@ function HistoryRenderView({ entry, videoUrl, videoTitle, youtubeKit, thumbnailI
     </main>
     {/** Toasts remain owned by the main application and are not needed for a read-only view. */}
   </div>;
+}
+
+function clipFromScene(scene) {
+  if (scene?.videoSource !== 'sakugabooru' || !scene.videoClipId || !scene.videoSourceUrl) return null;
+  return {
+    id: String(scene.videoClipId),
+    name: String(scene.videoFilename || `Sakugabooru-${scene.videoClipId}`),
+    videoUrl: String(scene.videoSourceUrl),
+    previewUrl: String(scene.videoPreviewUrl || ''),
+    pageUrl: String(scene.videoPageUrl || ''),
+    tags: Array.isArray(scene.videoTags) ? scene.videoTags : [],
+    durationSeconds: Number(scene.videoSourceDurationSeconds) || 0,
+  };
 }
 
 function App() {
@@ -366,6 +380,10 @@ function App() {
   const [imageSearchProgress, setImageSearchProgress] = useState('');
   const [imageSearchDone, setImageSearchDone] = useState(false);
   const [clipSearchBusy, setClipSearchBusy] = useState(false);
+  const [sakugabooruSuggestions, setSakugabooruSuggestions] = useState({});
+  const [sakugabooruAlternates, setSakugabooruAlternates] = useState({});
+  const sakugabooruRefreshRef = useRef(null);
+  const [thumbnailGenerationRequest, setThumbnailGenerationRequest] = useState(0);
   const [autoRenderReady, setAutoRenderReady] = useState(false);
   const [replacingSceneIds, setReplacingSceneIds] = useState(new Set());
   const imageEpoch = useRef(0);
@@ -547,6 +565,7 @@ function App() {
   }
 
   const selectedSources = useMemo(() => sources.filter((source) => selectedIds.has(source.id)), [sources, selectedIds]);
+  const updateSakugabooruSuggestions = useCallback((suggestions) => setSakugabooruSuggestions(suggestions || {}), []);
   const orderedSources = useMemo(() => sortArticleResults(sources), [sources]);
   const animeChoices = useMemo(() => [...new Set(sources.map((source) => source.anime).filter(Boolean))], [sources]);
   const visibleSources = useMemo(() => {
@@ -652,7 +671,7 @@ function App() {
       cancelled = true;
       objectUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [historyReadOnly, thumbnailFiles.pngUrl, thumbnailFrameIndex, thumbnailImages, videoTitle, videoUrl]);
+  }, [historyReadOnly, thumbnailFrameIndex, thumbnailGenerationRequest, thumbnailImages, videoTitle, videoUrl]);
 
   useEffect(() => {
     if (!videoUrl) {
@@ -702,16 +721,22 @@ function App() {
       const legacySnapshot = currentSnapshot ? null : window.localStorage.getItem(LEGACY_STORAGE_KEY);
       const saved = JSON.parse(currentSnapshot || legacySnapshot || 'null');
       if (saved) {
-        setGenerationHistory(Array.isArray(saved.generationHistory) ? saved.generationHistory.slice(0, 15) : []);
+        const savedHistory = Array.isArray(saved.generationHistory) ? saved.generationHistory.slice(0, 15) : [];
+        const activeDraft = saved.activeGeneration?.id && saved.activeGeneration?.snapshot ? saved.activeGeneration : null;
+        const restoredHistory = activeDraft && !savedHistory.some((entry) => entry.id === activeDraft.id)
+          ? [activeDraft, ...savedHistory].slice(0, 15)
+          : savedHistory;
+        setGenerationHistory(restoredHistory);
+        if (activeDraft) {
+          activeGenerationId.current = activeDraft.id;
+          void restoreGeneration(activeDraft, { readOnly: false });
+        }
         setImageUseHistory(saved.imageUseHistory && typeof saved.imageUseHistory === 'object' ? saved.imageUseHistory : {});
+        setSakugabooruAlternates(saved.sakugabooruAlternates && typeof saved.sakugabooruAlternates === 'object' ? saved.sakugabooruAlternates : {});
         setMusicVolume(Math.min(0.2, Math.max(0, Number(saved.musicVolume ?? 0.08))));
         const savedDuration = Number(saved.targetDurationSeconds);
         setTargetDurationSeconds(VIDEO_DURATION_OPTIONS.includes(savedDuration) ? savedDuration : 60);
         setVoiceProvider(VOICE_PROVIDER_OPTIONS.some((option) => option.id === saved.voiceProvider) ? saved.voiceProvider : 'google-translate-free');
-        // A new visit always opens a clean studio. Completed generations,
-        // archived video/audio, image-use history and preferences are retained
-        // above; the old in-progress draft is intentionally not rehydrated.
-        // Users can reopen any completed project from the History page.
       }
     } catch {
       // Une sauvegarde locale corrompue ne doit pas empêcher l’ouverture du studio.
@@ -786,11 +811,12 @@ function App() {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, editorialTheme, contentMode, scenes: scenes.map(safeSceneVideo), stage, anime, animeManuallySelected: animeManuallySelected.current, scriptReady, targetDurationSeconds, voiceProvider, generationHistory: archivedHistory.slice(0, 15), imageUseHistory, musicVolume }));
+      const activeGeneration = generationHistory.find((entry) => entry.id === activeGenerationId.current && entry.snapshot) || null;
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, editorialTheme, contentMode, scenes: scenes.map(safeSceneVideo), stage, anime, animeManuallySelected: animeManuallySelected.current, scriptReady, targetDurationSeconds, voiceProvider, generationHistory: archivedHistory.slice(0, 15), activeGeneration, sakugabooruAlternates, imageUseHistory, musicVolume }));
     } catch {
       // Le studio reste utilisable même si le navigateur bloque le stockage local.
     }
-  }, [analysis, anime, articleContext, articleImages, contentMode, editorialTheme, generationHistory, hydrated, imageUseHistory, musicVolume, query, scenes, script, scriptReady, selectedIds, sources, stage, targetDurationSeconds, voiceProvider]);
+  }, [analysis, anime, articleContext, articleImages, contentMode, editorialTheme, generationHistory, hydrated, imageUseHistory, musicVolume, query, sakugabooruAlternates, scenes, script, scriptReady, selectedIds, sources, stage, targetDurationSeconds, voiceProvider]);
 
   useEffect(() => {
     const id = activeGenerationId.current;
@@ -812,7 +838,9 @@ function App() {
   }, [generatedVoiceProfile, renderMusicVolume, analysis, anime, articleContext, articleImages, contentMode, editorialTheme, hydrated, imageSearchDone, imagesValidated, musicVolume, query, renderedMusicVolume, scenes, script, scriptReady, scriptValidated, selectedIds, sources, stage, targetDurationSeconds, thumbnailFrameIndex, thumbnailSources, videoTitle, voiceArchiveSaved, voiceProvider, voiceReady, voiceTimeline, voiceValidated, voicedScript, wizardStep, youtubeKit]);
 
   function notify(message) {
-    setToast(message);
+    const text = String(message || '');
+    const isFailure = /(impossible|indisponible|échec|erreur|échoué|bloqué|invalide|invalid|manquant)/i.test(text);
+    setToast(isFailure ? text : '');
   }
 
   function setRenderedVideo(blob, existingUrl = '') {
@@ -2223,7 +2251,7 @@ function App() {
     }
   }
 
-  async function restoreGeneration(entry) {
+  async function restoreGeneration(entry, { readOnly = true } = {}) {
     if (historyRestoreId) return;
     const restoreRequest = historyRestoreRequest.current + 1;
     historyRestoreRequest.current = restoreRequest;
@@ -2249,7 +2277,7 @@ function App() {
     ]);
     if (restoreRequest !== historyRestoreRequest.current || restoreEpoch !== imageEpoch.current) return;
     activeGenerationId.current = entry.id;
-    setHistoryReadOnly(true);
+    setHistoryReadOnly(readOnly);
     animeManuallySelected.current = true;
     const animeTitle = snapshot.anime?.title || entry.anime || '';
     setAnime({ ...EMPTY_ANIME, ...snapshot.anime, title: animeTitle });
@@ -2305,8 +2333,8 @@ function App() {
     setSourceSearchStarted(true);
     const restoredStep = refreshPhilosophyMedia ? (snapshot.scriptValidated ? 'voice' : 'script') : snapshot.wizardStep || 'script';
     setWizardStep(restoredStep);
-    setHistoryProjectOpen(true);
-    setView('history');
+    setHistoryProjectOpen(readOnly);
+    setView(readOnly ? 'history' : 'studio');
     requestAnimationFrame(() => document.getElementById(`production-step-${restoredStep}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     if (refreshPhilosophyMedia) notify('Ancien projet philosophie restauré. Régénérez la voix du profil philosophie et les plans liés au texte ; les anciennes pistes restent dans l’archive mais ne sont pas réutilisées.');
     else if (!snapshot.version) notify('Ancien projet restauré · les étapes non archivées peuvent être reprises depuis la fiche.');
@@ -2561,7 +2589,7 @@ function App() {
     <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><button type="button" className="back-link" onClick={() => navigateTo('studio')}>← Accueil</button></header>
     <ArticleSuggestions sources={orderedSources} sourceStatus={sourceStatus} sourceRefreshing={sourceRefreshing} sourceProviderMode={sourceProviderMode} busy={busy} onRefresh={() => void refreshArticleList({ background: true })} onSelectPrompt={selectSuggestionPrompt}/>
-    {toast && <div className="toast">{toast}</div>}
+    {toast && <div className="toast toast-error" role="alert">{toast}</div>}
   </div>;
   if (view === 'settings') return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
@@ -2618,7 +2646,7 @@ function App() {
         <section className="settings-data-grid" aria-label="Résumé des données locales"><article><Icon name="clock" size={19}/><strong>{archivedHistory.length}</strong><span>projets dans l’historique</span></article><article><Icon name="users" size={19}/><strong>{crmContacts.length}</strong><span>contacts dans les suggestions</span></article><article><Icon name="list" size={19}/><strong>{debugLogs.length + taskLogs.length}</strong><span>éléments de journalisation</span></article></section>
       </>}
     </main>
-    {toast && <div className="toast">{toast}</div>}
+    {toast && <div className="toast toast-error" role="alert">{toast}</div>}
   </div>;
   if (view === 'history' && !historyProjectOpen) return <div className="wizard-shell workspace-shell">
     <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
@@ -2640,7 +2668,7 @@ function App() {
         })}
       </section>}
     </main>
-    {toast && <div className="toast">{toast}</div>}
+    {toast && <div className="toast toast-error" role="alert">{toast}</div>}
   </div>;
 
   if (historyProjectOpen && historyReadOnly) {
@@ -2677,7 +2705,7 @@ function App() {
           <p className="step-intro">La durée audio réelle est mesurée. Si le débit vocal est rapide, le texte est complété et resynthétisé ; le rendu reste bloqué tant que la voix ne couvre pas au moins {targetDurationSeconds - 10} secondes. Les petits blancs sont raccourcis prudemment sans couper les mots.</p>
           {!scriptReady && <p className="step-note">Générez d’abord le script à l’étape 1.</p>}
           <div className="voice-settings-panel"><div className="duration-picker"><label htmlFor="target-video-duration">Durée cible de la vidéo</label><select id="target-video-duration" value={targetDurationSeconds} disabled={busy || renderingVideo || scriptReady} onChange={(event) => setTargetDurationSeconds(Number(event.target.value))}>{VIDEO_DURATION_OPTIONS.map((seconds) => <option value={seconds} key={seconds}>{formatVideoDuration(seconds)}</option>)}</select><p>Durée choisie avant la génération du script : {formatVideoDuration(targetDurationSeconds)}. La voix off devra couvrir au moins {targetDurationSeconds - 10} secondes ; le texte sera complété et l’audio mesuré avant d’autoriser le rendu.</p></div>
-          <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={selectedVoiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{VOICE_PROVIDER_OPTIONS.map((option) => { const groqVoice = option.id.startsWith('groq-orpheus-') ? option.id.split('-').at(-1) : ''; const femaleGroqVoice = ['autumn', 'diana', 'hannah'].includes(groqVoice); const disabled = groqVoice && (!providers.groq || (philosophyMode && femaleGroqVoice)); const suffix = groqVoice && !providers.groq ? ' · clé GROQ_API_KEY requise' : philosophyMode && femaleGroqVoice ? ' · indisponible en philosophie' : ''; return <option value={option.id} key={option.id} disabled={Boolean(disabled)}>{option.id === 'gemini' && philosophyMode ? 'Gemini TTS (Puck · upbeat)' : option.label}{suffix}</option>; })}</select></label><button className="voice-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying ? 'pause' : 'play'}/> {voicePlaying ? 'Pause' : voicePaused ? 'Reprendre' : 'Écouter'}</button><span>Anglais · {wordCount} mots</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onLoadedMetadata={(event) => setVoiceDuration(Number(event.currentTarget.duration) || 0)} onTimeUpdate={(event) => setVoicePosition(Number(event.currentTarget.currentTime) || 0)} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); setVoicePosition(0); }} preload="auto" /></div></div><div className="inline-task-log" aria-live="polite">{taskLogs.filter((task) => task.label === 'Traitement de la demande').slice(0, 1).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : 'Terminé'}</small></div>)}</div>{voiceReady && <div className="voice-timeline" aria-label="Timeline de la voix off"><div className="voice-timeline-head"><b>Timeline voix off</b><span>{voicePosition.toFixed(1)} s / {(voiceDuration || voiceTimeline.at(-1)?.end || 0).toFixed(1)} s</span></div><input type="range" min="0" max={voiceDuration || voiceTimeline.at(-1)?.end || 1} step="0.01" value={Math.min(voicePosition, voiceDuration || voiceTimeline.at(-1)?.end || 1)} onChange={(event) => { const next = Number(event.target.value); setVoicePosition(next); if (voiceAudioRef.current) voiceAudioRef.current.currentTime = next; }} aria-label="Naviguer dans la voix off"/><div className="voice-timeline-scenes">{voiceTimeline.map((segment, index) => <button type="button" key={`${segment.start}-${index}`} onClick={() => { if (voiceAudioRef.current) voiceAudioRef.current.currentTime = segment.start; setVoicePosition(segment.start); }} className={voicePosition >= segment.start && voicePosition < segment.end ? 'is-active' : ''}><span>0{index + 1}</span><small>{segment.text}</small></button>)}</div></div>}
+          <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={selectedVoiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{VOICE_PROVIDER_OPTIONS.map((option) => { const groqVoice = option.id.startsWith('groq-orpheus-') ? option.id.split('-').at(-1) : ''; const femaleGroqVoice = ['autumn', 'diana', 'hannah'].includes(groqVoice); const disabled = groqVoice && (!providers.groq || (philosophyMode && femaleGroqVoice)); const suffix = groqVoice && !providers.groq ? ' · clé GROQ_API_KEY requise' : philosophyMode && femaleGroqVoice ? ' · indisponible en philosophie' : ''; return <option value={option.id} key={option.id} disabled={Boolean(disabled)}>{option.id === 'gemini' && philosophyMode ? 'Gemini TTS (Puck · upbeat)' : option.label}{suffix}</option>; })}</select></label><button className="voice-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying ? 'pause' : 'play'}/> {voicePlaying ? 'Pause' : voicePaused ? 'Reprendre' : 'Écouter'}</button><span>Anglais · {wordCount} mots</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onLoadedMetadata={(event) => setVoiceDuration(Number(event.currentTarget.duration) || 0)} onTimeUpdate={(event) => setVoicePosition(Number(event.currentTarget.currentTime) || 0)} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); setVoicePosition(0); }} preload="auto" /></div></div><div className="inline-task-log" aria-live="polite">{taskLogs.filter((task) => task.label === 'Traitement de la demande').slice(0, 1).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : 'Terminé'}</small></div>)}</div>{voiceReady && <div className="voice-timeline" aria-label="Lecteur audio de la voix off"><input type="range" min="0" max={voiceDuration || voiceTimeline.at(-1)?.end || 1} step="0.01" value={Math.min(voicePosition, voiceDuration || voiceTimeline.at(-1)?.end || 1)} onChange={(event) => { const next = Number(event.target.value); setVoicePosition(next); if (voiceAudioRef.current) voiceAudioRef.current.currentTime = next; }} aria-label="Position de lecture de la voix off"/><span className="voice-timeline-time">{voicePosition.toFixed(1)} s / {(voiceDuration || voiceTimeline.at(-1)?.end || 0).toFixed(1)} s</span></div>}
           {philosophyMode && <p className="step-note">Google TTS reste disponible mais ne garantit pas un timbre masculin. Pour un timbre masculin, choisissez Gemini (Puck), Aura-2 (Zeus) ou Groq Orpheus (Austin, Daniel ou Troy) ; les voix Groq féminines restent réservées aux autres profils. Orpheus applique un style chaleureux et assuré, mais n’offre pas les mêmes contrôles fins que Gemini. Automatique essaie Gemini, puis Aura-2, puis Orpheus. Le script reste original, sans imitation de voix réelle.</p>}
           {voiceReady && <button className="main-action" onClick={validateVoice} disabled={busy}>Valider la voix et continuer <Icon name="arrow"/></button>}
         </section>}
@@ -2685,7 +2713,7 @@ function App() {
           <span className="kicker">EXTRAITS VIDÉO</span><h2>Un clip muet par phrase</h2>
           <p className="step-intro">Choisissez un extrait Sakugabooru ou importez un clip pour chaque phrase. Vérifiez vous-même la correspondance entre l’image et la narration ainsi que les droits de réutilisation. Chaque clip vidéo est lu une seule fois ; s’il se termine avant la phrase, sa dernière image reste affichée jusqu’au plan suivant.</p>
           <div className="image-search-bar video-only-status" role="status"><span>{scenes.filter((scene) => scene.videoUrl).length}/{scenes.length} clips vidéo prêts · aucun rendu image</span></div>
-          <SakugabooruClipSearch key={`${contentMode}:${anime.title}`} anime={isGeneralMode ? '' : anime.title} mode={isGeneralMode ? 'mixed' : 'series'} scenes={scenes} onUseClip={useSakugabooruClip} onAutoSelectClips={autoSelectSakugabooruClips} onClearDuplicateClips={clearRepeatedSakugabooruClips} autoSearch={false} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
+          <SakugabooruClipSearch key={`${contentMode}:${anime.title}`} anime={isGeneralMode ? '' : anime.title} mode={isGeneralMode ? 'mixed' : 'series'} scenes={scenes} onUseClip={useSakugabooruClip} onAutoSelectClips={autoSelectSakugabooruClips} onClearDuplicateClips={clearRepeatedSakugabooruClips} onSuggestionsChange={updateSakugabooruSuggestions} controllerRef={sakugabooruRefreshRef} autoSearch={false} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
           <div className="visual-grid">{scenes.map((scene) => {
             const loading = false;
             return <article className="visual-card" key={scene.id} aria-busy={loading}><div className="visual-preview">{scene.videoUrl
@@ -2695,9 +2723,26 @@ function App() {
               : <div className="visual-empty">Choisissez un extrait Sakugabooru ou importez un clip pour ce plan.</div>}
               <span className="scene-number">{String(scene.id).padStart(2, '0')}</span>
               {scene.videoUrl && <div className="scene-text-overlay"><span>PHRASE NARRÉE</span><p>{scene.narration || scene.description}</p></div>}</div>
-              <div className="scene-card-heading"><b>{scene.title}</b><button type="button" className={`scene-lock ${scene.videoLocked ? 'is-locked' : ''}`} aria-pressed={Boolean(scene.videoLocked)} aria-label={`${scene.videoLocked ? 'Déverrouiller' : 'Verrouiller'} le plan ${scene.id}`} title={scene.videoLocked ? 'Ce plan est protégé contre les actions globales. Cliquer pour déverrouiller.' : 'Protéger ce plan contre les actions globales.'} onClick={() => toggleSceneVideoLock(scene.id)}><Icon name={scene.videoLocked ? 'lock' : 'unlock'} size={14}/><span>{scene.videoLocked ? 'Verrouillé' : 'Verrouiller'}</span></button></div><small>{scene.videoUrl ? `${scene.videoSource === 'sakugabooru' ? `Clip Sakugabooru${scene.videoRightsConfirmed ? '' : ' · présélection automatique'} · droits non vérifiés` : scene.videoSource?.startsWith('youtube') ? `Clip YouTube extrait · ${scene.videoLicense === 'creativeCommon' ? 'Creative Commons' : 'source choisie'}` : 'Clip vidéo · importé'} · ${scene.videoFilename || ''}` : 'Clip vidéo manquant'} · {Number(scene.seconds || 0).toFixed(2)} s {scene.videoLocked ? '· protégé des actions globales' : ''}</small>
-              {scene.videoSource?.startsWith('youtube') && scene.videoSourceUrl && <a className="secondary-action youtube-source-link" href={scene.videoSourceUrl} target="_blank" rel="noreferrer">Voir la vidéo YouTube source · {Number(scene.videoStartSeconds || 0).toFixed(1)}–{Number(scene.videoEndSeconds || 0).toFixed(1)} s</a>}
-              {scene.videoSource === 'sakugabooru' && scene.videoPageUrl && <a className="secondary-action" href={scene.videoPageUrl} target="_blank" rel="noreferrer">Voir la source Sakugabooru · droits non vérifiés</a>}
+              <div className="scene-card-heading"><b>{scene.title}</b><button type="button" className={`scene-lock ${scene.videoLocked ? 'is-locked' : ''}`} aria-pressed={Boolean(scene.videoLocked)} aria-label={`${scene.videoLocked ? 'Déverrouiller' : 'Verrouiller'} le plan ${scene.id}`} title={scene.videoLocked ? 'Ce plan est protégé contre les actions globales. Cliquer pour déverrouiller.' : 'Protéger ce plan contre les actions globales.'} onClick={() => toggleSceneVideoLock(scene.id)}><Icon name={scene.videoLocked ? 'lock' : 'unlock'} size={14}/><span>{scene.videoLocked ? 'Verrouillé' : 'Verrouiller'}</span></button></div>
+              {(() => {
+                const currentClip = clipFromScene(scene);
+                const otherSelectedIds = scenes.filter((item) => String(item.id) !== String(scene.id)).map((item) => String(item.videoClipId || '')).filter(Boolean);
+                const clipOptions = [currentClip, ...(sakugabooruAlternates[String(scene.id)] || []), ...(sakugabooruSuggestions[String(scene.id)] || [])]
+                  .filter((clip, index, all) => clip && !otherSelectedIds.includes(String(clip.id)) && all.findIndex((item) => String(item?.id) === String(clip.id)) === index)
+                  .slice(0, 3);
+                return <div className="scene-clip-picker" aria-label={`Choix des clips du plan ${scene.id}`}>
+                  <div className="scene-clip-thumbnails">{clipOptions.map((clip) => {
+                    const selected = String(scene.videoClipId || '') === String(clip.id);
+                    const preview = clip.previewUrl || clip.videoPreviewUrl || '';
+                    return <button type="button" key={clip.id} className={`scene-clip-thumbnail ${selected ? 'is-selected' : ''}`} onClick={() => useSakugabooruClip(scene.id, clip)} disabled={busy || renderingVideo || selected} aria-pressed={selected} aria-label={`${selected ? 'Clip sélectionné' : 'Sélectionner'} ${clip.name || `clip Sakugabooru ${clip.id}`}`} title={clip.name || `Clip Sakugabooru ${clip.id}`}>
+                      {preview ? <img src={preview} loading="lazy" alt="" /> : <span>{String(clip.id).slice(-6)}</span>}
+                    </button>;
+                  })}
+                  <button type="button" className="scene-clip-refresh" aria-label={`Chercher de nouveaux rushes pour le plan ${scene.id}`} title="Chercher de nouveaux rushes" disabled={busy || renderingVideo || clipSearchBusy} onClick={() => void sakugabooruRefreshRef.current?.refreshSceneSuggestions?.(scene)}><Icon name="refresh" size={16}/></button>
+                  </div>
+                  {scene.videoSource !== 'sakugabooru' && <small>{scene.videoUrl ? 'Clip importé' : 'Choisir un rush'}</small>}
+                </div>;
+              })()}
               <label className="upload-label">Importer un extrait vidéo (MP4, WebM, MOV, OGV · 100 Mo max)<input type="file" accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/ogg" disabled={busy || renderingVideo} onChange={(event) => uploadSceneVideo(scene.id, event)} /></label>
               {scene.videoUrl && <button type="button" className="remove-clip" onClick={() => removeSceneVideo(scene.id)} disabled={busy || renderingVideo}>Retirer le clip</button>}
               <label className="caption-label">Phrase de voix off<textarea value={scene.narration || ''} readOnly title="Modifiez le script puis régénérez la voix off pour changer cette phrase." /></label>
@@ -2713,12 +2758,12 @@ function App() {
           <p className="step-intro">La musique est mixée sous la voix, boucle si nécessaire et s’atténue avant la fin de la narration. Le curseur s’applique aux rendus local et GitHub Actions.</p>
           <label className="music-control">Niveau de la musique de fond <span>{Math.round(renderMusicVolume * 100)} %</span><input type="range" min="0" max="20" step="1" value={Math.round(renderMusicVolume * 100)} onChange={(event) => setMusicVolume(Number(event.target.value) / 100)} aria-label="Volume de la musique de fond" /></label>
           {!videoUrl && <><p className="step-note">Le rendu local continue même si vous changez d’onglet grâce à une horloge d’arrière-plan et à des frames canvas explicites. Pour lancer le rendu sans garder cette page ouverte, utilisez GitHub Actions, exécuté sur un serveur indépendant.</p><button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? `Rendu serveur${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : '…'}` : 'Rendre en arrière-plan · GitHub Actions'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>Rendu local · arrière-plan autorisé</button><div className={`inline-task-log render-task-log ${renderingVideo ? 'is-rendering' : ''}`} role="status" aria-live="polite" aria-label="Journal et état du rendu">{taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).length ? taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'completed' ? 'Terminé' : 'Échec'}</small>{task.details?.message && <small className="render-task-detail">{task.details.message}</small>}</div>) : <div className="render-task-empty"><span className="task-status-dot"/><span>Aucun rendu lancé pour le moment. Son état s’affichera ici dès le clic.</span></div>}{renderingVideo && <p className="render-task-live">Préparation du rendu en cours. Cela peut prendre quelques instants.</p>}{asyncRenderJob?.id && !['completed', 'failed'].includes(asyncRenderJob.status) && <div className="render-task-progress"><progress max="100" value={Math.min(100, Math.max(0, Number(asyncRenderJob.progress) || 0))}/><small>Rendu serveur · {Math.min(100, Math.max(0, Number(asyncRenderJob.progress) || 0))}% effectué</small></div>}</div></>}
-          {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(renderMusicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><YoutubePublishKit kit={youtubeKit} videoTitle={videoTitle} onChooseTitle={chooseVideoTitle} onCopy={copyPublicationText} onRetry={() => setPublicationRetry((value) => value + 1)} thumbnailImages={thumbnailImages} thumbnailFrameIndex={thumbnailFrameIndex} onChooseFrame={setThumbnailFrameIndex} thumbnailSources={thumbnailSources} thumbnailUrl={thumbnailFiles.pngUrl} thumbnailBusy={thumbnailBusy}/><div className="render-versions" aria-label="Versions des rendus"><b>Versions comparables</b>{(generationHistory.find((entry) => entry.id === activeGenerationId.current)?.renderVersions || []).map((version, index) => <div className="render-version" key={version.id}><span>{version.kind === 'github' ? 'GitHub' : 'Local'} · v{index + 1}</span><small>{version.status === 'completed' ? 'Terminée' : version.status === 'running' ? 'En cours…' : 'Échec'}</small>{historyVideoUrls[version.id] && <><video controls src={historyVideoUrls[version.id]} /><a className="version-download" href={historyVideoUrls[version.id]} download={`forumforge-${version.kind}-version-${index + 1}.mp4`}>Télécharger cette version</a></>}</div>)}</div><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a><div className="render-actions"><button type="button" className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? 'Rendu GitHub en cours…' : 'Refaire le rendu · GitHub Actions'} <Icon name="refresh"/></button><button type="button" className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? 'Rendu local en cours…' : 'Refaire le rendu local'} <Icon name="refresh"/></button></div><div className="inline-task-log" aria-live="polite" aria-label="Tâches des rendus">{taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'completed' ? 'Terminé' : 'Échec'}</small></div>)}</div><p className="step-note">Vous pouvez modifier ou remplacer les extraits, ajuster la musique, puis relancer l’un ou l’autre rendu.</p>
+          {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(renderMusicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><YoutubePublishKit kit={youtubeKit} videoTitle={videoTitle} onChooseTitle={chooseVideoTitle} onCopy={copyPublicationText} onRetry={() => setPublicationRetry((value) => value + 1)} thumbnailImages={thumbnailImages} thumbnailFrameIndex={thumbnailFrameIndex} onChooseFrame={setThumbnailFrameIndex} onGenerateThumbnail={() => setThumbnailGenerationRequest((value) => value + 1)} thumbnailSources={thumbnailSources} thumbnailUrl={thumbnailFiles.pngUrl} thumbnailBusy={thumbnailBusy}/><div className="render-versions" aria-label="Versions des rendus"><b>Versions comparables</b>{(generationHistory.find((entry) => entry.id === activeGenerationId.current)?.renderVersions || []).map((version, index) => <div className="render-version" key={version.id}><span>{version.kind === 'github' ? 'GitHub' : 'Local'} · v{index + 1}</span><small>{version.status === 'completed' ? 'Terminée' : version.status === 'running' ? 'En cours…' : 'Échec'}</small>{historyVideoUrls[version.id] && <><video controls src={historyVideoUrls[version.id]} /><a className="version-download" href={historyVideoUrls[version.id]} download={`forumforge-${version.kind}-version-${index + 1}.mp4`}>Télécharger cette version</a></>}</div>)}</div><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a><div className="render-actions"><button type="button" className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? 'Rendu GitHub en cours…' : 'Refaire le rendu · GitHub Actions'} <Icon name="refresh"/></button><button type="button" className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? 'Rendu local en cours…' : 'Refaire le rendu local'} <Icon name="refresh"/></button></div><div className="inline-task-log" aria-live="polite" aria-label="Tâches des rendus">{taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'completed' ? 'Terminé' : 'Échec'}</small></div>)}</div><p className="step-note">Vous pouvez modifier ou remplacer les extraits, ajuster la musique, puis relancer l’un ou l’autre rendu.</p>
           </> : <p className="step-note">La vidéo finale s’affichera ici après le rendu.</p>}
         </section>}
       </div>}
     </main>
-    {toast && <div className="toast">{toast}</div>}
+    {toast && <div className="toast toast-error" role="alert">{toast}</div>}
   </div>;
 }
 

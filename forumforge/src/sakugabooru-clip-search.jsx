@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import SakugabooruClipPicker from './sakugabooru-clip-picker.jsx';
 import { allocateUniqueSakugabooruSuggestions, firstSakugabooruSuggestionAssignments, rankSakugabooruClips, sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 import { duplicateSakugabooruSceneIds as getDuplicateSceneIds } from './scene-videos.js';
 
@@ -51,7 +50,7 @@ async function probeClipDurations(clips, concurrency = 6) {
   return durations;
 }
 
-export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, onUseClip, onAutoSelectClips = () => {}, onClearDuplicateClips = () => {}, autoSearch = false, disabled = false, onBusyChange = () => {} }) {
+export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, onUseClip, onAutoSelectClips = () => {}, onClearDuplicateClips = () => {}, onSuggestionsChange = () => {}, controllerRef, autoSearch = false, disabled = false, onBusyChange = () => {} }) {
   const [clips, setClips] = useState([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -96,7 +95,7 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
     setError('');
     setMessage(mixedMode ? 'Recherche de clips calmes dans plusieurs séries d’anime…' : `Recherche de vidéos calmes de ${anime}…`);
     try {
-      const params = new URLSearchParams(mixedMode ? { mode: 'mixed', all: '1' } : { anime: String(anime || '').trim() });
+      const params = new URLSearchParams(mixedMode ? { mode: 'mixed', all: '1', refresh: '1' } : { anime: String(anime || '').trim() });
       const response = await fetch(`/api/anime-clips?${params}`);
       const body = await response.json().catch(() => ({}));
       if (epoch !== searchEpoch.current) return;
@@ -212,6 +211,12 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
     excludedByScene: rotatedClipIdsByScene,
     limit: 3,
   }), [scenes, clips, selectedClipIds.join('|'), rotatedClipIdsByScene]);
+  useEffect(() => { onSuggestionsChange(suggestionsByScene); }, [onSuggestionsChange, suggestionsByScene]);
+  useEffect(() => {
+    if (!controllerRef) return undefined;
+    controllerRef.current = { refreshSceneSuggestions };
+    return () => { if (controllerRef.current?.refreshSceneSuggestions === refreshSceneSuggestions) controllerRef.current = null; };
+  }, [controllerRef, refreshSceneSuggestions]);
   const allocatedSuggestionIds = [...new Set(Object.values(suggestionsByScene).flatMap((suggestions) => suggestions.map((clip) => String(clip.id))))];
   const firstSuggestionAssignments = firstSakugabooruSuggestionAssignments(scenes, suggestionsByScene, { includeAutomatic: true, rotationByScene: suggestionCycleByScene });
   const cyclingSuggestionCount = firstSuggestionAssignments.filter(({ sceneId }) => automaticScenes.some((scene) => String(scene.id) === String(sceneId))).length;
@@ -251,42 +256,10 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
 
   return <section className="sakuga-search" aria-label="Recherche d’extraits Sakugabooru">
     <div className="sakuga-search-toolbar">
-      <div><strong>{mode === 'mixed' ? 'Mode vidéo · recherche multi-anime' : 'Mode vidéo · Sakugabooru'}</strong><small>{message || (mode === 'mixed' ? 'Les extraits proposés doivent durer au moins 10 s. Le classement privilégie les tags en lien avec le thème de chaque phrase (sport, école, etc.).' : 'Minimum 10 s par extrait, durée mesurée avant proposition. Les thèmes sport, école/school life et autres sont privilégiés selon la narration.')}</small></div>
-      <button type="button" onClick={() => void search()} disabled={busy || disabled}>{busy ? 'Recherche vidéo…' : clips.length ? 'Relancer la recherche vidéo' : 'Rechercher des extraits vidéo (10 s minimum)'}</button>
+      <div><strong>{mode === 'mixed' ? 'Rushes Sakugabooru · recherche multi-anime' : 'Rushes Sakugabooru'}</strong><small>{message || 'Choisissez une vignette sous le visualiseur de chaque plan. Les droits de réutilisation ne sont pas vérifiés.'}</small></div>
+      <button type="button" className="sakuga-search-refresh" onClick={() => void search()} disabled={busy || disabled} aria-label="Rechercher de nouveaux rushes" title="Rechercher de nouveaux rushes"><span className={busy ? 'is-spinning' : ''}>↻</span></button>
     </div>
-    {clips.length > 0 && (emptyScenes.length > 0 || automaticScenes.length > 0) && <button type="button" className="secondary-action" onClick={selectNextSuggestions} disabled={disabled || busy}>
-      {firstSuggestionAssignments.length
-        ? `${cyclingSuggestionCount ? 'Sélectionner la proposition suivante' : 'Sélectionner la 1re proposition'} pour ${firstSuggestionAssignments.length} plan${firstSuggestionAssignments.length > 1 ? 's' : ''}`
-        : automaticScenes.length ? 'Chercher d’autres propositions' : 'Chercher une première proposition'}
-    </button>}
-    <p className="sakuga-rights-notice"><b>Important :</b> un clip distinct est affecté automatiquement aux plans sans vidéo lorsqu’un candidat calme est disponible. Prévisualisez les clips dans le storyboard. Sakugabooru et ForumForge ne vérifient pas les droits de réutilisation ; le clic sur « Utiliser ce clip » exprime votre choix, tandis que les présélections automatiques restent non confirmées. Les tags n’identifient pas sûrement les personnages, et une scène sans candidat distinct reste sans clip.</p>
-    {duplicateSceneIds.length > 0 && <div className="sakuga-duplicate-warning" role="status">
-      <p>Le même extrait Sakugabooru est encore affecté à plusieurs plans, probablement depuis une ancienne sélection. Le nettoyage conserve la première affectation et ne touche pas aux autres clips.</p>
-      <button type="button" className="sakuga-use-clip" onClick={onClearDuplicateClips} disabled={disabled}>Retirer {duplicateSceneIds.length} doublon{duplicateSceneIds.length > 1 ? 's' : ''} (plans {duplicateSceneIds.join(', ')})</button>
-    </div>}
+    {duplicateSceneIds.length > 0 && <div className="sakuga-duplicate-warning" role="status"><p>Le même extrait Sakugabooru est affecté à plusieurs plans.</p><button type="button" className="sakuga-use-clip" onClick={onClearDuplicateClips} disabled={disabled}>Retirer les doublons ({duplicateSceneIds.length})</button></div>}
     {error && <p className="sakuga-search-error" role="alert">{error}</p>}
-    {clips.length > 0 && <div className="sakuga-scene-results">
-      {scenes.map((scene) => {
-        const suggestions = suggestionsByScene[String(scene.id)] || [];
-        const moreAvailable = rankSakugabooruClips(clips, scene, {
-          excludeIds: [...selectedClipIds, ...allocatedSuggestionIds, ...(rotatedClipIdsByScene[String(scene.id)] || [])],
-          limit: 1,
-          allowNearDuplicates: true,
-        }).length > 0;
-        return <details key={scene.id} className="sakuga-scene-result">
-          <summary><span>Plan {String(scene.id).padStart(2, '0')} · {scene.title || 'Phrase narrée'}</span><small>{scene.narration || scene.description || ''}</small></summary>
-          <div className="sakuga-scene-refresh"><button type="button" className="secondary-action" onClick={() => void refreshSceneSuggestions(scene)} disabled={disabled || busy || sceneRefreshing[String(scene.id)]}>{sceneRefreshing[String(scene.id)] ? 'Recherche de 3 propositions…' : 'Relancer la recherche de cette phase'}</button><small>Recherche indépendante des 3 propositions les plus pertinentes.</small></div>
-          <SakugabooruClipPicker
-            scene={scene}
-            candidates={suggestions}
-            selectedClipIds={selectedClipIds}
-            onUseClip={onUseClip}
-            onMoreSuggestions={() => showMoreSuggestions(scene.id, suggestions)}
-            moreAvailable={moreAvailable}
-            disabled={disabled || busy}
-          />
-        </details>;
-      })}
-    </div>}
   </section>;
 }
