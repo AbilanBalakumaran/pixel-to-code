@@ -292,7 +292,7 @@ function YoutubePublishKit({ kit, videoTitle, onChooseTitle, onCopy, onRetry, th
     {!hideThumbnail && <div className={`publish-block publish-thumbnail-block ${readOnly ? 'history-thumbnail-stable' : ''}`}>
       {!readOnly && <div className="publish-block-heading"><b>Miniature YouTube · style cinématique</b><small>Image choisie parmi les clips Sakugabooru associés aux scènes les plus proches du thème.</small></div>}
       {thumbnailUrl ? <img className="publish-thumbnail-preview" loading={readOnly ? 'lazy' : undefined} decoding="async" src={thumbnailUrl} alt={`Miniature YouTube : ${videoTitle}`} /> : <div className="publish-thumbnail-placeholder">{readOnly ? 'Miniature non disponible dans cette archive.' : thumbnailBusy ? 'Recherche d’une image Sakugabooru représentative…' : thumbnailImages.length ? 'Préparation de l’aperçu…' : 'Les images Sakugabooru sont en cours d’extraction…'}</div>}
-      {!readOnly && thumbnailImages.length > 1 && <div className="publish-frame-choices" aria-label="Choisir l’image Sakugabooru de la miniature">{thumbnailImages.map((frame, index) => {
+      {!readOnly && thumbnailImages.length > 0 && <div className="publish-frame-choices" aria-label="Choisir l’image Sakugabooru de la miniature">{thumbnailImages.map((frame, index) => {
         const source = thumbnailSources?.[index];
         return <button type="button" key={source?.sceneId || index} className={thumbnailFrameIndex === index ? 'is-selected' : ''} onClick={() => onChooseFrame(index)} aria-label={`Choisir l’image ${index + 1} : ${source?.sceneTitle || 'scène Sakugabooru'}`} aria-pressed={thumbnailFrameIndex === index}><img src={frame} alt="" /><span>{source?.sceneTitle || `Image ${index + 1}`}</span></button>;
       })}</div>}
@@ -877,6 +877,7 @@ function App() {
         if (thumbnailRequestId.current === requestId) {
           setThumbnailImages(images.map((image) => image.frame));
           setThumbnailSources(images.map((image) => image.source));
+          setThumbnailFrameIndex(0);
         }
       } catch (error) {
         if (thumbnailRequestId.current === requestId) {
