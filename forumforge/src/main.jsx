@@ -396,6 +396,7 @@ function App() {
   const [clipSearchBusy, setClipSearchBusy] = useState(false);
   const [sakugabooruSuggestions, setSakugabooruSuggestions] = useState({});
   const [sakugabooruAlternates, setSakugabooruAlternates] = useState({});
+  const [expandedSakugabooruScenes, setExpandedSakugabooruScenes] = useState({});
   const sakugabooruRefreshRef = useRef(null);
   const [thumbnailGenerationRequest, setThumbnailGenerationRequest] = useState(0);
   const [autoRenderReady, setAutoRenderReady] = useState(false);
@@ -2837,9 +2838,12 @@ function App() {
               {(() => {
                 const currentClip = clipFromScene(scene);
                 const otherSelectedIds = scenes.filter((item) => String(item.id) !== String(scene.id)).map((item) => String(item.videoClipId || '')).filter(Boolean);
-                const clipOptions = [currentClip, ...(sakugabooruAlternates[String(scene.id)] || []), ...(sakugabooruSuggestions[String(scene.id)] || [])]
+                const availableClipOptions = [currentClip, ...(sakugabooruAlternates[String(scene.id)] || []), ...(sakugabooruSuggestions[String(scene.id)] || [])]
                   .filter((clip, index, all) => clip && !otherSelectedIds.includes(String(clip.id)) && all.findIndex((item) => String(item?.id) === String(clip.id)) === index)
                   .slice(0, 3);
+                const clipOptions = expandedSakugabooruScenes[String(scene.id)]
+                  ? availableClipOptions
+                  : currentClip ? [currentClip] : availableClipOptions.slice(0, 1);
                 return <div className="scene-clip-picker" aria-label={`Choix des clips du plan ${scene.id}`}>
                   <div className="scene-clip-thumbnails">{clipOptions.map((clip) => {
                     const selected = String(scene.videoClipId || '') === String(clip.id);
@@ -2848,7 +2852,7 @@ function App() {
                       {preview ? <img src={preview} loading="lazy" alt="" /> : <span>{String(clip.id).slice(-6)}</span>}
                     </button>;
                   })}
-                  <button type="button" className="scene-clip-refresh" aria-label={`Chercher de nouveaux rushes pour le plan ${scene.id}`} title="Chercher de nouveaux rushes" disabled={busy || renderingVideo || clipSearchBusy} onClick={() => void sakugabooruRefreshRef.current?.refreshSceneSuggestions?.(scene)}><Icon name="refresh" size={16}/></button>
+                  <button type="button" className="scene-clip-refresh" aria-label={`Chercher de nouveaux rushes pour le plan ${scene.id}`} title="Chercher de nouveaux rushes (jusqu’à 3 propositions)" disabled={busy || renderingVideo || clipSearchBusy} onClick={() => { setExpandedSakugabooruScenes((current) => ({ ...current, [String(scene.id)]: true })); void sakugabooruRefreshRef.current?.refreshSceneSuggestions?.(scene); }}><Icon name="refresh" size={16}/></button>
                   </div>
                   {scene.videoSource !== 'sakugabooru' && <small>{scene.videoUrl ? 'Clip importé' : 'Choisir un rush'}</small>}
                 </div>;
