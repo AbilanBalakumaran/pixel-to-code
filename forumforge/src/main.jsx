@@ -290,10 +290,10 @@ function YoutubePublishKit({ kit, videoTitle, onChooseTitle, onCopy, onRetry, th
   </section>;
 }
 
-function HistoryRenderView({ entry, videoUrl, videoTitle, youtubeKit, thumbnailImages, thumbnailSources, thumbnailFrameIndex, thumbnailUrl, thumbnailBusy, onCopy, onBack }) {
+function HistoryRenderView({ entry, videoUrl, videoTitle, youtubeKit, thumbnailImages, thumbnailSources, thumbnailFrameIndex, thumbnailUrl, thumbnailBusy, onCopy, onBack, onNavigate }) {
   const date = entry?.createdAt ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.createdAt)) : 'Date inconnue';
   return <div className="wizard-shell workspace-shell history-readonly-workspace">
-    <AppNavigation view="history" onNavigate={() => onBack()}/><SplashScreen visible={false}/>
+    <AppNavigation view="history" onNavigate={onNavigate}/><SplashScreen visible={false}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><button type="button" className="back-link" onClick={onBack}><Icon name="arrow" size={15}/> Historique</button></header>
     <main className="history-render-page">
       <button type="button" className="history-back-button" onClick={onBack}>← Retour à l’historique</button>
@@ -1009,6 +1009,10 @@ function App() {
 
   function navigateTo(nextView) {
     if (nextView === 'settings') setSettingsSection('');
+    if (nextView === 'history' && historyProjectOpen) {
+      setHistoryProjectOpen(false);
+      setHistoryReadOnly(false);
+    }
     setView(nextView);
     if (nextView !== 'history' && historyProjectOpen) resetRestoredProject();
   }
@@ -2542,6 +2546,7 @@ function App() {
       thumbnailUrl={thumbnailFiles.pngUrl}
       thumbnailBusy={thumbnailBusy}
       onCopy={copyPublicationText}
+      onNavigate={navigateTo}
       onBack={() => { setHistoryProjectOpen(false); setHistoryReadOnly(false); setView('history'); }}
     />;
   }
