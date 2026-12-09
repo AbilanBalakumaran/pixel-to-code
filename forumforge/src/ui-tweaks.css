@@ -663,6 +663,9 @@ body,
   z-index: 4;
   pointer-events: none;
 }
+.visual-preview .scene-number {
+  z-index: 5;
+}
 .sakuga-search-toolbar {
   display: flex;
   align-items: center;
