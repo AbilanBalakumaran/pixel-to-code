@@ -375,3 +375,20 @@ body,
 .history-readonly-workspace .history-thumbnail-stable{contain:layout paint;min-height:210px}.history-readonly-workspace .history-thumbnail-stable .publish-thumbnail-preview{aspect-ratio:16/9;min-height:170px;content-visibility:auto}
 @media(max-width:860px){.history-readonly-workspace{display:flex;flex-direction:column;height:100dvh;min-height:100dvh;overflow:hidden}.history-readonly-workspace>.wizard-header{position:relative;top:auto;flex:0 0 var(--mobile-header-height,50px)}.history-readonly-workspace>.history-render-page{box-sizing:border-box;width:100%;max-width:480px;height:calc(100dvh - var(--mobile-header-height,50px) - var(--mobile-nav-height,40px) - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));min-height:0;margin:0 auto;flex:1 1 0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}.history-readonly-workspace>.app-bottom-nav{transform:translateZ(0)}}
 @media(max-width:600px){.voice-settings-panel,.voice-settings-panel>* ,.voice-settings-panel .duration-picker,.voice-settings-panel .voice-card,.voice-settings-panel .voice-provider-picker,.voice-settings-panel .voice-timeline{box-sizing:border-box;width:100%;max-width:100%;min-width:0}.voice-settings-panel .duration-picker{display:grid;grid-template-columns:minmax(0,1fr);overflow:hidden}.voice-settings-panel .voice-card{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;overflow:hidden}.voice-settings-panel .voice-card>*{box-sizing:border-box;max-width:100%;min-width:0}.voice-settings-panel .voice-card audio{display:block;width:100%;max-width:100%;min-width:0}.voice-settings-panel .voice-action,.voice-settings-panel .voice-control{width:100%;max-width:100%;min-width:0}.voice-settings-panel .voice-timeline-head{min-width:0;flex-wrap:wrap;gap:6px}.voice-settings-panel .voice-timeline-head span{min-width:0;overflow-wrap:anywhere}.voice-settings-panel .voice-timeline-scenes{max-width:100%;min-width:0}.workspace-shell .wizard-main,.workspace-shell .production-sheet,.workspace-shell .wizard-step{min-width:0;max-width:100%;overflow-x:hidden}.workspace-shell .toast{box-sizing:border-box;right:14px;left:14px;max-width:none;overflow-wrap:anywhere}}
+
+
+/* Keep the archived-project header's reserved height equal to its rendered
+   height: the safe-area inset is padding, and the bottom border also occupies
+   space in the mobile flex layout. */
+@media (max-width: 860px) {
+  .history-readonly-workspace > .wizard-header {
+    box-sizing: border-box;
+    height: calc(var(--mobile-header-height, 50px) + env(safe-area-inset-top, 0px) + 1px);
+    min-height: calc(var(--mobile-header-height, 50px) + env(safe-area-inset-top, 0px) + 1px);
+    flex: 0 0 calc(var(--mobile-header-height, 50px) + env(safe-area-inset-top, 0px) + 1px);
+  }
+
+  .history-readonly-workspace > .history-render-page {
+    height: calc(100dvh - var(--mobile-header-height, 50px) - 1px - var(--mobile-nav-height, 40px) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+}
