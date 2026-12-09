@@ -513,6 +513,17 @@ body,
 }
 
 /* Keep the log-copy and clear actions aligned on narrow screens. */
+.settings-detail-heading .logs-actions > button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: 40px;
+  min-height: 40px;
+  margin-top: 0;
+}
+
 @media (max-width: 600px) {
   .settings-detail-heading .logs-actions {
     align-items: center;
