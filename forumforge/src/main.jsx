@@ -290,9 +290,8 @@ function YoutubePublishKit({ kit, videoTitle, onChooseTitle, onCopy, onRetry, th
   </section>;
 }
 
-function HistoryRenderView({ entry, snapshot, videoUrl, videoTitle, youtubeKit, thumbnailImages, thumbnailSources, thumbnailFrameIndex, thumbnailUrl, thumbnailBusy, onCopy, onBack }) {
+function HistoryRenderView({ entry, videoUrl, videoTitle, youtubeKit, thumbnailImages, thumbnailSources, thumbnailFrameIndex, thumbnailUrl, thumbnailBusy, onCopy, onBack }) {
   const date = entry?.createdAt ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.createdAt)) : 'Date inconnue';
-  const scenes = Array.isArray(snapshot?.scenes) ? snapshot.scenes : [];
   return <div className="wizard-shell workspace-shell history-readonly-workspace">
     <AppNavigation view="history" onNavigate={() => onBack()}/><SplashScreen visible={false}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><button type="button" className="back-link" onClick={onBack}><Icon name="arrow" size={15}/> Historique</button></header>
@@ -301,7 +300,6 @@ function HistoryRenderView({ entry, snapshot, videoUrl, videoTitle, youtubeKit, 
       <div className="history-render-heading"><span className="kicker">RENDU ARCHIVÉ · {date}</span><h1>{entry?.editorialThemeTitle || entry?.sourceTitle || videoTitle || 'Projet vidéo'}</h1><p>{videoTitle || entry?.suggestedTitle || 'Rendu vidéo'} · fiche en lecture seule</p></div>
       {!videoUrl ? <section className="history-render-empty"><h2>Rendu MP4 indisponible</h2><p>Ce projet historique ne contient pas de fichier vidéo récupérable dans ce navigateur.</p></section> : <>
         <section className="history-render-video-block" aria-label="Vidéo MP4 archivée"><video className="final-video" controls playsInline src={videoUrl}/><a className="main-action" href={videoUrl} download={`forumforge-${entry?.id || 'rendu'}.mp4`}><Icon name="download"/> Télécharger le MP4</a></section>
-        <section className="history-captions" aria-label="Légendes des scènes">{scenes.length ? scenes.map((scene, index) => <article className="history-caption" key={scene.id || index}><span>{String(scene.id || index + 1).padStart(2, '0')}</span><div><b>{scene.title || `Plan ${index + 1}`}</b><p>{scene.narration || scene.description || 'Légende non disponible.'}</p></div><small>{Number(scene.seconds || 0).toFixed(2)} s</small></article>) : <p className="publish-placeholder">Les légendes de ce projet ne sont pas disponibles.</p>}</section>
         <YoutubePublishKit kit={youtubeKit} videoTitle={videoTitle} onChooseTitle={(title) => onCopy(title, 'Titre')} onCopy={onCopy} onRetry={() => {}} thumbnailImages={thumbnailImages} thumbnailFrameIndex={thumbnailFrameIndex} thumbnailSources={thumbnailSources} onChooseFrame={() => {}} thumbnailUrl={thumbnailUrl} thumbnailBusy={thumbnailBusy} readOnly />
       </>}
     </main>
@@ -2531,7 +2529,6 @@ function App() {
     const historyEntry = generationHistory.find((entry) => entry.id === activeGenerationId.current) || {};
     return <HistoryRenderView
       entry={historyEntry}
-      snapshot={readProjectSnapshot(historyEntry)}
       videoUrl={videoUrl}
       videoTitle={videoTitle}
       youtubeKit={youtubeKit}
