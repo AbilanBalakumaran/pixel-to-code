@@ -352,3 +352,16 @@ body,
   .workspace-shell.history-project-workspace{box-sizing:border-box;width:100%;padding-left:240px}
   .workspace-shell.history-project-workspace>.wizard-main{box-sizing:border-box;width:100%;max-width:none;min-width:0;margin:0;padding:32px clamp(32px,4vw,56px) 70px}
 }
+
+/* A restored project must keep the same phone canvas as a new project. */
+@media (max-width:860px){
+  .workspace-shell.history-project-workspace{width:100%;max-width:100vw;padding-left:0;overflow:hidden}
+  .workspace-shell.history-project-workspace>.wizard-main{box-sizing:border-box;width:100%;max-width:480px;min-width:0;margin:0 auto;padding:var(--mobile-page-top,16px) var(--mobile-inline,16px) var(--mobile-page-bottom,48px);overflow-x:hidden}
+  .workspace-shell.history-project-workspace .production-sheet,
+  .workspace-shell.history-project-workspace .wizard-step,
+  .workspace-shell.history-project-workspace .wizard-step>*{min-width:0;max-width:100%;box-sizing:border-box}
+  .workspace-shell.history-project-workspace .wizard-step{overflow-x:hidden}
+  .workspace-shell.history-project-workspace .render-source-row b,
+  .workspace-shell.history-project-workspace .step-intro,
+  .workspace-shell.history-project-workspace .step-note{overflow-wrap:anywhere}
+}

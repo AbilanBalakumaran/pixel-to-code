@@ -720,7 +720,14 @@ function App() {
         if (saved.generationId) setGenerationHistory((current) => current.map((entry) => entry.id === saved.generationId ? { ...entry, renderJob: { ...(entry.renderJob || {}), id: saved.id, status: status.status, progress: status.progress } } : entry));
         if (status.status === 'completed') {
           const result = await fetch(`/api/render/jobs/${encodeURIComponent(saved.id)}/result?token=${encodeURIComponent(saved.token)}`);
-          if (result.ok && !stopped) { const blob = await result.blob(); setRenderedVideo(blob); setWizardStep('done'); setStage('montage'); if (saved.generationId) { try { await saveVideoArchive(saved.versionId || `${saved.generationId}:github:legacy`, blob); } catch {} updateGenerationRender(saved.generationId, saved.versionId, { status: 'completed', renderedAt: new Date().toISOString(), videoSize: blob.size }); setHistoryVideoUrls((current) => ({ ...current, [saved.versionId || saved.generationId]: URL.createObjectURL(blob) })); } addTaskLog('Rendu GitHub · terminé', 'completed', { jobId: saved.id }, saved.versionId); try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} finished = true; window.clearInterval(timer); notify('Vidéo serveur prête · FFmpeg a terminé le rendu.'); }
+          if (result.ok && !stopped) {
+            const blob = await result.blob();
+            setRenderedVideo(blob);
+            setWizardStep('done');
+            setStage('montage');
+            requestAnimationFrame(() => document.getElementById('production-step-done')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+            if (saved.generationId) { try { await saveVideoArchive(saved.versionId || `${saved.generationId}:github:legacy`, blob); } catch {} updateGenerationRender(saved.generationId, saved.versionId, { status: 'completed', renderedAt: new Date().toISOString(), videoSize: blob.size }); setHistoryVideoUrls((current) => ({ ...current, [saved.versionId || saved.generationId]: URL.createObjectURL(blob) })); } addTaskLog('Rendu GitHub · terminé', 'completed', { jobId: saved.id }, saved.versionId); try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} finished = true; window.clearInterval(timer); notify('Vidéo serveur prête · FFmpeg a terminé le rendu.');
+          }
         } else if (status.status === 'failed') { addTaskLog('Rendu GitHub · échec', 'error', { jobId: saved.id }, saved.versionId); if (saved.generationId) updateGenerationRender(saved.generationId, saved.versionId, { status: 'failed', error: status.error || 'Le rendu a échoué.' }); try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} finished = true; window.clearInterval(timer); notify('Le rendu serveur a échoué. Relancez-le depuis l’étape de rendu.'); }
       } catch { /* la prochaine session réessaiera le suivi */ }
       finally { polling = false; }
