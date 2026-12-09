@@ -573,6 +573,10 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (historyReadOnly) {
+      setThumbnailBusy(false);
+      return undefined;
+    }
     if (!videoUrl) {
       setThumbnailFiles({ svgUrl: '', pngUrl: '' });
       setThumbnailBusy(false);
@@ -2155,6 +2159,7 @@ function App() {
     ]);
     if (restoreEpoch !== imageEpoch.current) return;
     activeGenerationId.current = entry.id;
+    setHistoryReadOnly(true);
     animeManuallySelected.current = true;
     const animeTitle = snapshot.anime?.title || entry.anime || '';
     setAnime({ ...EMPTY_ANIME, ...snapshot.anime, title: animeTitle });
@@ -2211,7 +2216,6 @@ function App() {
     const restoredStep = refreshPhilosophyMedia ? (snapshot.scriptValidated ? 'voice' : 'script') : snapshot.wizardStep || 'script';
     setWizardStep(restoredStep);
     setHistoryProjectOpen(true);
-    setHistoryReadOnly(true);
     setView('history');
     requestAnimationFrame(() => document.getElementById(`production-step-${restoredStep}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     if (refreshPhilosophyMedia) notify('Ancien projet philosophie restauré. Régénérez la voix du profil philosophie et les plans liés au texte ; les anciennes pistes restent dans l’archive mais ne sont pas réutilisées.');
