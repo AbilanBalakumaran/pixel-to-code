@@ -714,6 +714,14 @@ body,
 }
 .sakuga-search-toolbar .sakuga-search-action:hover:not(:disabled) { background: #fde047; color: #111; }
 .sakuga-search-toolbar .sakuga-search-action:disabled { opacity: .55; cursor: default; }
+@media (max-width: 800px) {
+  .sakuga-search-actions { width: 100%; }
+  .sakuga-search-toolbar .sakuga-search-action {
+    width: 100%;
+    max-width: none;
+    flex: 1 1 auto;
+  }
+}
 .sakuga-search-refresh,
 .scene-clip-refresh {
   display: inline-grid;
