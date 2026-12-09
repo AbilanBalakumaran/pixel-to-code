@@ -463,3 +463,25 @@ body,
 #root .app-bottom-link {
   border-radius: var(--app-control-radius);
 }
+
+
+/* Copy confirmation is a compact badge, rendered only after a successful copy. */
+.publish-copied-badge {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 4px 8px;
+  border: 1px solid rgba(244, 207, 64, .38);
+  border-radius: 999px;
+  background: rgba(244, 207, 64, .12);
+  color: #f4cf40;
+  font: 600 9px/1.2 var(--mono);
+  letter-spacing: .04em;
+  white-space: nowrap;
+}
+
+.publish-tag .publish-copied-badge,
+.publish-title-option .publish-copied-badge {
+  color: #f4cf40;
+  font: 600 9px/1.2 var(--mono);
+}

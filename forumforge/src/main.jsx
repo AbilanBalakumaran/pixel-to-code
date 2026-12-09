@@ -270,12 +270,23 @@ function ThemeLibrary({ onSelect }) {
 
 function YoutubePublishKit({ kit, videoTitle, onChooseTitle, onCopy, onRetry, thumbnailImages, thumbnailSources, thumbnailFrameIndex, onChooseFrame, thumbnailUrl, thumbnailBusy, readOnly = false, hideThumbnail = false }) {
   const titles = kit.titles.length ? kit.titles : videoTitle ? [videoTitle] : [];
+  const [copiedItem, setCopiedItem] = useState('');
+  const copiedBadgeTimeout = useRef(null);
+  useEffect(() => () => window.clearTimeout(copiedBadgeTimeout.current), []);
+  async function copyAndShowBadge(itemKey, copyAction) {
+    try {
+      if (!(await copyAction())) return;
+      setCopiedItem(itemKey);
+      window.clearTimeout(copiedBadgeTimeout.current);
+      copiedBadgeTimeout.current = window.setTimeout(() => setCopiedItem(''), 1800);
+    } catch {}
+  }
   return <section className="youtube-publish-kit" aria-label="Éléments de publication YouTube">
     <div className="youtube-publish-heading"><div><span className="kicker">APRÈS LE RENDU · YOUTUBE</span><h3>Votre kit de publication</h3><p>Titres, description SEO, tags et miniature prêts à copier ou télécharger.</p></div>{kit.status === 'loading' && <span className="publish-status">Préparation…</span>}</div>
     {kit.status === 'error' && <div className="publish-error" role="status"><span>{kit.error}</span>{!readOnly && <button type="button" onClick={onRetry}>Réessayer la fiche</button>}</div>}
-    <div className="publish-block"><div className="publish-block-heading"><b>Plusieurs titres vidéo</b><small>Clique sur un titre pour le copier et l’utiliser sur la miniature.</small></div><div className="publish-title-list">{titles.map((title, index) => <button type="button" className={`publish-title-option ${title === videoTitle ? 'is-selected' : ''}`} key={`${title}-${index}`} onClick={() => onChooseTitle(title)}><span><small>TITRE {String(index + 1).padStart(2, '0')}</small><strong>{title}</strong></span><span className="publish-copy-label">Copier</span></button>)}</div></div>
+    <div className="publish-block"><div className="publish-block-heading"><b>Plusieurs titres vidéo</b><small>Clique sur un titre pour le copier et l’utiliser sur la miniature.</small></div><div className="publish-title-list">{titles.map((title, index) => <button type="button" className={`publish-title-option ${title === videoTitle ? 'is-selected' : ''}`} key={`${title}-${index}`} onClick={() => void copyAndShowBadge(`title-${index}`, () => onChooseTitle(title))}><span><small>TITRE {String(index + 1).padStart(2, '0')}</small><strong>{title}</strong></span>{copiedItem === `title-${index}` && <span className="publish-copied-badge" role="status">Copié</span>}</button>)}</div></div>
     <div className="publish-block"><div className="publish-block-heading"><b>Description orientée SEO</b><button type="button" className="publish-copy-button" onClick={() => onCopy(kit.description, 'Description')} disabled={!kit.description}>Copier la description</button></div>{kit.description ? <textarea className="publish-description" aria-label="Description SEO à copier" readOnly value={kit.description} onClick={() => onCopy(kit.description, 'Description')} /> : <p className="publish-placeholder">La description apparaîtra ici après la génération de la fiche.</p>}</div>
-    <div className="publish-block"><div className="publish-block-heading"><b>Tags YouTube <small>· {kit.tags.length} tags · {kit.tags.join(', ').length}/500 caractères</small></b><button type="button" className="publish-copy-button" onClick={() => onCopy(kit.tags.join(', '), 'Tags')} disabled={!kit.tags.length}>Tout copier</button></div>{kit.tags.length ? <div className="publish-tag-list">{kit.tags.map((tag) => <button type="button" className="publish-tag" key={tag} onClick={() => onCopy(tag, 'Tag')} title="Cliquer pour copier ce tag">{tag} <span>Copier</span></button>)}</div> : <p className="publish-placeholder">Les tags apparaîtront ici après la génération de la fiche.</p>}</div>
+    <div className="publish-block"><div className="publish-block-heading"><b>Tags YouTube <small>· {kit.tags.length} tags · {kit.tags.join(', ').length}/500 caractères</small></b><button type="button" className="publish-copy-button" onClick={() => onCopy(kit.tags.join(', '), 'Tags')} disabled={!kit.tags.length}>Tout copier</button></div>{kit.tags.length ? <div className="publish-tag-list">{kit.tags.map((tag, index) => <button type="button" className="publish-tag" key={`${tag}-${index}`} onClick={() => void copyAndShowBadge(`tag-${index}`, () => onCopy(tag, 'Tag'))} title="Cliquer pour copier ce tag">{tag}{copiedItem === `tag-${index}` && <span className="publish-copied-badge" role="status">Copié</span>}</button>)}</div> : <p className="publish-placeholder">Les tags apparaîtront ici après la génération de la fiche.</p>}</div>
     {!hideThumbnail && <div className={`publish-block publish-thumbnail-block ${readOnly ? 'history-thumbnail-stable' : ''}`}>
       {!readOnly && <div className="publish-block-heading"><b>Miniature YouTube · style cinématique</b><small>Image choisie parmi les clips Sakugabooru associés aux scènes les plus proches du thème.</small></div>}
       {thumbnailUrl ? <img className="publish-thumbnail-preview" loading={readOnly ? 'lazy' : undefined} decoding="async" src={thumbnailUrl} alt={`Miniature YouTube : ${videoTitle}`} /> : <div className="publish-thumbnail-placeholder">{readOnly ? 'Miniature non disponible dans cette archive.' : thumbnailBusy ? 'Recherche d’une image Sakugabooru représentative…' : thumbnailImages.length ? 'Préparation de l’aperçu…' : 'Les images Sakugabooru sont en cours d’extraction…'}</div>}
@@ -848,14 +859,16 @@ function App() {
       if (!navigator.clipboard?.writeText) throw new Error('Presse-papiers indisponible');
       await navigator.clipboard.writeText(String(text || ''));
       notify(`${label} copié dans le presse-papiers.`);
+      return true;
     } catch {
       notify('Copie impossible dans ce navigateur.');
+      return false;
     }
   }
 
   function chooseVideoTitle(title) {
     setVideoTitle(title);
-    void copyPublicationText(title, 'Titre');
+    return copyPublicationText(title, 'Titre');
   }
 
   async function startAsyncRender() {
