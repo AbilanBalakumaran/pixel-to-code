@@ -511,3 +511,17 @@ body,
   font: 600 20px/1.2 var(--display);
   letter-spacing: -.02em;
 }
+
+/* Keep the log-copy and clear actions aligned on narrow screens. */
+@media (max-width: 600px) {
+  .settings-detail-heading .logs-actions {
+    align-items: center;
+    flex-wrap: nowrap;
+  }
+
+  .settings-detail-heading .logs-actions > * {
+    flex: 1 1 0;
+    min-width: 0;
+    white-space: nowrap;
+  }
+}
