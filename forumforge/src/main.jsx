@@ -1011,6 +1011,7 @@ function App() {
 
   function navigateTo(nextView) {
     if (nextView === 'settings') setSettingsSection('');
+    if (nextView === 'history') setToast('');
     if (historyRestoreId || (nextView === 'history' && historyProjectOpen)) {
       historyRestoreRequest.current += 1;
       imageEpoch.current += 1;
@@ -2567,15 +2568,15 @@ function App() {
       thumbnailBusy={thumbnailBusy}
       onCopy={copyPublicationText}
       onNavigate={navigateTo}
-      onBack={() => { setHistoryProjectOpen(false); setHistoryReadOnly(false); setView('history'); }}
+      onBack={() => { setToast(''); setHistoryProjectOpen(false); setHistoryReadOnly(false); setView('history'); }}
     />;
   }
 
   return <div className={`wizard-shell workspace-shell ${historyProjectOpen ? 'history-project-workspace' : ''}`}>
     <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions">{!historyProjectOpen && <><button type="button" className="back-link" onClick={() => setView('crm')}><Icon name="arrow" size={15}/> Suggestions</button><button type="button" className="back-link" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}><Icon name="clock" size={15}/> Historique <span>{archivedHistory.length}</span></button><button type="button" className="back-link" onClick={() => navigateTo('settings')}><Icon name="gear" size={15}/> Paramètres</button></>}<span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions">{!historyProjectOpen && <><button type="button" className="back-link" onClick={() => setView('crm')}><Icon name="arrow" size={15}/> Suggestions</button><button type="button" className="back-link" onClick={() => { setToast(''); setHistoryProjectOpen(false); setView('history'); }}><Icon name="clock" size={15}/> Historique <span>{archivedHistory.length}</span></button><button type="button" className="back-link" onClick={() => navigateTo('settings')}><Icon name="gear" size={15}/> Paramètres</button></>}<span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
     <main className="wizard-main">
-      {historyProjectOpen && <button type="button" className="history-project-return" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}>&lt; Retour</button>}
+      {historyProjectOpen && <button type="button" className="history-project-return" onClick={() => { setToast(''); setHistoryProjectOpen(false); setView('history'); }}>&lt; Retour</button>}
       {projectReady && <div className="production-sheet">
         <section id="production-step-script" className={`wizard-step ${wizardStep === 'script' ? 'step-current' : ''}`}>
           <p className="step-intro">Écrivez votre script, puis validez-le pour préparer la voix off.</p>
