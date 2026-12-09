@@ -152,6 +152,7 @@ function Icon({ name, size = 18 }) {
     link: <><path d="M10 13a5 5 0 0 0 7.1.1l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1" /><path d="M14 11a5 5 0 0 0-7.1-.1l-2 2a5 5 0 0 0 7.1 7.1l1.1-1.1" /></>,
     play: <path d="m9 6 9 6-9 6V6Z" />,
     pause: <><path d="M8 6v12" /><path d="M16 6v12" /></>,
+    stop: <rect x="6" y="6" width="12" height="12" rx="1" /> ,
     download: <><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M4 20h16" /></>,
     compass: <><circle cx="12" cy="12" r="10" /><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" /></>,
     clock: <><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></>,
@@ -169,8 +170,9 @@ function Icon({ name, size = 18 }) {
   return <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name] || paths.plus}</svg>;
 }
 
-function AppNavigation({ view, onNavigate }) {
+function AppNavigation({ view, onNavigate, renderNotice = null }) {
   return <>
+    {renderNotice}
     <aside className="app-sidebar" aria-label="Navigation principale">
       <button type="button" className="app-brand" onClick={() => onNavigate('studio')} aria-label="FormPage, aller au studio">
         <img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><span className="app-brand-name">FormPage</span>
@@ -399,7 +401,6 @@ function App() {
   const [expandedSakugabooruScenes, setExpandedSakugabooruScenes] = useState({});
   const sakugabooruRefreshRef = useRef(null);
   const [thumbnailGenerationRequest, setThumbnailGenerationRequest] = useState(0);
-  const [autoRenderReady, setAutoRenderReady] = useState(false);
   const [replacingSceneIds, setReplacingSceneIds] = useState(new Set());
   const imageEpoch = useRef(0);
   const imageSearchRotation = useRef(0);
@@ -448,6 +449,7 @@ function App() {
   const [publicationRetry, setPublicationRetry] = useState(0);
   const thumbnailRequestId = useRef(0);
   const [renderingVideo, setRenderingVideo] = useState(false);
+  const [renderingKind, setRenderingKind] = useState('');
   const [asyncRenderJob, setAsyncRenderJob] = useState(() => {
     try {
       const saved = JSON.parse(window.localStorage.getItem('forumforge-async-render-job') || 'null');
@@ -631,18 +633,6 @@ function App() {
       genericTaskLabel.current = '';
     }
   }, [busy]);
-
-
-  useEffect(() => {
-    if (!autoRenderReady || !voiceReady || !scenes.length || !scenes.every((scene) => Boolean(scene.videoUrl))) return;
-    setAutoRenderReady(false);
-    setImagesValidated(true);
-    setWizardStep('done');
-    notify('Tous les extraits sont prêts · lancement automatique du rendu final.');
-    if (scenes.some((scene) => String(scene.videoUrl || '').startsWith('blob:'))) void generateVideo();
-    else void startAsyncRender();
-  }, [autoRenderReady, scenes, voiceReady]);
-
   useEffect(() => () => { window.speechSynthesis?.cancel(); if (voiceAudioUrl) URL.revokeObjectURL(voiceAudioUrl); }, [voiceAudioUrl]);
 
   useEffect(() => () => {
@@ -847,7 +837,7 @@ function App() {
           setAsyncRenderJob({ ...saved, status: 'failed', error, restoredOnOpen: false });
           if (saved.generationId) updateGenerationRender(saved.generationId, saved.versionId, { status: 'failed', error });
           try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {}
-          addTaskLog('Rendu GitHub · échec', 'error', { jobId: saved.id, message: error }, saved.versionId);
+          addTaskLog('Rendu serveur · échec', 'error', { jobId: saved.id, message: error }, saved.versionId);
           notify(error);
           finished = true;
           window.clearInterval(timer);
@@ -860,12 +850,13 @@ function App() {
           if (result.ok && !stopped) {
             const blob = await result.blob();
             setRenderedVideo(blob);
-            setWizardStep('done');
-            setStage('montage');
-            requestAnimationFrame(() => document.getElementById('production-step-done')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-            if (saved.generationId) { try { await saveVideoArchive(saved.versionId || `${saved.generationId}:github:legacy`, blob); } catch {} updateGenerationRender(saved.generationId, saved.versionId, { status: 'completed', renderedAt: new Date().toISOString(), videoSize: blob.size }); setHistoryVideoUrls((current) => ({ ...current, [saved.versionId || saved.generationId]: URL.createObjectURL(blob) })); } addTaskLog('Rendu GitHub · terminé', 'completed', { jobId: saved.id }, saved.versionId); try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} finished = true; window.clearInterval(timer); notify('Vidéo serveur prête · FFmpeg a terminé le rendu.');
+            if (activeGenerationId.current === saved.generationId) {
+              setWizardStep('done');
+              setStage('montage');
+            }
+            if (saved.generationId) { try { await saveVideoArchive(saved.versionId || `${saved.generationId}:github:legacy`, blob); } catch {} updateGenerationRender(saved.generationId, saved.versionId, { status: 'completed', renderedAt: new Date().toISOString(), videoSize: blob.size }); setHistoryVideoUrls((current) => ({ ...current, [saved.versionId || saved.generationId]: URL.createObjectURL(blob) })); } addTaskLog('Rendu serveur · terminé', 'completed', { jobId: saved.id }, saved.versionId); try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} finished = true; window.clearInterval(timer); notify('Vidéo serveur prête · FFmpeg a terminé le rendu.');
           }
-        } else if (status.status === 'failed') { addTaskLog('Rendu GitHub · échec', 'error', { jobId: saved.id }, saved.versionId); if (saved.generationId) updateGenerationRender(saved.generationId, saved.versionId, { status: 'failed', error: status.error || 'Le rendu a échoué.' }); try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} finished = true; window.clearInterval(timer); notify('Le rendu serveur a échoué. Relancez-le depuis l’étape de rendu.'); }
+        } else if (status.status === 'failed') { addTaskLog('Rendu serveur · échec', 'error', { jobId: saved.id }, saved.versionId); if (saved.generationId) updateGenerationRender(saved.generationId, saved.versionId, { status: 'failed', error: status.error || 'Le rendu a échoué.' }); try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} finished = true; window.clearInterval(timer); notify('Le rendu serveur a échoué. Relancez-le depuis l’étape de rendu.'); }
       } catch { /* la prochaine session réessaiera le suivi */ }
       finally { polling = false; }
     };
@@ -1069,9 +1060,10 @@ function App() {
     });
     if (renderScenes.some((scene) => !scene.videoUrl && !scene.uploadKind)) return notify('Chaque scène doit avoir un clip vidéo public HTTPS ou un média importé.');
     setRenderingVideo(true);
+    setRenderingKind('server');
     const versionId = `${activeGenerationId.current || 'render'}:github:${Date.now()}`;
     let pendingJob = null;
-    addTaskLog('Rendu GitHub · préparation', 'running', { message: 'Demande de rendu envoyée au serveur…' }, versionId);
+    addTaskLog('Rendu serveur · préparation', 'running', { message: 'Demande de rendu envoyée au serveur…' }, versionId);
     try {
       const audioResponse = await fetch(voiceAudioUrl);
       const audioBytes = new Uint8Array(await audioResponse.arrayBuffer());
@@ -1090,7 +1082,7 @@ function App() {
           const upload = created.uploads[uploadIndex];
           const local = sceneUploads[upload.sceneIndex];
           if (!local) throw new Error(`Le média importé de la scène ${Number(upload.sceneIndex) + 1} n’est plus disponible dans cet onglet.`);
-          addTaskLog('Rendu GitHub · transfert des médias', 'running', { jobId: job.id, message: `Envoi du média ${uploadIndex + 1}/${created.uploads.length}…` }, versionId);
+          addTaskLog('Rendu serveur · transfert des médias', 'running', { jobId: job.id, message: `Envoi du média ${uploadIndex + 1}/${created.uploads.length}…` }, versionId);
           notify(`Envoi sécurisé des médias vers R2 · ${uploadIndex + 1}/${created.uploads.length}…`);
           const blob = await fetch(local.source).then((result) => {
             if (!result.ok) throw new Error('Impossible de lire un média importé dans le navigateur.');
@@ -1101,7 +1093,7 @@ function App() {
           const uploaded = await uploadResponse.json().catch(() => ({}));
           if (!uploadResponse.ok) throw new Error(uploaded.error || `Échec de l’envoi du média de la scène ${Number(upload.sceneIndex) + 1}.`);
         }
-        addTaskLog('Rendu GitHub · démarrage du traitement', 'running', { jobId: job.id, message: 'Tous les médias sont envoyés. Lancement de FFmpeg…' }, versionId);
+        addTaskLog('Rendu serveur · démarrage du traitement', 'running', { jobId: job.id, message: 'Tous les médias sont envoyés. Lancement de FFmpeg…' }, versionId);
         notify('Médias importés envoyés · lancement du rendu GitHub Actions…');
         const dispatchResponse = await fetch(`/api/render/jobs/${encodeURIComponent(job.id)}/dispatch?token=${encodeURIComponent(job.token)}`, { method: 'POST' });
         const dispatched = await dispatchResponse.json().catch(() => ({}));
@@ -1112,7 +1104,7 @@ function App() {
       setAsyncRenderJob(job);
       if (job.generationId) setGenerationHistory((current) => current.map((entry) => entry.id === job.generationId ? { ...entry, renderJob: { id: job.id, status: job.status, progress: 0 }, renderVersions: [{ id: job.versionId, kind: 'github', status: 'running', createdAt: new Date().toISOString() }, ...(entry.renderVersions || [])].slice(0, 20) } : entry));
       try { window.localStorage.setItem('forumforge-async-render-job', JSON.stringify(job)); } catch {}
-      addTaskLog('Rendu GitHub · traitement en arrière-plan', 'running', { jobId: job.id, message: 'Le rendu est lancé. GitHub prépare la vidéo en arrière-plan…' }, versionId);
+      addTaskLog('Rendu serveur · traitement en arrière-plan', 'running', { jobId: job.id, message: 'Le rendu est lancé. GitHub prépare la vidéo en arrière-plan…' }, versionId);
       notify('Rendu serveur lancé en arrière-plan · vous pouvez fermer cet onglet. Le résultat sera récupéré depuis l’historique.');
     } catch (error) {
       const message = error.message || 'Réessayez.';
@@ -1121,9 +1113,9 @@ function App() {
         try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {}
         setAsyncRenderJob({ ...pendingJob, status: 'failed', error: message });
       }
-      addTaskLog('Rendu GitHub · échec', 'error', { message }, versionId);
+      addTaskLog('Rendu serveur · échec', 'error', { message }, versionId);
       notify(`Rendu serveur impossible : ${message}`);
-    } finally { setRenderingVideo(false); }
+    } finally { setRenderingVideo(false); setRenderingKind(''); }
   }
 
   function updateScene(id, field, value) {
@@ -1655,13 +1647,18 @@ function App() {
     if (!audio) return notify('Generate the voice-over first');
     if (!audio.paused) {
       audio.pause();
+      audio.currentTime = 0;
+      setVoicePosition(0);
       setVoicePlaying(false);
-      setVoicePaused(true);
+      setVoicePaused(false);
       return;
     }
-    if (audio.ended) audio.currentTime = 0;
-    audio.play().catch(() => notify('Press Play again to start the English narration.'));
-    setVoicePlaying(true);
+    audio.currentTime = 0;
+    setVoicePosition(0);
+    audio.play().then(() => setVoicePlaying(true)).catch(() => {
+      setVoicePlaying(false);
+      notify('Impossible de lire la voix off. Réessayez.');
+    });
     setVoicePaused(false);
   }
 
@@ -1984,6 +1981,7 @@ function App() {
     let musicUnavailable = false;
     let loadedVisuals = [];
     setRenderingVideo(true);
+    setRenderingKind('local');
     const localVersionId = `${activeGenerationId.current || 'render'}:local:${Date.now()}`;
     addTaskLog('Rendu local · encodage vidéo', 'running', { message: 'Chargement des clips, de la voix off et préparation de la vidéo…' }, localVersionId);
     notify('Rendu local lancé. Vous pouvez changer d’onglet ; le moteur continue à produire les frames en arrière-plan.');
@@ -2288,6 +2286,7 @@ function App() {
       addTaskLog('Rendu local · échec', 'error', { message: error.message || 'vérifiez les images et réessayez.' }, localVersionId);
       notify(`Rendu impossible : ${error.message || 'vérifiez les images et réessayez.'}`);
     } finally {
+      setRenderingKind('');
       if (animationFrame) cancelAnimationFrame(animationFrame);
       localRenderClock?.stop();
       if (stopTimer) window.clearTimeout(stopTimer);
@@ -2696,21 +2695,27 @@ function App() {
     if (pendingPrompt.type === 'article') return void makeScript(pendingPrompt.source, promptDraft, durationSeconds);
     return void makeThematicScript(pendingPrompt.theme, promptDraft, durationSeconds);
   }
+  const currentGeneration = generationHistory.find((entry) => entry.id === activeGenerationId.current);
+  const hasCompletedRender = Boolean(videoUrl && imagesValidated);
+  const renderCompletionNotice = view !== 'studio' && hasCompletedRender ? <div className="render-completion-notice" role="status"><span>Votre vidéo est prête.</span><button type="button" onClick={() => { setHistoryProjectOpen(false); setHistoryReadOnly(false); setView('studio'); setWizardStep('done'); }}>Afficher la vidéo</button></div> : null;
+  const currentRenderIds = new Set((currentGeneration?.renderVersions || []).map((version) => version.id));
+  const currentRenderTasks = taskLogs.filter((task) => task.label.includes('Rendu') && currentRenderIds.has(task.id)).slice(0, 4);
+
   if (view === 'crm') return <div className="wizard-shell workspace-shell">
-    <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
+    <AppNavigation view={view} onNavigate={navigateTo} renderNotice={renderCompletionNotice}/><SplashScreen visible={showSplash}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><button type="button" className="back-link" onClick={() => navigateTo('studio')}>← Accueil</button></header>
     <ArticleSuggestions sources={orderedSources} sourceStatus={sourceStatus} sourceRefreshing={sourceRefreshing} sourceProviderMode={sourceProviderMode} busy={busy} onRefresh={() => void refreshArticleList({ background: true })} onSelectPrompt={selectSuggestionPrompt}/>
     {toast && <div className="toast toast-error" role="alert">{toast}</div>}
   </div>;
   if (view === 'settings') return <div className="wizard-shell workspace-shell">
-    <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
+    <AppNavigation view={view} onNavigate={navigateTo} renderNotice={renderCompletionNotice}/><SplashScreen visible={showSplash}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => navigateTo('studio')}><Icon name="arrow" size={15}/> Accueil</button></div></header>
     <main className={`settings-page ${settingsSection ? 'settings-page-detail' : ''}`}>
       {settingsSection && <button type="button" className="settings-submenu-back" onClick={() => setSettingsSection('')}>&lt; Retour</button>}
       {!settingsSection ? <>
         <nav className="settings-menu" aria-label="Sous-menus des paramètres">
           <button type="button" className="settings-entry" onClick={() => setSettingsSection('duration')}>
-            <span className="settings-entry-icon"><Icon name="clock" size={19}/></span><span className="settings-entry-text"><strong>Durée du script</strong><span>Définir la durée appliquée aux prochains scripts.</span></span><span className="settings-entry-meta">{Number(promptDurationMinutes) >= 0.5 && Number(promptDurationMinutes) <= 5 ? `${Number(promptDurationMinutes).toLocaleString('fr-FR')} min` : 'À régler'}<Icon name="arrow" size={15}/></span>
+            <span className="settings-entry-icon"><Icon name="clock" size={19}/></span><span className="settings-entry-text"><strong>Durée du script et de la vidéo</strong><span>Définir la durée cible des prochaines générations.</span></span><span className="settings-entry-meta">{Number(promptDurationMinutes) >= 0.5 && Number(promptDurationMinutes) <= 5 ? `${Number(promptDurationMinutes).toLocaleString('fr-FR')} min` : 'À régler'}<Icon name="arrow" size={15}/></span>
           </button>
           <button type="button" className="settings-entry" onClick={() => setSettingsSection('logs')}>
             <span className="settings-entry-icon"><Icon name="list" size={19}/></span><span className="settings-entry-text"><strong>Journal des logs</strong><span>Consulter, copier ou effacer les événements de diagnostic.</span></span><span className="settings-entry-meta">{debugLogs.length}<Icon name="arrow" size={15}/></span>
@@ -2723,6 +2728,9 @@ function App() {
           </button>
           <button type="button" className="settings-entry" onClick={() => setSettingsSection('data')}>
             <span className="settings-entry-icon"><Icon name="database" size={19}/></span><span className="settings-entry-text"><strong>Données locales</strong><span>Voir ce qui est conservé dans votre navigateur.</span></span><span className="settings-entry-meta"><Icon name="arrow" size={15}/></span>
+          </button>
+          <button type="button" className="settings-entry" onClick={() => setSettingsSection('info')}>
+            <span className="settings-entry-icon"><Icon name="list" size={19}/></span><span className="settings-entry-text"><strong>Infos et utilisation</strong><span>Guide rapide pour préparer et retrouver une vidéo.</span></span><span className="settings-entry-meta"><Icon name="arrow" size={15}/></span>
           </button>
         </nav>
       </> : settingsSection === 'notifications' ? <section className="settings-notifications-panel" aria-label="Réglages des notifications">
@@ -2743,17 +2751,26 @@ function App() {
         <div className="settings-detail-heading"><h1>Journal des logs</h1><p>Ces événements aident à comprendre les erreurs de génération.</p><div className="logs-actions"><button type="button" className="main-action" onClick={copyDebugLogs} disabled={!debugLogs.length}>{debugLogsCopied ? 'Copié' : 'Copier les logs'}</button><button type="button" className="secondary-action" onClick={clearDebugLogs} disabled={!debugLogs.length}>Effacer</button></div></div>
         {!debugLogs.length ? <section className="logs-empty"><Icon name="list" size={28}/><h2>Aucun événement pour le moment</h2><p>Les prochains événements de diagnostic apparaîtront ici.</p></section> : <section className="logs-list" aria-label="Événements de diagnostic">{[...debugLogs].reverse().map((entry) => <article className={`log-entry log-${entry.level}`} key={entry.id}><div className="log-entry-top"><span className="log-level">{entry.level.toUpperCase()}</span><time dateTime={entry.at}>{new Date(entry.at).toLocaleString('fr-FR')}</time><b>{entry.event}</b></div><pre>{JSON.stringify(entry.details || {}, null, 2)}</pre></article>)}</section>}
       </section> : settingsSection === 'duration' ? <>
-        <div className="settings-detail-heading"><h1>Durée du script</h1><p>Choisissez la durée de narration utilisée automatiquement pour vos prochaines générations.</p></div>
+        <div className="settings-detail-heading"><h1>Durée du script et de la vidéo</h1><p>Choisissez ici la durée cible utilisée pour le script, la voix off et la vidéo de vos prochaines générations.</p></div>
         <section className="settings-duration-control" aria-label="Réglage de durée des scripts">
           <label htmlFor="settings-script-duration">Durée souhaitée</label>
-          <div className="settings-duration-input-wrap"><input id="settings-script-duration" type="number" min="0.5" max="5" step="0.1" inputMode="decimal" value={promptDurationMinutes} onChange={(event) => setPromptDurationMinutes(event.target.value)} /><span>minutes</span></div>
+          <div className="settings-duration-input-wrap"><input id="settings-script-duration" type="number" min="0.5" max="5" step="0.1" inputMode="decimal" value={promptDurationMinutes} onChange={(event) => { const value = event.target.value; setPromptDurationMinutes(value); const minutes = Number(value); if (Number.isFinite(minutes) && minutes >= 0.5 && minutes <= 5) setTargetDurationSeconds(Math.round(minutes * 60)); }} /><span>minutes</span></div>
           <p>Choisissez une valeur entre 0,5 et 5 minutes. Elle sera mémorisée dans ce navigateur et préremplira les prochaines générations.</p>
           {Number.isFinite(Number(promptDurationMinutes)) && Number(promptDurationMinutes) >= 0.5 && Number(promptDurationMinutes) <= 5 && <small>Durée sélectionnée : {Number(promptDurationMinutes).toLocaleString('fr-FR')} min · {Math.round(Number(promptDurationMinutes) * 60)} s</small>}
         </section>
       </> : settingsSection === 'tasks' ? <>
         <div className="settings-detail-heading"><h1>Activité des tâches</h1><p>Les tâches les plus récentes, avec leur état et leurs détails.</p></div>
-        {!taskLogs.length ? <section className="logs-empty"><Icon name="activity" size={28}/><h2>Aucune tâche récente</h2><p>Les tâches apparaîtront ici lorsqu’une recherche ou une génération sera lancée.</p></section> : <section className="settings-activity-list" aria-label="Activité récente">{taskLogs.map((task) => <article className="settings-activity-entry" key={task.id}><div className="settings-activity-top"><Icon name="activity" size={17}/><div><strong>{task.label}</strong><time dateTime={task.at}>{task.at ? new Date(task.at).toLocaleString('fr-FR') : 'Date inconnue'}</time></div><span className={`settings-task-status task-${task.status}`}>{task.status === 'running' ? 'En cours' : task.status === 'completed' ? 'Terminé' : task.status === 'failed' ? 'Échec' : task.status}</span></div>{task.details && Object.keys(task.details).length > 0 && <pre>{JSON.stringify(task.details, null, 2)}</pre>}</article>)}</section>}
-      </> : <>
+        {!taskLogs.length ? <section className="logs-empty"><Icon name="activity" size={28}/><h2>Aucune tâche récente</h2><p>Les tâches apparaîtront ici lorsqu’une recherche ou une génération sera lancée.</p></section> : <section className="settings-activity-list" aria-label="Activité récente">{taskLogs.map((task) => <article className="settings-activity-entry" key={task.id}><div className="settings-activity-top"><Icon name="activity" size={17}/><div><strong>{task.label}</strong><time dateTime={task.at}>{task.at ? new Date(task.at).toLocaleString('fr-FR') : 'Date inconnue'}</time></div><span className={`settings-task-status task-${task.status}`}>{task.status === 'running' ? 'En cours' : task.status === 'completed' ? 'Terminé' : task.status === 'failed' || task.status === 'error' ? 'Échec' : task.status}</span></div>{task.details && Object.keys(task.details).length > 0 && <pre>{JSON.stringify(task.details, null, 2)}</pre>}</article>)}</section>}
+      </> : settingsSection === 'info' ? <section className="settings-info-panel" aria-label="Guide d’utilisation">
+        <div className="settings-detail-heading"><h1>Infos et utilisation</h1><p>Le parcours complet, de l’idée à la vidéo finale.</p></div>
+        <ol className="settings-info-steps">
+          <li><strong>Choisir la durée et le sujet</strong><span>Réglez la durée dans Paramètres → Durée du script et de la vidéo. Depuis Accueil, choisissez une suggestion ou écrivez votre propre thème, puis générez et validez le script.</span></li>
+          <li><strong>Générer la voix off</strong><span>Choisissez un modèle vocal et générez la narration. Utilisez le lecteur intégré pour écouter, arrêter ou déplacer le curseur, puis validez la voix.</span></li>
+          <li><strong>Ajouter les rushes</strong><span>Lancez la recherche Sakugabooru : les premières propositions pertinentes sont automatiquement attribuées aux plans vides. Vous pouvez les remplacer, relancer les recherches jusqu’à trois fois, ou choisir les rushes plan par plan. Les droits d’utilisation ne sont pas vérifiés.</span></li>
+          <li><strong>Valider les visuels et lancer le rendu</strong><span>Validez les visuels pour ouvrir l’étape finale. « Rendu serveur » peut continuer en arrière-plan ; « Rendu local » doit rester ouvert dans l’application jusqu’à la fin.</span></li>
+          <li><strong>Retrouver la vidéo</strong><span>Le rendu terminé s’affiche à la suite du parcours et est conservé dans l’historique local de cet appareil. Les projets et médias locaux ne sont pas synchronisés entre appareils.</span></li>
+        </ol>
+      </section> : <>
         <div className="settings-detail-heading"><h1>Données locales</h1><p>Cette vue affiche les volumes de projets, contacts et journaux conservés dans ce navigateur. Elle ne modifie ni n’efface vos données.</p></div>
         <section className="settings-data-grid" aria-label="Résumé des données locales"><article><Icon name="clock" size={19}/><strong>{archivedHistory.length}</strong><span>projets dans l’historique</span></article><article><Icon name="users" size={19}/><strong>{crmContacts.length}</strong><span>contacts dans les suggestions</span></article><article><Icon name="list" size={19}/><strong>{debugLogs.length + taskLogs.length}</strong><span>éléments de journalisation</span></article></section>
       </>}
@@ -2761,7 +2778,7 @@ function App() {
     {toast && <div className="toast toast-error" role="alert">{toast}</div>}
   </div>;
   if (view === 'history' && !historyProjectOpen) return <div className="wizard-shell workspace-shell">
-    <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
+    <AppNavigation view={view} onNavigate={navigateTo} renderNotice={renderCompletionNotice}/><SplashScreen visible={showSplash}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><button type="button" className="back-link" onClick={() => navigateTo('studio')}>← Accueil</button></header>
     <main className="history-page">
       <div className="history-page-heading"><p>Tes générations précédentes, gardées dans ce navigateur (pas besoin de tout stocker sur ton téléphone).</p></div>
@@ -2802,7 +2819,7 @@ function App() {
   }
 
   return <div className={`wizard-shell workspace-shell ${historyProjectOpen ? 'history-project-workspace' : ''}`}>
-    <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
+    <AppNavigation view={view} onNavigate={navigateTo} renderNotice={renderCompletionNotice}/><SplashScreen visible={showSplash}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions">{!historyProjectOpen && <><button type="button" className="back-link" onClick={() => setView('crm')}><Icon name="arrow" size={15}/> Suggestions</button><button type="button" className="back-link" onClick={() => navigateTo('history')}><Icon name="clock" size={15}/> Historique <span>{archivedHistory.length}</span></button><button type="button" className="back-link" onClick={() => navigateTo('settings')}><Icon name="gear" size={15}/> Paramètres</button></>}<span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
     <main className="wizard-main">
       {historyProjectOpen && <button type="button" className="history-project-return" onClick={returnToHistory}>&lt; Retour</button>}
@@ -2816,8 +2833,8 @@ function App() {
         {scriptValidated && <section id="production-step-voice" className={`wizard-step ${wizardStep === 'voice' ? 'step-current' : ''}`}>
           <span className="kicker">VOIX OFF</span><h2>Préparer et lisser la voix off</h2>
           {!scriptReady && <p className="step-note">Générez d’abord le script à l’étape 1.</p>}
-          <div className="voice-settings-panel"><div className="duration-picker"><label htmlFor="target-video-duration">Durée cible de la vidéo</label><select id="target-video-duration" value={targetDurationSeconds} disabled={busy || renderingVideo || scriptReady} onChange={(event) => setTargetDurationSeconds(Number(event.target.value))}>{VIDEO_DURATION_OPTIONS.map((seconds) => <option value={seconds} key={seconds}>{formatVideoDuration(seconds)}</option>)}</select><p>Durée choisie avant la génération du script : {formatVideoDuration(targetDurationSeconds)}. La voix off devra couvrir au moins {targetDurationSeconds - 10} secondes ; le texte sera complété et l’audio mesuré avant d’autoriser le rendu.</p></div>
-          <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={selectedVoiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{VOICE_PROVIDER_OPTIONS.map((option) => { const groqVoice = option.id.startsWith('groq-orpheus-') ? option.id.split('-').at(-1) : ''; const femaleGroqVoice = ['autumn', 'diana', 'hannah'].includes(groqVoice); const disabled = groqVoice && (!providers.groq || (philosophyMode && femaleGroqVoice)); const suffix = groqVoice && !providers.groq ? ' · clé GROQ_API_KEY requise' : philosophyMode && femaleGroqVoice ? ' · indisponible en philosophie' : ''; return <option value={option.id} key={option.id} disabled={Boolean(disabled)}>{option.id === 'gemini' && philosophyMode ? 'Gemini TTS (Puck · upbeat)' : option.label}{suffix}</option>; })}</select></label><button className="voice-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying ? 'pause' : 'play'}/> {voicePlaying ? 'Pause' : voicePaused ? 'Reprendre' : 'Écouter'}</button><span>Anglais · {wordCount} mots</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onLoadedMetadata={(event) => setVoiceDuration(Number(event.currentTarget.duration) || 0)} onTimeUpdate={(event) => setVoicePosition(Number(event.currentTarget.currentTime) || 0)} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); setVoicePosition(0); }} preload="auto" /></div></div><div className="inline-task-log" aria-live="polite">{taskLogs.filter((task) => task.label === 'Traitement de la demande').slice(0, 1).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.details?.actionLabel || task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'error' ? 'À vérifier' : 'Terminé'}</small>{task.details?.message && <small>{task.details.message}</small>}</div>)}</div>{voiceReady && <div className="voice-timeline" aria-label="Lecteur audio de la voix off"><input type="range" min="0" max={voiceDuration || voiceTimeline.at(-1)?.end || 1} step="0.01" value={Math.min(voicePosition, voiceDuration || voiceTimeline.at(-1)?.end || 1)} onChange={(event) => { const next = Number(event.target.value); setVoicePosition(next); if (voiceAudioRef.current) voiceAudioRef.current.currentTime = next; }} aria-label="Position de lecture de la voix off"/><span className="voice-timeline-time">{voicePosition.toFixed(1)} s / {(voiceDuration || voiceTimeline.at(-1)?.end || 0).toFixed(1)} s</span></div>}
+          <div className="voice-settings-panel">
+          <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={selectedVoiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{VOICE_PROVIDER_OPTIONS.map((option) => { const groqVoice = option.id.startsWith('groq-orpheus-') ? option.id.split('-').at(-1) : ''; const femaleGroqVoice = ['autumn', 'diana', 'hannah'].includes(groqVoice); const disabled = groqVoice && (!providers.groq || (philosophyMode && femaleGroqVoice)); const suffix = groqVoice && !providers.groq ? ' · clé GROQ_API_KEY requise' : philosophyMode && femaleGroqVoice ? ' · indisponible en philosophie' : ''; return <option value={option.id} key={option.id} disabled={Boolean(disabled)}>{option.id === 'gemini' && philosophyMode ? 'Gemini TTS (Puck · upbeat)' : option.label}{suffix}</option>; })}</select></label><button className="voice-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <div className="voice-player" aria-label="Lecteur de la voix off"><button type="button" className="voice-control" onClick={toggleVoicePlayback} aria-label={voicePlaying ? 'Arrêter la voix off' : 'Lire la voix off'}><Icon name={voicePlaying ? 'stop' : 'play'} size={17}/></button><input type="range" min="0" max={voiceDuration || voiceTimeline.at(-1)?.end || 1} step="0.01" value={Math.min(voicePosition, voiceDuration || voiceTimeline.at(-1)?.end || 1)} onChange={(event) => { const next = Number(event.target.value); setVoicePosition(next); if (voiceAudioRef.current) voiceAudioRef.current.currentTime = next; }} aria-label="Position de lecture de la voix off"/><span className="voice-timeline-time">{voicePosition.toFixed(1)} / {(voiceDuration || voiceTimeline.at(-1)?.end || 0).toFixed(1)} s</span><span className="voice-word-count">Anglais · {wordCount} mots</span></div>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onLoadedMetadata={(event) => setVoiceDuration(Number(event.currentTarget.duration) || 0)} onTimeUpdate={(event) => setVoicePosition(Number(event.currentTarget.currentTime) || 0)} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); setVoicePosition(0); if (voiceAudioRef.current) voiceAudioRef.current.currentTime = 0; }} preload="auto" /></div></div><div className="inline-task-log" aria-live="polite">{taskLogs.filter((task) => task.label === 'Traitement de la demande').slice(0, 1).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.details?.actionLabel || task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'error' ? 'À vérifier' : 'Terminé'}</small>{task.details?.message && <small>{task.details.message}</small>}</div>)}</div>
           {voiceReady && <button className="main-action" onClick={validateVoice} disabled={busy}>Valider la voix et continuer <Icon name="arrow"/></button>}
         </section>}
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>
@@ -2864,8 +2881,8 @@ function App() {
         {imagesValidated && <section id="production-step-done" className={`wizard-step ${wizardStep === 'done' ? 'step-current' : ''}`}>
           <span className="kicker">RENDU FINAL</span><h2>{videoUrl ? 'Votre vidéo est prête' : 'Rendu final'}</h2>
           <label className="music-control">Niveau de la musique de fond <span>{Math.round(renderMusicVolume * 100)} %</span><input type="range" min="0" max="20" step="1" value={Math.round(renderMusicVolume * 100)} onChange={(event) => setMusicVolume(Number(event.target.value) / 100)} aria-label="Volume de la musique de fond" /></label>
-          {!videoUrl && <><button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} aria-busy={renderingVideo || asyncRenderActive}>{renderingVideo ? 'Préparation du rendu serveur…' : asyncRenderActive ? `Rendu serveur ${asyncRenderJob.status === 'uploading' ? '· envoi des médias' : '· en cours'}${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : ''}` : 'Lancer le rendu serveur · continuer en arrière-plan'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} title="Le rendu local ne continue pas si la PWA est fermée.">Rendu local · garder la PWA ouverte</button><div className={`inline-task-log render-task-log ${renderingVideo || asyncRenderActive ? 'is-rendering' : ''}`} role="status" aria-live="polite" aria-label="Journal et état du rendu">{taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).length ? taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'completed' ? 'Terminé' : 'Échec'}</small>{task.details?.message && <small className="render-task-detail">{task.details.message}</small>}</div>) : <div className="render-task-empty"><span className="task-status-dot"/><span>Aucun rendu lancé pour le moment. Son état s’affichera ici dès le clic.</span></div>}{renderingVideo && <p className="render-task-live">Préparation du rendu en cours. Cela peut prendre quelques instants.</p>}{asyncRenderJob?.id && !['completed', 'failed'].includes(asyncRenderJob.status) && <div className="render-task-progress"><progress max="100" value={Math.min(100, Math.max(0, Number(asyncRenderJob.progress) || 0))}/><small>Rendu serveur · {Math.min(100, Math.max(0, Number(asyncRenderJob.progress) || 0))}% effectué</small></div>}</div></>}
-          {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(renderMusicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><YoutubePublishKit kit={youtubeKit} videoTitle={videoTitle} onChooseTitle={chooseVideoTitle} onCopy={copyPublicationText} onRetry={() => setPublicationRetry((value) => value + 1)} thumbnailImages={thumbnailImages} thumbnailFrameIndex={thumbnailFrameIndex} onChooseFrame={setThumbnailFrameIndex} onGenerateThumbnail={() => setThumbnailGenerationRequest((value) => value + 1)} thumbnailSources={thumbnailSources} thumbnailUrl={thumbnailFiles.pngUrl} thumbnailBusy={thumbnailBusy}/><div className="render-versions" aria-label="Versions des rendus"><b>Versions comparables</b>{(generationHistory.find((entry) => entry.id === activeGenerationId.current)?.renderVersions || []).map((version, index) => <div className="render-version" key={version.id}><span>{version.kind === 'github' ? 'GitHub' : 'Local'} · v{index + 1}</span><small>{version.status === 'completed' ? 'Terminée' : version.status === 'running' ? 'En cours…' : 'Échec'}</small>{historyVideoUrls[version.id] && <><video controls src={historyVideoUrls[version.id]} /><a className="version-download" href={historyVideoUrls[version.id]} download={`forumforge-${version.kind}-version-${index + 1}.mp4`}>Télécharger cette version</a></>}</div>)}</div><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a><div className="render-actions"><button type="button" className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} aria-busy={renderingVideo || asyncRenderActive}>{renderingVideo ? 'Préparation du rendu GitHub…' : asyncRenderActive ? 'Rendu GitHub en cours…' : 'Refaire le rendu · GitHub Actions'} <Icon name="refresh"/></button><button type="button" className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} title="Le rendu local ne continue pas si la PWA est fermée.">{renderingVideo ? 'Rendu local en cours…' : 'Refaire le rendu local'} <Icon name="refresh"/></button></div><div className="inline-task-log" aria-live="polite" aria-label="Tâches des rendus">{taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'completed' ? 'Terminé' : 'Échec'}</small></div>)}</div><p className="step-note">Vous pouvez modifier ou remplacer les extraits, ajuster la musique, puis relancer l’un ou l’autre rendu.</p>
+          {!videoUrl && <><button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} aria-busy={renderingVideo || asyncRenderActive}>{renderingVideo ? (renderingKind === 'server' ? 'Préparation du rendu serveur…' : 'Rendu local en cours…') : asyncRenderActive ? `Rendu serveur ${asyncRenderJob.status === 'uploading' ? '· envoi des médias' : '· en cours'}${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : ''}` : 'Rendu serveur'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} title="Gardez l’application ouverte jusqu’à la fin du rendu local.">Rendu local</button>{(currentRenderTasks.length > 0 || renderingVideo || asyncRenderActive) && <div className={`inline-task-log render-task-log ${renderingVideo || asyncRenderActive ? 'is-rendering' : ''}`} role="status" aria-live="polite" aria-label="État du rendu">{currentRenderTasks.map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'completed' ? 'Terminé' : 'Échec'}</small>{task.details?.message && <small className="render-task-detail">{task.details.message}</small>}</div>)}{renderingVideo && <p className="render-task-live">{renderingKind === 'server' ? 'Préparation du rendu serveur…' : 'Préparation du rendu local…'}</p>}{asyncRenderActive && <div className="render-task-progress"><progress max="100" value={Math.min(100, Math.max(0, Number(asyncRenderJob.progress) || 0))}/><small>Rendu serveur · {Math.min(100, Math.max(0, Number(asyncRenderJob.progress) || 0))}%</small></div>}</div>}</>}
+          {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(renderMusicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><YoutubePublishKit kit={youtubeKit} videoTitle={videoTitle} onChooseTitle={chooseVideoTitle} onCopy={copyPublicationText} onRetry={() => setPublicationRetry((value) => value + 1)} thumbnailImages={thumbnailImages} thumbnailFrameIndex={thumbnailFrameIndex} onChooseFrame={setThumbnailFrameIndex} onGenerateThumbnail={() => setThumbnailGenerationRequest((value) => value + 1)} thumbnailSources={thumbnailSources} thumbnailUrl={thumbnailFiles.pngUrl} thumbnailBusy={thumbnailBusy}/><div className="render-versions" aria-label="Versions des rendus"><b>Versions comparables</b>{(generationHistory.find((entry) => entry.id === activeGenerationId.current)?.renderVersions || []).map((version, index) => <div className="render-version" key={version.id}><span>{version.kind === 'github' ? 'GitHub' : 'Local'} · v{index + 1}</span><small>{version.status === 'completed' ? 'Terminée' : version.status === 'running' ? 'En cours…' : 'Échec'}</small>{historyVideoUrls[version.id] && <><video controls src={historyVideoUrls[version.id]} /><a className="version-download" href={historyVideoUrls[version.id]} download={`forumforge-${version.kind}-version-${index + 1}.mp4`}>Télécharger cette version</a></>}</div>)}</div><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a><div className="render-actions"><button type="button" className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} aria-busy={renderingVideo || asyncRenderActive}>{renderingVideo ? 'Préparation du rendu GitHub…' : asyncRenderActive ? 'Rendu GitHub en cours…' : 'Refaire le rendu · GitHub Actions'} <Icon name="refresh"/></button><button type="button" className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} title="Gardez l’application ouverte jusqu’à la fin du rendu local.">{renderingVideo ? 'Rendu local en cours…' : 'Refaire le rendu local'} <Icon name="refresh"/></button></div><div className="inline-task-log" aria-live="polite" aria-label="Tâches des rendus">{taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'completed' ? 'Terminé' : 'Échec'}</small></div>)}</div><p className="step-note">Vous pouvez modifier ou remplacer les extraits, ajuster la musique, puis relancer l’un ou l’autre rendu.</p>
           </> : <p className="step-note">La vidéo finale s’affichera ici après le rendu.</p>}
         </section>}
       </div>}

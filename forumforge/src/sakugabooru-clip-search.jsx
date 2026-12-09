@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { allocateUniqueSakugabooruSuggestions, firstSakugabooruSuggestionAssignments, rankSakugabooruClips, sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
+import { allocateUniqueSakugabooruSuggestions, rankSakugabooruClips, sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 import { duplicateSakugabooruSceneIds as getDuplicateSceneIds } from './scene-videos.js';
 
 function probeClipDuration(clip, timeoutMs = 5000) {
@@ -64,6 +64,7 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
   const sceneRefreshEpoch = useRef({});
   const autoSearchedAnime = useRef('');
   const autoAssignedSearchEpoch = useRef(0);
+  const firstGlobalSearchPending = useRef(false);
 
   useEffect(() => {
     searchEpoch.current += 1;
@@ -78,6 +79,7 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
     setGlobalSearchCount(0);
     sceneRefreshEpoch.current = {};
     autoAssignedSearchEpoch.current = 0;
+    firstGlobalSearchPending.current = false;
     onBusyChange(false);
     return () => {
       searchEpoch.current += 1;
@@ -147,6 +149,7 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
       setSuggestionCycleByScene({});
       setSuccessfulSearchEpoch(epoch);
       setGlobalSearchCount((current) => Math.min(3, current + 1));
+      if (globalSearchCount === 0) firstGlobalSearchPending.current = true;
       if (globalSearchCount > 0) onSearchRepeat(scenes.map((scene) => String(scene.id)));
       setMessage(measuredResults.length
         ? mixedMode
@@ -232,22 +235,16 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
     return () => { if (controllerRef.current?.refreshSceneSuggestions === refreshSceneSuggestions) controllerRef.current = null; };
   }, [controllerRef, refreshSceneSuggestions]);
   const allocatedSuggestionIds = [...new Set(Object.values(suggestionsByScene).flatMap((suggestions) => suggestions.map((clip) => String(clip.id))))];
-  const firstSuggestionAssignments = firstSakugabooruSuggestionAssignments(scenes, suggestionsByScene, { includeAutomatic: true, includeExisting: true, rotationByScene: suggestionCycleByScene });
-
-  function selectFirstSuggestionClips() {
-    if (!firstSuggestionAssignments.length) return;
-    onAutoSelectClips(firstSuggestionAssignments);
-  }
-
   useEffect(() => {
-    if (!autoSearch || !successfulSearchEpoch || autoAssignedSearchEpoch.current === successfulSearchEpoch) return;
+    if (!successfulSearchEpoch || !firstGlobalSearchPending.current || autoAssignedSearchEpoch.current === successfulSearchEpoch) return;
     autoAssignedSearchEpoch.current = successfulSearchEpoch;
     const assignments = scenes
       .filter((scene) => !scene.videoLocked && !scene.videoUrl && !scene.videoSource && !scene.videoClipId && !scene.videoFilename)
       .map((scene) => ({ sceneId: scene.id, clip: suggestionsByScene[String(scene.id)]?.[0] }))
       .filter((assignment) => assignment.clip);
     if (assignments.length) onAutoSelectClips(assignments);
-  }, [autoSearch, successfulSearchEpoch, scenes, suggestionsByScene, onAutoSelectClips]);
+    firstGlobalSearchPending.current = false;
+  }, [successfulSearchEpoch, scenes, suggestionsByScene, onAutoSelectClips]);
 
   function showMoreSuggestions(sceneId, currentCandidates) {
     setRotatedClipIdsByScene((current) => ({
@@ -261,7 +258,6 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
       <div><strong>{mode === 'mixed' ? 'Rushes Sakugabooru · recherche multi-anime' : 'Rushes Sakugabooru'}</strong><small>{message || 'Choisissez une vignette sous le visualiseur de chaque plan. Les droits de réutilisation ne sont pas vérifiés.'}</small></div>
       <div className="sakuga-search-actions">
         <button type="button" className="sakuga-search-action" onClick={() => void search()} disabled={busy || disabled || globalSearchCount >= 3} aria-busy={busy}>{busy ? 'Recherche en cours…' : globalSearchCount >= 3 ? 'Limite de recherche atteinte (3/3)' : globalSearchCount ? `Commencer la recherche (${globalSearchCount + 1}/3)` : 'Commencer la recherche'}</button>
-        <button type="button" className="sakuga-search-action" onClick={selectFirstSuggestionClips} disabled={busy || disabled || !successfulSearchEpoch || !firstSuggestionAssignments.length}>Sélectionner le premier clip de chaque phase</button>
       </div>
     </div>
     {duplicateSceneIds.length > 0 && <div className="sakuga-duplicate-warning" role="status"><p>Le même extrait Sakugabooru est affecté à plusieurs plans.</p><button type="button" className="sakuga-use-clip" onClick={onClearDuplicateClips} disabled={disabled}>Retirer les doublons ({duplicateSceneIds.length})</button></div>}
