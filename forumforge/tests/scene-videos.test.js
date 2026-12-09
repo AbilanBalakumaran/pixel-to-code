@@ -259,6 +259,26 @@ test('repeated Sakugabooru selection replaces only an automatic clip and preserv
   assert.equal(result.scenes[2].videoClipId, '789');
 });
 
+test('an explicit bulk selection can replace an unlocked manually selected Sakugabooru clip', () => {
+  const makeClip = (id) => ({
+    id,
+    fileExt: 'mp4',
+    videoUrl: `https://www.sakugabooru.com/data/${String(id).padStart(32, '0')}.mp4`,
+    pageUrl: `https://www.sakugabooru.com/post/show/${id}`,
+    tags: ['character_acting'],
+  });
+  const manual = attachSakugabooruClip({ ...baseScene, id: 1 }, makeClip(456), '/api/manual');
+  const upload = attachSceneVideo({ ...baseScene, id: 2 }, 'blob:upload', { name: 'video.mp4' });
+  const result = autoAttachSakugabooruClips([manual, upload], [
+    { sceneId: 1, clip: makeClip(999) },
+    { sceneId: 2, clip: makeClip(998) },
+  ], (clip) => `/api/clip=${clip.id}`, { replaceSakugabooru: true });
+
+  assert.deepEqual(result.assignedSceneIds, [1]);
+  assert.equal(result.scenes[0].videoClipId, '999');
+  assert.equal(result.scenes[1].videoUrl, 'blob:upload');
+});
+
 test('removing a clip clears Sakugabooru provenance and rights-confirmation state', () => {
   const selected = attachSakugabooruClip(baseScene, { id: 123, fileExt: 'webm', tags: ['fighting'] }, '/api/anime-clip-media?url=proxy');
   const cleared = clearSceneVideo(selected);

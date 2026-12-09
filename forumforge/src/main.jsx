@@ -1929,11 +1929,11 @@ function App() {
     const eligible = assignments.filter(({ sceneId }) => scenes.some((scene) => {
       if (String(scene.id) !== String(sceneId) || scene.videoLocked) return false;
       const empty = !scene.videoUrl && !scene.videoSource && !scene.videoClipId && !scene.videoFilename;
-      const automatic = scene.videoSource === 'sakugabooru' && scene.videoRightsConfirmed === false && Boolean(scene.videoClipId);
-      return empty || automatic;
+      const sakugabooruClip = scene.videoSource === 'sakugabooru' && Boolean(scene.videoClipId);
+      return empty || sakugabooruClip;
     }));
     if (!eligible.length) return;
-    const options = { replaceAutoAssigned: true };
+    const options = { replaceAutoAssigned: true, replaceSakugabooru: true };
     const prepared = autoAttachSakugabooruClips(scenes, eligible, (clip) => sakugabooruMediaProxyUrl(clip.videoUrl), options);
     if (!prepared.assignedSceneIds.length) return;
     setScenes((current) => autoAttachSakugabooruClips(current, eligible, (clip) => sakugabooruMediaProxyUrl(clip.videoUrl), options).scenes);
@@ -2823,7 +2823,7 @@ function App() {
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>
           <span className="kicker">EXTRAITS VIDÉO</span><h2>Un clip muet par phrase</h2>
           <div className="image-search-bar video-only-status" role="status"><span>{scenes.filter((scene) => scene.videoUrl).length}/{scenes.length} clips vidéo prêts · aucun rendu image</span></div>
-          <SakugabooruClipSearch key={`${contentMode}:${anime.title}`} anime={isGeneralMode ? '' : anime.title} mode={isGeneralMode ? 'mixed' : 'series'} scenes={scenes} onUseClip={useSakugabooruClip} onAutoSelectClips={autoSelectSakugabooruClips} onClearDuplicateClips={clearRepeatedSakugabooruClips} onSuggestionsChange={updateSakugabooruSuggestions} controllerRef={sakugabooruRefreshRef} autoSearch={false} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
+          <SakugabooruClipSearch key={`${contentMode}:${anime.title}`} anime={isGeneralMode ? '' : anime.title} mode={isGeneralMode ? 'mixed' : 'series'} scenes={scenes} onUseClip={useSakugabooruClip} onAutoSelectClips={autoSelectSakugabooruClips} onClearDuplicateClips={clearRepeatedSakugabooruClips} onSuggestionsChange={updateSakugabooruSuggestions} onSearchRepeat={(sceneIds) => setExpandedSakugabooruScenes((current) => ({ ...current, ...Object.fromEntries(sceneIds.map((sceneId) => [sceneId, true])) }))} controllerRef={sakugabooruRefreshRef} autoSearch={false} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
           <div className="visual-grid">{scenes.map((scene) => {
             const loading = false;
             const sceneTitle = String(scene.title || '').replace(/^\s*(?:phase|phrase)\s+\d+\s*[:—–-]?\s*/iu, '').trim();

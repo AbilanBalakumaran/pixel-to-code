@@ -164,7 +164,7 @@ export function serverRenderVideoUrl(scene, appOrigin) {
   } catch { return ''; }
 }
 
-export function autoAttachSakugabooruClips(scenes = [], assignments = [], mediaUrlForClip = () => '', { replaceAutoAssigned = false } = {}) {
+export function autoAttachSakugabooruClips(scenes = [], assignments = [], mediaUrlForClip = () => '', { replaceAutoAssigned = false, replaceSakugabooru = false } = {}) {
   const bySceneId = new Map(assignments.map((assignment) => [String(assignment.sceneId), assignment.clip]));
   const usedClipIds = new Set(scenes.filter((scene) => scene?.videoSource === 'sakugabooru' && scene.videoClipId).map((scene) => String(scene.videoClipId)));
   const assignedSceneIds = [];
@@ -172,7 +172,8 @@ export function autoAttachSakugabooruClips(scenes = [], assignments = [], mediaU
     const clip = bySceneId.get(String(scene.id));
     const empty = !scene.videoUrl && !scene.videoSource && !scene.videoClipId && !scene.videoFilename;
     const automatic = replaceAutoAssigned && scene.videoSource === 'sakugabooru' && scene.videoRightsConfirmed === false && Boolean(scene.videoClipId);
-    if (!clip || scene.videoLocked || (!empty && !automatic)) return scene;
+    const selectedSakugabooru = replaceSakugabooru && scene.videoSource === 'sakugabooru' && Boolean(scene.videoClipId);
+    if (!clip || scene.videoLocked || (!empty && !automatic && !selectedSakugabooru)) return scene;
     const clipId = String(clip.id || '');
     if (!clipId || usedClipIds.has(clipId)) return scene;
     let mediaUrl = '';
