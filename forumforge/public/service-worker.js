@@ -1,4 +1,4 @@
-const CACHE_NAME = 'forumforge-shell-v7';
+const CACHE_NAME = 'forumforge-shell-v8';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -29,6 +29,37 @@ self.addEventListener('activate', (event) => {
         .map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
+});
+
+self.addEventListener('push', (event) => {
+  event.waitUntil((async () => {
+    let data = {};
+    try { data = event.data ? event.data.json() : {}; }
+    catch { data = { body: event.data?.text() || '' }; }
+    await self.registration.showNotification(String(data.title || 'ForumForge'), {
+      body: String(data.body || 'Un projet a avancé.'),
+      icon: '/icons/formpage-icon-192.png',
+      badge: '/icons/formpage-icon-192.png',
+      tag: String(data.tag || `forumforge-${Date.now()}`),
+      data: { url: String(data.url || '/') },
+    });
+  })());
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const requestedUrl = new URL(event.notification.data?.url || '/', self.location.origin);
+    const targetUrl = requestedUrl.origin === self.location.origin ? requestedUrl.href : self.location.origin;
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const existing = windows.find((client) => new URL(client.url).origin === self.location.origin);
+    if (existing) {
+      await existing.focus();
+      if (existing.url !== targetUrl) await existing.navigate(targetUrl);
+      return;
+    }
+    await self.clients.openWindow(targetUrl);
+  })());
 });
 
 self.addEventListener('fetch', (event) => {

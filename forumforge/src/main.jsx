@@ -26,6 +26,7 @@ import { findPersonalGrowthTheme, PERSONAL_GROWTH_THEMES } from '../lib/personal
 import { effectiveMusicVolume, effectiveVoiceProvider, isPhilosophyProject, PHILOSOPHY_VOICE_PROFILE, requiresPhilosophyMediaRefresh } from '../lib/production-policy.js';
 import { prepareBackgroundMusic } from './background-music.js';
 import { createLocalRenderClock } from './local-render-visibility.js';
+import { disableProjectPush, enableProjectPush, readPushSettings, updateProjectPushPreferences } from './push-notifications.js';
 
 const VIDEO_DURATION_OPTIONS = [20, 30, 45, 60, 90, 120, 180, 240, 300];
 const VOICE_PROVIDER_OPTIONS = [
@@ -156,6 +157,7 @@ function Icon({ name, size = 18 }) {
     list: <><path d="M8 6h13M8 12h13M8 18h13" /><path d="M3 6h.01M3 12h.01M3 18h.01" /></>,
     activity: <><path d="M3 12h4l3-8 4 16 3-8h4" /></>,
     database: <><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5" /><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3" /></>,
+    bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>,
     gear: <><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></>,
     check: <path d="m5 12 4 4L19 6" />,
     plus: <><path d="M12 5v14" /><path d="M5 12h14" /></>,
@@ -381,6 +383,9 @@ function App() {
   const sceneVideoObjectUrls = useRef(new Set());
   const [view, setView] = useState('studio');
   const [settingsSection, setSettingsSection] = useState('');
+  const [pushSettings, setPushSettings] = useState(readPushSettings);
+  const [pushSettingsBusy, setPushSettingsBusy] = useState(false);
+  const [pushSettingsMessage, setPushSettingsMessage] = useState('');
   const [historyProjectOpen, setHistoryProjectOpen] = useState(false);
   const [historyReadOnly, setHistoryReadOnly] = useState(false);
   const [crmContacts, setCrmContacts] = useState([]);
@@ -871,6 +876,54 @@ function App() {
     return copyPublicationText(title, 'Titre');
   }
 
+  const isIOSDevice = /iPad|iPhone|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isHomeScreenApp = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const supportsPushNotifications = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+  async function activatePushNotifications() {
+    setPushSettingsBusy(true);
+    setPushSettingsMessage('');
+    try {
+      if (isIOSDevice && !isHomeScreenApp) throw new Error('Sur iPhone, ajoutez d’abord ForumForge à l’écran d’accueil, puis ouvrez l’app depuis son icône.');
+      const saved = await enableProjectPush(pushSettings);
+      setPushSettings(saved);
+      setPushSettingsMessage('Notifications activées sur cet appareil.');
+    } catch (error) {
+      setPushSettingsMessage(error.message || 'Activation des notifications impossible.');
+    } finally {
+      setPushSettingsBusy(false);
+    }
+  }
+
+  async function changePushPreference(name, value) {
+    const updated = { ...pushSettings, [name]: value };
+    setPushSettingsBusy(true);
+    setPushSettingsMessage('');
+    try {
+      const saved = await updateProjectPushPreferences(updated);
+      setPushSettings(saved);
+      setPushSettingsMessage('Préférence enregistrée.');
+    } catch (error) {
+      setPushSettingsMessage(error.message || 'Enregistrement de la préférence impossible.');
+    } finally {
+      setPushSettingsBusy(false);
+    }
+  }
+
+  async function deactivatePushNotifications() {
+    setPushSettingsBusy(true);
+    setPushSettingsMessage('');
+    try {
+      const saved = await disableProjectPush();
+      setPushSettings(saved);
+      setPushSettingsMessage('Notifications désactivées sur cet appareil.');
+    } catch (error) {
+      setPushSettingsMessage(error.message || 'Désactivation des notifications impossible.');
+    } finally {
+      setPushSettingsBusy(false);
+    }
+  }
+
   async function startAsyncRender() {
     if (renderingVideo) return;
     if (!voiceReady || !voiceAudioUrl || !voiceTimeline.length) return notify('Régénérez la voix off avant le rendu serveur.');
@@ -902,7 +955,7 @@ function App() {
       let binary = '';
       for (let index = 0; index < audioBytes.length; index += 0x8000) binary += String.fromCharCode(...audioBytes.subarray(index, index + 0x8000));
       const title = videoTitle || analysis.suggestedTitle || fallbackVideoTitle(anime.title);
-      const response = await fetch('/api/render/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, audioDataUrl: `data:audio/wav;base64,${btoa(binary)}`, scenes: renderScenes, musicVolume: renderMusicVolume }) });
+      const response = await fetch('/api/render/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, audioDataUrl: `data:audio/wav;base64,${btoa(binary)}`, scenes: renderScenes, musicVolume: renderMusicVolume, notificationSubscriptionId: pushSettings.enabled ? pushSettings.subscriptionId : '' }) });
       const created = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error([created.error || 'Création du job de rendu impossible.', created.detail].filter(Boolean).join(' '));
       const job = { id: created.jobId, token: created.token, generationId: activeGenerationId.current, versionId, status: created.status, progress: 0 };
@@ -2526,11 +2579,27 @@ function App() {
           <button type="button" className="settings-entry" onClick={() => setSettingsSection('tasks')}>
             <span className="settings-entry-icon"><Icon name="activity" size={19}/></span><span className="settings-entry-text"><strong>Activité des tâches</strong><span>Suivre les recherches, générations et rendus récents.</span></span><span className="settings-entry-meta">{taskLogs.length}<Icon name="arrow" size={15}/></span>
           </button>
+          <button type="button" className="settings-entry" onClick={() => { setPushSettingsMessage(''); setSettingsSection('notifications'); }}>
+            <span className="settings-entry-icon"><Icon name="bell" size={19}/></span><span className="settings-entry-text"><strong>Notifications</strong><span>Être informé des étapes du rendu même app fermée.</span></span><span className="settings-entry-meta">{pushSettings.enabled ? 'Actives' : 'À régler'}<Icon name="arrow" size={15}/></span>
+          </button>
           <button type="button" className="settings-entry" onClick={() => setSettingsSection('data')}>
             <span className="settings-entry-icon"><Icon name="database" size={19}/></span><span className="settings-entry-text"><strong>Données locales</strong><span>Voir ce qui est conservé dans votre navigateur.</span></span><span className="settings-entry-meta"><Icon name="arrow" size={15}/></span>
           </button>
         </nav>
-      </> : settingsSection === 'logs' ? <section className="settings-logs-panel" aria-label="Journal des logs">
+      </> : settingsSection === 'notifications' ? <section className="settings-notifications-panel" aria-label="Réglages des notifications">
+        <div className="settings-detail-heading"><h1>Notifications</h1><p>Choisissez les événements de rendu serveur à recevoir sur cet appareil.</p></div>
+        {isIOSDevice && !isHomeScreenApp && <p className="settings-notification-notice">Sur iPhone, ajoutez d’abord ForumForge à l’écran d’accueil via Partager → Sur l’écran d’accueil, puis ouvrez l’app depuis son icône pour autoriser les notifications.</p>}
+        {!supportsPushNotifications && <p className="settings-notification-notice">Ce navigateur ne prend pas en charge les notifications push. Essayez ForumForge depuis un navigateur compatible et sécurisé.</p>}
+        {supportsPushNotifications && Notification.permission === 'denied' && <p className="settings-notification-notice">Les notifications sont bloquées dans les réglages de cet appareil. Autorisez-les pour ForumForge, puis réessayez.</p>}
+        <button type="button" className={pushSettings.enabled ? 'secondary-action settings-notification-toggle' : 'main-action settings-notification-toggle'} onClick={pushSettings.enabled ? deactivatePushNotifications : activatePushNotifications} disabled={pushSettingsBusy || !supportsPushNotifications}>{pushSettingsBusy ? 'Mise à jour…' : pushSettings.enabled ? 'Désactiver les notifications' : 'Activer les notifications'}</button>
+        {pushSettings.enabled && <div className="settings-notification-options" aria-label="Événements à notifier">
+          <label><span><strong>Étapes importantes</strong><small>Démarrage du rendu et paliers d’avancement</small></span><input type="checkbox" checked={pushSettings.progress} onChange={(event) => changePushPreference('progress', event.target.checked)} disabled={pushSettingsBusy}/></label>
+          <label><span><strong>Rendu terminé</strong><small>Recevoir un message quand la vidéo est prête</small></span><input type="checkbox" checked={pushSettings.completed} onChange={(event) => changePushPreference('completed', event.target.checked)} disabled={pushSettingsBusy}/></label>
+          <label><span><strong>Échec du rendu</strong><small>Être prévenu si le traitement échoue</small></span><input type="checkbox" checked={pushSettings.failed} onChange={(event) => changePushPreference('failed', event.target.checked)} disabled={pushSettingsBusy}/></label>
+        </div>}
+        <p className="settings-notification-note">Le suivi quand l’app est fermée concerne le rendu lancé sur GitHub Actions. Les étapes qui s’exécutent dans le navigateur doivent rester ouvertes jusqu’à leur envoi au serveur.</p>
+        {pushSettingsMessage && <p className="settings-notification-status" role="status">{pushSettingsMessage}</p>}
+      </section> : settingsSection === 'logs' ? <section className="settings-logs-panel" aria-label="Journal des logs">
         <div className="settings-detail-heading"><h1>Journal des logs</h1><p>Ces événements aident à comprendre les erreurs de génération.</p><div className="logs-actions"><button type="button" className="main-action" onClick={copyDebugLogs} disabled={!debugLogs.length}>{debugLogsCopied ? 'Copié' : 'Copier les logs'}</button><button type="button" className="secondary-action" onClick={clearDebugLogs} disabled={!debugLogs.length}>Effacer</button></div></div>
         {!debugLogs.length ? <section className="logs-empty"><Icon name="list" size={28}/><h2>Aucun événement pour le moment</h2><p>Les prochains événements de diagnostic apparaîtront ici.</p></section> : <section className="logs-list" aria-label="Événements de diagnostic">{[...debugLogs].reverse().map((entry) => <article className={`log-entry log-${entry.level}`} key={entry.id}><div className="log-entry-top"><span className="log-level">{entry.level.toUpperCase()}</span><time dateTime={entry.at}>{new Date(entry.at).toLocaleString('fr-FR')}</time><b>{entry.event}</b></div><pre>{JSON.stringify(entry.details || {}, null, 2)}</pre></article>)}</section>}
       </section> : settingsSection === 'duration' ? <>

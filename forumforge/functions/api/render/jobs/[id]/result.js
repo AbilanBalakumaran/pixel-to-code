@@ -1,4 +1,5 @@
 import { readJob, writeJob, resultKey, constantTimeEqual, safeId } from '../../../render-job-lib.js';
+import { notifyRender, renderProjectTitle } from '../../render-notifications.js';
 function token(request) { return new URL(request.url).searchParams.get('token') || request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') || request.headers.get('X-Render-Callback') || ''; }
 export async function onRequestGet({ request, env, params }) {
   if (!safeId(params.id)) return new Response('Identifiant invalide.', { status: 400 });
@@ -18,5 +19,6 @@ export async function onRequestPost({ request, env, params }) {
   await env.RENDER_BUCKET.put(resultKey(params.id), bytes, { httpMetadata: { contentType: 'video/mp4' } });
   job.status = 'completed'; job.progress = 100; job.resultBytes = bytes.byteLength; job.updatedAt = new Date().toISOString();
   await writeJob(env, job);
+  await notifyRender(env, job, 'completed', `La vidéo de « ${renderProjectTitle(job)} » est prête dans ForumForge.`, 'completed');
   return new Response(JSON.stringify({ ok: true, status: 'completed' }), { headers: { 'Content-Type': 'application/json' } });
 }

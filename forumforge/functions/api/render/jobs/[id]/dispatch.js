@@ -1,5 +1,6 @@
 import { dispatchRenderWorkflow } from '../../../github-app.js';
 import { constantTimeEqual, readJob, safeId, writeJob, sceneMediaKey } from '../../../render-job-lib.js';
+import { notifyRender, renderProjectTitle } from '../../render-notifications.js';
 
 function responseJson(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -23,12 +24,14 @@ export async function onRequestPost({ request, env, params }) {
     job.status = 'dispatched';
     job.updatedAt = new Date().toISOString();
     await writeJob(env, job);
+    await notifyRender(env, job, 'progress', `Le rendu de « ${renderProjectTitle(job)} » a démarré.`, 'started');
     return responseJson({ status: job.status, pollAfterMs: 3000 });
   } catch (error) {
     job.status = 'failed';
     job.error = String(error?.message || error).slice(0, 300);
     job.updatedAt = new Date().toISOString();
     await writeJob(env, job);
+    await notifyRender(env, job, 'failed', `Le rendu de « ${renderProjectTitle(job)} » n’a pas pu démarrer.`, 'failed');
     return responseJson({ error: 'GitHub Actions n’a pas pu être déclenché.', detail: job.error }, 502);
   }
 }

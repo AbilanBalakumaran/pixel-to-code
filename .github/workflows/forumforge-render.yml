@@ -40,6 +40,14 @@ jobs:
           VIDEO_PLAYBACK_RATE=1.5
           SCENE_VIDEO_FPS=$(jq -r '.manifest.frameRate' job.json)
           TOTAL_FRAME_COUNT=$(jq -r '.manifest.frameCount' job.json)
+          SCENE_COUNT=$(jq -r '.manifest.scenes | length' job.json)
+          post_progress() {
+            progress_value="$1"
+            if ! curl --fail --silent --show-error --retry 2 -X PATCH -H "X-Render-Callback: $CALLBACK_SECRET" -H "Content-Type: application/json" --data "{\"status\":\"running\",\"progress\":$progress_value}" "$APP_URL/api/render/jobs/$JOB_ID" >/dev/null; then
+              echo "::warning::Impossible de transmettre le jalon de progression $progress_value %."
+            fi
+          }
+          post_progress 5
           VIDEO_QUALITY_CRF=18
           OVERLAY_FILE="$PWD/forumforge/public/branding/framewatermarksukiamv-1280x720.png"
           test -s "$OVERLAY_FILE"
@@ -98,13 +106,16 @@ jobs:
               echo "La scène $index contient $scene_frame_count image(s), $frame_count attendue(s)." >&2
               exit 1
             fi
+            post_progress "$((5 + index * 75 / SCENE_COUNT))"
             printf "file '%s/%s-render.mp4'\n" "$PWD/media" "$index" >> concat.txt
           done < scenes.tsv
+          post_progress 85
           if awk -v volume="$MUSIC_VOLUME" 'BEGIN { exit !(volume > 0) }'; then
             ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -stream_loop -1 -i ambient.mp3 -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[voice];[2:a]aresample=48000,volume=$MUSIC_VOLUME,atrim=duration=$OUTPUT_DURATION,afade=t=in:st=0:d=0.65,afade=t=out:st=$fade_out_start:d=$fade_out_duration[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.98[aout];[0:v][3:v]overlay=0:0:format=auto[vout]" -map "[vout]" -map "[aout]" -c:v libx264 -preset medium -crf "$VIDEO_QUALITY_CRF" -pix_fmt yuv420p -fps_mode cfr -avoid_negative_ts make_zero -video_track_timescale "$SCENE_VIDEO_FPS" -c:a aac -b:a 192k -movflags +faststart -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.mp4
           else
             ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[aout];[0:v][2:v]overlay=0:0:format=auto[vout]" -map "[vout]" -map "[aout]" -c:v libx264 -preset medium -crf "$VIDEO_QUALITY_CRF" -pix_fmt yuv420p -fps_mode cfr -avoid_negative_ts make_zero -video_track_timescale "$SCENE_VIDEO_FPS" -c:a aac -b:a 192k -movflags +faststart -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.mp4
           fi
+          post_progress 95
       - name: Verify exact output frame count
         run: |
           set -euo pipefail
@@ -117,6 +128,7 @@ jobs:
             exit 1
           fi
           echo "Contrôle image réussi : $actual_frames image(s), cadence CFR $actual_fps."
+          curl --fail --silent --show-error --retry 2 -X PATCH -H "X-Render-Callback: $CALLBACK_SECRET" -H "Content-Type: application/json" --data '{"status":"running","progress":98}' "$APP_URL/api/render/jobs/$JOB_ID" >/dev/null || echo "::warning::Impossible de transmettre le jalon de validation."
       - name: Upload result and mark complete
         run: |
           set -euo pipefail

@@ -1,4 +1,5 @@
 import { constantTimeEqual, readJob, writeJob, audioKey, resultKey, safeId } from '../../render-job-lib.js';
+import { notifyRender, renderProjectTitle } from '../render-notifications.js';
 
 function responseJson(data, status = 200) { return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }); }
 function tokenFrom(request) { return new URL(request.url).searchParams.get('token') || request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') || request.headers.get('X-Render-Callback') || ''; }
@@ -31,6 +32,7 @@ export async function onRequestPost({ request, env, params }) {
   await env.RENDER_BUCKET.put(resultKey(params.id), bytes, { httpMetadata: { contentType: 'video/mp4' } });
   job.status = 'completed'; job.progress = 100; job.updatedAt = new Date().toISOString(); job.resultBytes = bytes.byteLength;
   await writeJob(env, job);
+  await notifyRender(env, job, 'completed', `La vidéo de « ${renderProjectTitle(job)} » est prête dans ForumForge.`, 'completed');
   return responseJson({ ok: true, status: 'completed' });
 }
 
@@ -38,10 +40,24 @@ export async function onRequestPatch({ request, env, params }) {
   const job = await readJob(env, params.id);
   if (!authorized(job, request, env)) return responseJson({ error: 'Job introuvable.' }, 404);
   const body = await request.json().catch(() => ({}));
+  const previousStatus = job.status;
   job.status = ['queued', 'dispatched', 'running', 'completed', 'failed'].includes(body.status) ? body.status : job.status;
   job.progress = Math.min(99, Math.max(0, Number(body.progress || 0)));
   if (body.error) job.error = String(body.error).slice(0, 500);
   job.updatedAt = new Date().toISOString();
+  let progressMilestone = 0;
+  if (job.status === 'running') {
+    progressMilestone = Math.floor(job.progress / 25) * 25;
+    if (progressMilestone < 25 || progressMilestone <= Number(job.lastNotifiedProgress || 0)) progressMilestone = 0;
+    else job.lastNotifiedProgress = progressMilestone;
+  }
   await writeJob(env, job);
+  if (job.status === 'failed' && previousStatus !== 'failed') {
+    await notifyRender(env, job, 'failed', `Le rendu de « ${renderProjectTitle(job)} » a échoué. Ouvrez ForumForge pour consulter son état.`, 'failed');
+  } else if (progressMilestone) {
+    await notifyRender(env, job, 'progress', `Le rendu de « ${renderProjectTitle(job)} » a atteint ${progressMilestone} %.`, `progress-${progressMilestone}`);
+  } else if (job.status === 'completed' && previousStatus !== 'completed') {
+    await notifyRender(env, job, 'completed', `La vidéo de « ${renderProjectTitle(job)} » est prête dans ForumForge.`, 'completed');
+  }
   return responseJson({ ok: true, status: job.status, progress: job.progress });
 }
