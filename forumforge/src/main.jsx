@@ -2675,6 +2675,23 @@ function App() {
       editScript(generatedScript);
       setScriptReady(true);
       setSourceSearchStarted(true);
+      const generatedAnime = 'Anime mixte';
+      const entry = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        createdAt: new Date().toISOString(),
+        anime: generatedAnime,
+        contentMode: 'general',
+        editorialTheme: '',
+        query: `${generatedAnime} — ${String(promptText).trim().slice(0, 120)}`,
+        sourceTitle: String(promptText).trim().slice(0, 160),
+        sourceUrl: '',
+        angle: result.analysis?.angle || '',
+        script: generatedScript,
+        suggestedTitle: result.analysis?.suggestedTitle || fallbackVideoTitle(generatedAnime),
+        durationSeconds,
+      };
+      activeGenerationId.current = entry.id;
+      setGenerationHistory((current) => [entry, ...current].slice(0, 15));
       notify('Script généré à partir de votre prompt.');
     } catch (error) {
       if (epoch === imageEpoch.current) {
