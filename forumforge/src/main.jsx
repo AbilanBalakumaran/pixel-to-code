@@ -120,6 +120,7 @@ const LEGACY_STORAGE_KEY = 'forumforge-project-v3';
 const CRM_STORAGE_KEY = 'forumforge-crm-v1';
 const LOG_STORAGE_KEY = 'forumforge-debug-logs-v1';
 const TASK_LOG_STORAGE_KEY = 'forumforge-task-logs-v1';
+const ACTIVE_ACTION_STORAGE_KEY = 'forumforge-active-action-v1';
 const SCRIPT_DURATION_STORAGE_KEY = 'forumforge-script-duration-minutes-v1';
 const DEMO_ANIME = { title: 'Jujutsu Kaisen', japaneseTitle: '呪術廻戦', synopsis: 'A supernatural action anime where character choices and world rules fuel as many debates as battles.', source: 'Déduit de la requête et des discussions sélectionnées', confidence: 'ÉLEVÉE', coverUrl: 'https://cdn.myanimelist.net/images/anime/1171/109222l.jpg' };
 const EMPTY_ANIME = { ...DEMO_ANIME, title: '', synopsis: '', source: '', confidence: '', coverUrl: '' };
@@ -351,8 +352,14 @@ function App() {
   const [activeFilters, setActiveFilters] = useState(new Set(['blogs']));
   const [analysis, setAnalysis] = useState(EMPTY_ANALYSIS);
   const [script, setScript] = useState('');
-  const [pendingPrompt, setPendingPrompt] = useState(null);
-  const [promptDraft, setPromptDraft] = useState('');
+  const [pendingPrompt, setPendingPrompt] = useState(() => {
+    try { const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || 'null'); return saved?.pendingPrompt && typeof saved.pendingPrompt === 'object' ? saved.pendingPrompt : null; }
+    catch { return null; }
+  });
+  const [promptDraft, setPromptDraft] = useState(() => {
+    try { const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || 'null'); return typeof saved?.promptDraft === 'string' ? saved.promptDraft : ''; }
+    catch { return ''; }
+  });
   const [promptDurationMinutes, setPromptDurationMinutes] = useState(() => {
     try {
       const saved = Number(window.localStorage.getItem(SCRIPT_DURATION_STORAGE_KEY));
@@ -363,7 +370,14 @@ function App() {
   const [contentMode, setContentMode] = useState('general');
   const [stage, setStage] = useState('collect');
   const [tab, setTab] = useState('sources');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusyState] = useState(false);
+  const [busyAction, setBusyAction] = useState(null);
+  const [interruptedAction, setInterruptedAction] = useState(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(ACTIVE_ACTION_STORAGE_KEY) || 'null');
+      return saved?.id && saved?.status === 'running' ? { ...saved, status: 'unconfirmed' } : saved?.status === 'unconfirmed' ? saved : null;
+    } catch { return null; }
+  });
   const [voicePlaying, setVoicePlaying] = useState(false);
   const [voicePaused, setVoicePaused] = useState(false);
   const [voicePosition, setVoicePosition] = useState(0);
@@ -540,6 +554,20 @@ function App() {
     return taskId;
   }
 
+  function setBusy(next, label = 'Traitement de la demande') {
+    if (next) {
+      const action = { id: `action-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, label, status: 'running', startedAt: new Date().toISOString() };
+      setBusyAction(action);
+      setInterruptedAction(null);
+      setBusyState(true);
+      try { window.localStorage.setItem(ACTIVE_ACTION_STORAGE_KEY, JSON.stringify(action)); } catch {}
+      return;
+    }
+    setBusyAction(null);
+    setBusyState(false);
+    try { window.localStorage.removeItem(ACTIVE_ACTION_STORAGE_KEY); } catch {}
+  }
+
   function updateGenerationRender(generationId, versionId, patch) {
     if (!generationId || !versionId) return;
     setGenerationHistory((current) => current.map((entry) => entry.id !== generationId ? entry : {
@@ -588,12 +616,18 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
   const genericTaskId = useRef('');
+  const genericTaskLabel = useRef('');
 
   useEffect(() => {
-    if (busy && !genericTaskId.current) genericTaskId.current = addTaskLog('Traitement de la demande', 'running');
+    if (busy && !genericTaskId.current) {
+      genericTaskId.current = busyAction?.id || `action-${Date.now()}`;
+      genericTaskLabel.current = busyAction?.label || 'Traitement de la demande';
+      addTaskLog('Traitement de la demande', 'running', { actionLabel: genericTaskLabel.current }, genericTaskId.current);
+    }
     if (!busy && genericTaskId.current) {
-      addTaskLog('Traitement de la demande', 'completed', {}, genericTaskId.current);
+      addTaskLog('Traitement de la demande', 'completed', { actionLabel: genericTaskLabel.current }, genericTaskId.current);
       genericTaskId.current = '';
+      genericTaskLabel.current = '';
     }
   }, [busy]);
 
@@ -717,7 +751,17 @@ function App() {
       const savedLogs = JSON.parse(window.localStorage.getItem(LOG_STORAGE_KEY) || '[]');
       if (Array.isArray(savedLogs)) setDebugLogs(savedLogs.slice(-300));
       const savedTasks = JSON.parse(window.localStorage.getItem(TASK_LOG_STORAGE_KEY) || '[]');
-      if (Array.isArray(savedTasks)) setTaskLogs(savedTasks.slice(0, 30));
+      const tasks = Array.isArray(savedTasks) ? savedTasks : [];
+      if (interruptedAction) {
+        const recovered = { ...interruptedAction, status: 'unconfirmed' };
+        const message = 'La PWA s’est fermée avant que l’application confirme le résultat. Vérifiez l’étape; relancez le bouton si le résultat n’est pas présent.';
+        setInterruptedAction(recovered);
+        try { window.localStorage.setItem(ACTIVE_ACTION_STORAGE_KEY, JSON.stringify(recovered)); } catch {}
+        const recoveredTask = { id: recovered.id, label: 'Traitement de la demande', status: 'error', details: { actionLabel: recovered.label, message }, at: new Date().toISOString() };
+        const nextTasks = [recoveredTask, ...tasks.filter((task) => task.id !== recovered.id)].slice(0, 30);
+        setTaskLogs(nextTasks);
+        try { window.localStorage.setItem(TASK_LOG_STORAGE_KEY, JSON.stringify(nextTasks)); } catch {}
+      } else if (Array.isArray(savedTasks)) setTaskLogs(savedTasks.slice(0, 30));
     } catch { /* ignore corrupted diagnostic history */ }
   }, []);
 
@@ -739,6 +783,12 @@ function App() {
         }
         setImageUseHistory(saved.imageUseHistory && typeof saved.imageUseHistory === 'object' ? saved.imageUseHistory : {});
         setSakugabooruAlternates(saved.sakugabooruAlternates && typeof saved.sakugabooruAlternates === 'object' ? saved.sakugabooruAlternates : {});
+        setPromptDraft(typeof saved.promptDraft === 'string' ? saved.promptDraft : '');
+        setPendingPrompt(saved.pendingPrompt && typeof saved.pendingPrompt === 'object' ? saved.pendingPrompt : null);
+        if (NAV_ITEMS.some((item) => item.view === saved.view)) setView(saved.view);
+        if (typeof saved.section === 'string') setSection(saved.section);
+        if (typeof saved.tab === 'string') setTab(saved.tab);
+        if (['script', 'voice', 'done'].includes(saved.wizardStep)) setWizardStep(saved.wizardStep);
         setMusicVolume(Math.min(0.2, Math.max(0, Number(saved.musicVolume ?? 0.08))));
         const savedDuration = Number(saved.targetDurationSeconds);
         setTargetDurationSeconds(VIDEO_DURATION_OPTIONS.includes(savedDuration) ? savedDuration : 60);
@@ -829,11 +879,11 @@ function App() {
     if (!hydrated) return;
     try {
       const activeGeneration = generationHistory.find((entry) => entry.id === activeGenerationId.current && entry.snapshot) || null;
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, editorialTheme, contentMode, scenes: scenes.map(safeSceneVideo), stage, anime, animeManuallySelected: animeManuallySelected.current, scriptReady, targetDurationSeconds, voiceProvider, generationHistory: archivedHistory.slice(0, 15), activeGeneration, sakugabooruAlternates, imageUseHistory, musicVolume }));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, promptDraft, pendingPrompt, view, section, tab, wizardStep, editorialTheme, contentMode, scenes: scenes.map(safeSceneVideo), stage, anime, animeManuallySelected: animeManuallySelected.current, scriptReady, targetDurationSeconds, voiceProvider, generationHistory: archivedHistory.slice(0, 15), activeGeneration, sakugabooruAlternates, imageUseHistory, musicVolume }));
     } catch {
       // Le studio reste utilisable même si le navigateur bloque le stockage local.
     }
-  }, [analysis, anime, articleContext, articleImages, contentMode, editorialTheme, generationHistory, hydrated, imageUseHistory, musicVolume, query, sakugabooruAlternates, scenes, script, scriptReady, selectedIds, sources, stage, targetDurationSeconds, voiceProvider]);
+  }, [analysis, anime, articleContext, articleImages, contentMode, editorialTheme, generationHistory, hydrated, imageUseHistory, musicVolume, pendingPrompt, promptDraft, query, sakugabooruAlternates, scenes, script, scriptReady, section, selectedIds, sources, stage, tab, targetDurationSeconds, view, voiceProvider, wizardStep]);
 
   useEffect(() => {
     const id = activeGenerationId.current;
@@ -1345,7 +1395,7 @@ function App() {
   }
 
   async function collectSources() {
-    setBusy(true);
+    setBusy(true, 'Recherche des sources');
     notify('Collecte en cours · lecture des articles en ligne');
     try {
       const response = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, anime: anime.title.trim() }) });
@@ -1372,7 +1422,7 @@ function App() {
 
   async function analyzeSources() {
     if (!selectedSources.length) return notify('Sélectionnez au moins une source pour raisonner');
-    setBusy(true);
+    setBusy(true, 'Analyse des sources');
     notify('Analyse éditoriale · extraction des tensions et raisonnements');
     try {
       const response = await fetch('/api/analyze', { method: 'POST', signal: AbortSignal.timeout(200_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: selectedSources, anime: anime.title.trim(), durationSeconds: targetDurationSeconds }) });
@@ -1438,7 +1488,7 @@ function App() {
     const epoch = imageEpoch.current;
     const controller = new AbortController();
     let audioContext;
-    setBusy(true);
+    setBusy(true, 'Génération de la voix off');
     setVoiceValidated(false);
     setImagesValidated(false);
     setVoiceReady(false);
@@ -1591,7 +1641,7 @@ function App() {
   }
 
   async function prepareMontage() {
-    setBusy(true);
+    setBusy(true, 'Préparation du montage');
     try { await fetch('/api/render', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scenes: scenesForApi(), script }) }); } catch {}
     setStage('montage');
     setBusy(false);
@@ -1753,6 +1803,9 @@ function App() {
     if (!targets.length) { setImageSearchDone(true); return; }
     setImagesValidated(false);
     const epoch = imageEpoch.current;
+    const action = { id: `action-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, label: 'Recherche des images', status: 'running', startedAt: new Date().toISOString() };
+    try { window.localStorage.setItem(ACTIVE_ACTION_STORAGE_KEY, JSON.stringify(action)); } catch {}
+    setInterruptedAction(null);
     setImageSearchBusy(true);
     setImageSearchProgress(`Scène 1/${targets.length} · préparation`);
     try {
@@ -1762,6 +1815,10 @@ function App() {
         setImageSearchBusy(false);
         setImageSearchProgress('');
       }
+      try {
+        const savedAction = JSON.parse(window.localStorage.getItem(ACTIVE_ACTION_STORAGE_KEY) || 'null');
+        if (savedAction?.id === action.id) window.localStorage.removeItem(ACTIVE_ACTION_STORAGE_KEY);
+      } catch {}
     }
   }
 
@@ -2386,7 +2443,7 @@ function App() {
     if (sourceRefreshLock.current === requestEpoch) return;
     sourceRefreshLock.current = requestEpoch;
     if (background) setSourceRefreshing(true);
-    else setBusy(true);
+    else setBusy(true, 'Recherche des suggestions');
     try {
       const response = await fetch('/api/search', {
         method: 'POST', signal: AbortSignal.timeout(45_000),
@@ -2475,7 +2532,7 @@ function App() {
     const epoch = imageEpoch.current;
     if (!source) return notify('Choisissez une réflexion pour générer le script.');
     setEditorialTheme('');
-    setBusy(true);
+    setBusy(true, 'Génération du script');
     try {
       const analysisResponse = await fetch('/api/analyze', { method: 'POST', signal: AbortSignal.timeout(200_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: [source], prompt: promptText, anime: '', contentMode: 'general', durationSeconds }) });
       if (!analysisResponse.ok) {
@@ -2526,7 +2583,7 @@ function App() {
     setSelectedIds(new Set());
     setArticleImages([]);
     setArticleContext('');
-    setBusy(true);
+    setBusy(true, 'Génération du script');
     notify('Génération d’une réflexion originale · constat, cause, principe, méthode, limites et défi final');
     try {
       const response = await fetch('/api/analyze', {
@@ -2578,7 +2635,7 @@ function App() {
     setSelectedIds(new Set());
     setArticleImages([]);
     setArticleContext('');
-    setBusy(true);
+    setBusy(true, 'Génération du script');
     try {
       const response = await fetch('/api/analyze', {
         method: 'POST', signal: AbortSignal.timeout(200_000),
@@ -2723,10 +2780,11 @@ function App() {
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions">{!historyProjectOpen && <><button type="button" className="back-link" onClick={() => setView('crm')}><Icon name="arrow" size={15}/> Suggestions</button><button type="button" className="back-link" onClick={() => navigateTo('history')}><Icon name="clock" size={15}/> Historique <span>{archivedHistory.length}</span></button><button type="button" className="back-link" onClick={() => navigateTo('settings')}><Icon name="gear" size={15}/> Paramètres</button></>}<span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
     <main className="wizard-main">
       {historyProjectOpen && <button type="button" className="history-project-return" onClick={returnToHistory}>&lt; Retour</button>}
+      {interruptedAction && <p className="step-note task-interrupted-notice" role="status">« {interruptedAction.label} » avait été lancée avant la fermeture. Son résultat n’a pas pu être confirmé par l’application; vérifiez l’étape et relancez le bouton correspondant si nécessaire.</p>}
       {projectReady && <div className="production-sheet">
         <section id="production-step-script" className={`wizard-step ${wizardStep === 'script' ? 'step-current' : ''}`}>
           <p className="step-intro">Écrivez votre script, puis validez-le pour préparer la voix off.</p>
-          {!scriptReady && <section className="prompt-duration-panel"><label className="prompt-field"><textarea id="script-prompt" aria-label="Prompt du script" value={promptDraft} onChange={(event) => setPromptDraft(event.target.value)} disabled={busy || renderingVideo} placeholder="Écrivez le thème ou les instructions de votre script…" rows={5} /></label><div className="script-actions prompt-actions"><button type="button" className="secondary-action clear-action" onClick={clearHomeProject} disabled={busy || renderingVideo}>Vider</button><button type="button" className="main-action" onClick={generatePendingPrompt} disabled={busy || renderingVideo || !promptDraft.trim()}>Générer le script <Icon name="arrow" size={15}/></button></div></section>}
+          {!scriptReady && <section className="prompt-duration-panel"><label className="prompt-field"><textarea id="script-prompt" aria-label="Prompt du script" value={promptDraft} onChange={(event) => setPromptDraft(event.target.value)} disabled={busy || renderingVideo} placeholder="Écrivez le thème ou les instructions de votre script…" rows={5} /></label><div className="script-actions prompt-actions"><button type="button" className="secondary-action clear-action" onClick={clearHomeProject} disabled={busy || renderingVideo}>Vider</button><button type="button" className="main-action" onClick={generatePendingPrompt} disabled={busy || renderingVideo || !promptDraft.trim()} aria-busy={busy && busyAction?.label === 'Génération du script'}>{busy && busyAction?.label === 'Génération du script' ? 'Génération du script…' : interruptedAction?.label === 'Génération du script' ? 'Relancer la génération du script' : 'Générer le script'} <Icon name="arrow" size={15}/></button></div></section>}
           {scriptReady && <><textarea className="wizard-script" aria-label="Script vidéo" placeholder="Écrivez ou collez votre script ici…" value={script} onChange={(event) => editScript(event.target.value)} disabled={busy || renderingVideo}/><div className="script-actions"><button type="button" className="secondary-action clear-action" disabled={busy || renderingVideo || !script.trim()} onClick={() => editScript('')}>Vider</button><button type="button" className="main-action" disabled={busy || renderingVideo} onClick={validateScript}>Valider le script et continuer <Icon name="arrow"/></button></div></>}
         </section>
         {scriptValidated && <section id="production-step-voice" className={`wizard-step ${wizardStep === 'voice' ? 'step-current' : ''}`}>
@@ -2734,7 +2792,7 @@ function App() {
           <p className="step-intro">La durée audio réelle est mesurée. Si le débit vocal est rapide, le texte est complété et resynthétisé ; le rendu reste bloqué tant que la voix ne couvre pas au moins {targetDurationSeconds - 10} secondes. Les petits blancs sont raccourcis prudemment sans couper les mots.</p>
           {!scriptReady && <p className="step-note">Générez d’abord le script à l’étape 1.</p>}
           <div className="voice-settings-panel"><div className="duration-picker"><label htmlFor="target-video-duration">Durée cible de la vidéo</label><select id="target-video-duration" value={targetDurationSeconds} disabled={busy || renderingVideo || scriptReady} onChange={(event) => setTargetDurationSeconds(Number(event.target.value))}>{VIDEO_DURATION_OPTIONS.map((seconds) => <option value={seconds} key={seconds}>{formatVideoDuration(seconds)}</option>)}</select><p>Durée choisie avant la génération du script : {formatVideoDuration(targetDurationSeconds)}. La voix off devra couvrir au moins {targetDurationSeconds - 10} secondes ; le texte sera complété et l’audio mesuré avant d’autoriser le rendu.</p></div>
-          <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={selectedVoiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{VOICE_PROVIDER_OPTIONS.map((option) => { const groqVoice = option.id.startsWith('groq-orpheus-') ? option.id.split('-').at(-1) : ''; const femaleGroqVoice = ['autumn', 'diana', 'hannah'].includes(groqVoice); const disabled = groqVoice && (!providers.groq || (philosophyMode && femaleGroqVoice)); const suffix = groqVoice && !providers.groq ? ' · clé GROQ_API_KEY requise' : philosophyMode && femaleGroqVoice ? ' · indisponible en philosophie' : ''; return <option value={option.id} key={option.id} disabled={Boolean(disabled)}>{option.id === 'gemini' && philosophyMode ? 'Gemini TTS (Puck · upbeat)' : option.label}{suffix}</option>; })}</select></label><button className="voice-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying ? 'pause' : 'play'}/> {voicePlaying ? 'Pause' : voicePaused ? 'Reprendre' : 'Écouter'}</button><span>Anglais · {wordCount} mots</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onLoadedMetadata={(event) => setVoiceDuration(Number(event.currentTarget.duration) || 0)} onTimeUpdate={(event) => setVoicePosition(Number(event.currentTarget.currentTime) || 0)} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); setVoicePosition(0); }} preload="auto" /></div></div><div className="inline-task-log" aria-live="polite">{taskLogs.filter((task) => task.label === 'Traitement de la demande').slice(0, 1).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : 'Terminé'}</small></div>)}</div>{voiceReady && <div className="voice-timeline" aria-label="Lecteur audio de la voix off"><input type="range" min="0" max={voiceDuration || voiceTimeline.at(-1)?.end || 1} step="0.01" value={Math.min(voicePosition, voiceDuration || voiceTimeline.at(-1)?.end || 1)} onChange={(event) => { const next = Number(event.target.value); setVoicePosition(next); if (voiceAudioRef.current) voiceAudioRef.current.currentTime = next; }} aria-label="Position de lecture de la voix off"/><span className="voice-timeline-time">{voicePosition.toFixed(1)} s / {(voiceDuration || voiceTimeline.at(-1)?.end || 0).toFixed(1)} s</span></div>}
+          <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={selectedVoiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{VOICE_PROVIDER_OPTIONS.map((option) => { const groqVoice = option.id.startsWith('groq-orpheus-') ? option.id.split('-').at(-1) : ''; const femaleGroqVoice = ['autumn', 'diana', 'hannah'].includes(groqVoice); const disabled = groqVoice && (!providers.groq || (philosophyMode && femaleGroqVoice)); const suffix = groqVoice && !providers.groq ? ' · clé GROQ_API_KEY requise' : philosophyMode && femaleGroqVoice ? ' · indisponible en philosophie' : ''; return <option value={option.id} key={option.id} disabled={Boolean(disabled)}>{option.id === 'gemini' && philosophyMode ? 'Gemini TTS (Puck · upbeat)' : option.label}{suffix}</option>; })}</select></label><button className="voice-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <><button className="voice-control" onClick={toggleVoicePlayback}><Icon name={voicePlaying ? 'pause' : 'play'}/> {voicePlaying ? 'Pause' : voicePaused ? 'Reprendre' : 'Écouter'}</button><span>Anglais · {wordCount} mots</span></>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onLoadedMetadata={(event) => setVoiceDuration(Number(event.currentTarget.duration) || 0)} onTimeUpdate={(event) => setVoicePosition(Number(event.currentTarget.currentTime) || 0)} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); setVoicePosition(0); }} preload="auto" /></div></div><div className="inline-task-log" aria-live="polite">{taskLogs.filter((task) => task.label === 'Traitement de la demande').slice(0, 1).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.details?.actionLabel || task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'error' ? 'À vérifier' : 'Terminé'}</small>{task.details?.message && <small>{task.details.message}</small>}</div>)}</div>{voiceReady && <div className="voice-timeline" aria-label="Lecteur audio de la voix off"><input type="range" min="0" max={voiceDuration || voiceTimeline.at(-1)?.end || 1} step="0.01" value={Math.min(voicePosition, voiceDuration || voiceTimeline.at(-1)?.end || 1)} onChange={(event) => { const next = Number(event.target.value); setVoicePosition(next); if (voiceAudioRef.current) voiceAudioRef.current.currentTime = next; }} aria-label="Position de lecture de la voix off"/><span className="voice-timeline-time">{voicePosition.toFixed(1)} s / {(voiceDuration || voiceTimeline.at(-1)?.end || 0).toFixed(1)} s</span></div>}
           {philosophyMode && <p className="step-note">Google TTS reste disponible mais ne garantit pas un timbre masculin. Pour un timbre masculin, choisissez Gemini (Puck), Aura-2 (Zeus) ou Groq Orpheus (Austin, Daniel ou Troy) ; les voix Groq féminines restent réservées aux autres profils. Orpheus applique un style chaleureux et assuré, mais n’offre pas les mêmes contrôles fins que Gemini. Automatique essaie Gemini, puis Aura-2, puis Orpheus. Le script reste original, sans imitation de voix réelle.</p>}
           {voiceReady && <button className="main-action" onClick={validateVoice} disabled={busy}>Valider la voix et continuer <Icon name="arrow"/></button>}
         </section>}
