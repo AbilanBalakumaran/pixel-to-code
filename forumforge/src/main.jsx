@@ -417,6 +417,7 @@ function App() {
   const [taskLogs, setTaskLogs] = useState([]);
   const [historyVideoUrls, setHistoryVideoUrls] = useState({});
   const isGeneralMode = true;
+  const archivedHistory = generationHistory.filter((entry) => entry.hasVideo === true);
   const philosophyMode = isPhilosophyProject({ contentMode, editorialTheme });
   const requiredVoiceProfile = philosophyMode ? PHILOSOPHY_VOICE_PROFILE : 'standard';
   const selectedVoiceProvider = effectiveVoiceProvider({ contentMode, editorialTheme }, voiceProvider);
@@ -765,7 +766,7 @@ function App() {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, editorialTheme, contentMode, scenes: scenes.map(safeSceneVideo), stage, anime, animeManuallySelected: animeManuallySelected.current, scriptReady, targetDurationSeconds, voiceProvider, generationHistory: generationHistory.slice(0, 15), imageUseHistory, musicVolume }));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, editorialTheme, contentMode, scenes: scenes.map(safeSceneVideo), stage, anime, animeManuallySelected: animeManuallySelected.current, scriptReady, targetDurationSeconds, voiceProvider, generationHistory: archivedHistory.slice(0, 15), imageUseHistory, musicVolume }));
     } catch {
       // Le studio reste utilisable même si le navigateur bloque le stockage local.
     }
@@ -2499,7 +2500,7 @@ function App() {
         {!taskLogs.length ? <section className="logs-empty"><Icon name="activity" size={28}/><h2>Aucune tâche récente</h2><p>Les tâches apparaîtront ici lorsqu’une recherche ou une génération sera lancée.</p></section> : <section className="settings-activity-list" aria-label="Activité récente">{taskLogs.map((task) => <article className="settings-activity-entry" key={task.id}><div className="settings-activity-top"><Icon name="activity" size={17}/><div><strong>{task.label}</strong><time dateTime={task.at}>{task.at ? new Date(task.at).toLocaleString('fr-FR') : 'Date inconnue'}</time></div><span className={`settings-task-status task-${task.status}`}>{task.status === 'running' ? 'En cours' : task.status === 'completed' ? 'Terminé' : task.status === 'failed' ? 'Échec' : task.status}</span></div>{task.details && Object.keys(task.details).length > 0 && <pre>{JSON.stringify(task.details, null, 2)}</pre>}</article>)}</section>}
       </> : <>
         <div className="settings-detail-heading"><h1>Données locales</h1><p>Cette vue affiche les volumes de projets, contacts et journaux conservés dans ce navigateur. Elle ne modifie ni n’efface vos données.</p></div>
-        <section className="settings-data-grid" aria-label="Résumé des données locales"><article><Icon name="clock" size={19}/><strong>{generationHistory.length}</strong><span>projets dans l’historique</span></article><article><Icon name="users" size={19}/><strong>{crmContacts.length}</strong><span>contacts dans les suggestions</span></article><article><Icon name="list" size={19}/><strong>{debugLogs.length + taskLogs.length}</strong><span>éléments de journalisation</span></article></section>
+        <section className="settings-data-grid" aria-label="Résumé des données locales"><article><Icon name="clock" size={19}/><strong>{archivedHistory.length}</strong><span>projets dans l’historique</span></article><article><Icon name="users" size={19}/><strong>{crmContacts.length}</strong><span>contacts dans les suggestions</span></article><article><Icon name="list" size={19}/><strong>{debugLogs.length + taskLogs.length}</strong><span>éléments de journalisation</span></article></section>
       </>}
     </main>
     {toast && <div className="toast">{toast}</div>}
@@ -2509,8 +2510,8 @@ function App() {
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><button type="button" className="back-link" onClick={() => navigateTo('studio')}>← Accueil</button></header>
     <main className="history-page">
       <div className="history-page-heading"><p>Tes générations précédentes, gardées dans ce navigateur (pas besoin de tout stocker sur ton téléphone).</p></div>
-      {!generationHistory.length ? <p className="history-empty-message">Aucune génération sauvegardée pour l'instant.</p> : <section className="history-project-grid" aria-label="Projets archivés">
-        {generationHistory.map((entry) => {
+      {!archivedHistory.length ? <p className="history-empty-message">Aucun rendu MP4 sauvegardé pour l'instant.</p> : <section className="history-project-grid" aria-label="Projets archivés">
+        {archivedHistory.map((entry) => {
           const snapshot = readProjectSnapshot(entry);
           const date = entry.createdAt ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.createdAt)) : 'Date inconnue';
           const progress = [snapshot.scriptReady, snapshot.voiceValidated, snapshot.imagesValidated, Boolean(entry.hasVideo)].filter(Boolean).length;
@@ -2546,7 +2547,7 @@ function App() {
 
   return <div className={`wizard-shell workspace-shell ${historyProjectOpen ? 'history-project-workspace' : ''}`}>
     <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions">{!historyProjectOpen && <><button type="button" className="back-link" onClick={() => setView('crm')}><Icon name="arrow" size={15}/> Suggestions</button><button type="button" className="back-link" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}><Icon name="clock" size={15}/> Historique <span>{generationHistory.length}</span></button><button type="button" className="back-link" onClick={() => navigateTo('settings')}><Icon name="gear" size={15}/> Paramètres</button></>}<span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions">{!historyProjectOpen && <><button type="button" className="back-link" onClick={() => setView('crm')}><Icon name="arrow" size={15}/> Suggestions</button><button type="button" className="back-link" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}><Icon name="clock" size={15}/> Historique <span>{archivedHistory.length}</span></button><button type="button" className="back-link" onClick={() => navigateTo('settings')}><Icon name="gear" size={15}/> Paramètres</button></>}<span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
     <main className="wizard-main">
       {historyProjectOpen && <button type="button" className="history-project-return" onClick={() => { setHistoryProjectOpen(false); setView('history'); }}>&lt; Retour</button>}
       {projectReady && <div className="production-sheet">
