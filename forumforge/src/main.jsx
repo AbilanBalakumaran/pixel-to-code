@@ -268,18 +268,18 @@ function ThemeLibrary({ onSelect }) {
   </div>;
 }
 
-function YoutubePublishKit({ kit, videoTitle, onChooseTitle, onCopy, onRetry, thumbnailImages, thumbnailSources, thumbnailFrameIndex, onChooseFrame, thumbnailUrl, thumbnailBusy }) {
+function YoutubePublishKit({ kit, videoTitle, onChooseTitle, onCopy, onRetry, thumbnailImages, thumbnailSources, thumbnailFrameIndex, onChooseFrame, thumbnailUrl, thumbnailBusy, readOnly = false }) {
   const titles = kit.titles.length ? kit.titles : videoTitle ? [videoTitle] : [];
   return <section className="youtube-publish-kit" aria-label="Éléments de publication YouTube">
     <div className="youtube-publish-heading"><div><span className="kicker">APRÈS LE RENDU · YOUTUBE</span><h3>Votre kit de publication</h3><p>Titres, description SEO, tags et miniature prêts à copier ou télécharger.</p></div>{kit.status === 'loading' && <span className="publish-status">Préparation…</span>}</div>
-    {kit.status === 'error' && <div className="publish-error" role="status"><span>{kit.error}</span><button type="button" onClick={onRetry}>Réessayer la fiche</button></div>}
+    {kit.status === 'error' && <div className="publish-error" role="status"><span>{kit.error}</span>{!readOnly && <button type="button" onClick={onRetry}>Réessayer la fiche</button>}</div>}
     <div className="publish-block"><div className="publish-block-heading"><b>Plusieurs titres vidéo</b><small>Clique sur un titre pour le copier et l’utiliser sur la miniature.</small></div><div className="publish-title-list">{titles.map((title, index) => <button type="button" className={`publish-title-option ${title === videoTitle ? 'is-selected' : ''}`} key={`${title}-${index}`} onClick={() => onChooseTitle(title)}><span><small>TITRE {String(index + 1).padStart(2, '0')}</small><strong>{title}</strong></span><span className="publish-copy-label">Copier</span></button>)}</div></div>
     <div className="publish-block"><div className="publish-block-heading"><b>Description orientée SEO</b><button type="button" className="publish-copy-button" onClick={() => onCopy(kit.description, 'Description')} disabled={!kit.description}>Copier la description</button></div>{kit.description ? <textarea className="publish-description" aria-label="Description SEO à copier" readOnly value={kit.description} onClick={() => onCopy(kit.description, 'Description')} /> : <p className="publish-placeholder">La description apparaîtra ici après la génération de la fiche.</p>}</div>
     <div className="publish-block"><div className="publish-block-heading"><b>Tags YouTube <small>· {kit.tags.length} tags · {kit.tags.join(', ').length}/500 caractères</small></b><button type="button" className="publish-copy-button" onClick={() => onCopy(kit.tags.join(', '), 'Tags')} disabled={!kit.tags.length}>Tout copier</button></div>{kit.tags.length ? <div className="publish-tag-list">{kit.tags.map((tag) => <button type="button" className="publish-tag" key={tag} onClick={() => onCopy(tag, 'Tag')} title="Cliquer pour copier ce tag">{tag} <span>Copier</span></button>)}</div> : <p className="publish-placeholder">Les tags apparaîtront ici après la génération de la fiche.</p>}</div>
     <div className="publish-block publish-thumbnail-block">
       <div className="publish-block-heading"><b>Miniature YouTube · style cinématique</b><small>Image choisie parmi les clips Sakugabooru associés aux scènes les plus proches du thème.</small></div>
       {thumbnailUrl ? <img className="publish-thumbnail-preview" src={thumbnailUrl} alt={`Miniature YouTube : ${videoTitle}`} /> : <div className="publish-thumbnail-placeholder">{thumbnailBusy ? 'Recherche d’une image Sakugabooru représentative…' : thumbnailImages.length ? 'Préparation de l’aperçu…' : 'Les images Sakugabooru sont en cours d’extraction…'}</div>}
-      {thumbnailImages.length > 1 && <div className="publish-frame-choices" aria-label="Choisir l’image Sakugabooru de la miniature">{thumbnailImages.map((frame, index) => {
+      {!readOnly && thumbnailImages.length > 1 && <div className="publish-frame-choices" aria-label="Choisir l’image Sakugabooru de la miniature">{thumbnailImages.map((frame, index) => {
         const source = thumbnailSources?.[index];
         return <button type="button" key={source?.sceneId || index} className={thumbnailFrameIndex === index ? 'is-selected' : ''} onClick={() => onChooseFrame(index)} aria-label={`Choisir l’image ${index + 1} : ${source?.sceneTitle || 'scène Sakugabooru'}`} aria-pressed={thumbnailFrameIndex === index}><img src={frame} alt="" /><span>{source?.sceneTitle || `Image ${index + 1}`}</span></button>;
       })}</div>}
@@ -288,6 +288,25 @@ function YoutubePublishKit({ kit, videoTitle, onChooseTitle, onCopy, onRetry, th
       {thumbnailUrl && <a className="publish-download-button" href={thumbnailUrl} download="forumforge-miniature-youtube.png">Télécharger la miniature PNG</a>}
     </div>
   </section>;
+}
+
+function HistoryRenderView({ entry, snapshot, videoUrl, videoTitle, youtubeKit, thumbnailImages, thumbnailSources, thumbnailFrameIndex, thumbnailUrl, thumbnailBusy, onCopy, onBack }) {
+  const date = entry?.createdAt ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.createdAt)) : 'Date inconnue';
+  const scenes = Array.isArray(snapshot?.scenes) ? snapshot.scenes : [];
+  return <div className="wizard-shell workspace-shell history-readonly-workspace">
+    <AppNavigation view="history" onNavigate={() => onBack()}/><SplashScreen visible={false}/>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><button type="button" className="back-link" onClick={onBack}><Icon name="arrow" size={15}/> Historique</button></header>
+    <main className="history-render-page">
+      <button type="button" className="history-back-button" onClick={onBack}>← Retour à l’historique</button>
+      <div className="history-render-heading"><span className="kicker">RENDU ARCHIVÉ · {date}</span><h1>{entry?.editorialThemeTitle || entry?.sourceTitle || videoTitle || 'Projet vidéo'}</h1><p>{videoTitle || entry?.suggestedTitle || 'Rendu vidéo'} · fiche en lecture seule</p></div>
+      {!videoUrl ? <section className="history-render-empty"><h2>Rendu MP4 indisponible</h2><p>Ce projet historique ne contient pas de fichier vidéo récupérable dans ce navigateur.</p></section> : <>
+        <section className="history-render-video-block" aria-label="Vidéo MP4 archivée"><video className="final-video" controls playsInline src={videoUrl}/><a className="main-action" href={videoUrl} download={`forumforge-${entry?.id || 'rendu'}.mp4`}><Icon name="download"/> Télécharger le MP4</a></section>
+        <section className="history-captions" aria-label="Légendes et correspondance des scènes"><div className="history-section-heading"><span className="kicker">LÉGENDES</span><h2>Correspondance du rendu</h2></div>{scenes.length ? scenes.map((scene, index) => <article className="history-caption" key={scene.id || index}><span>{String(scene.id || index + 1).padStart(2, '0')}</span><div><b>{scene.title || `Plan ${index + 1}`}</b><p>{scene.narration || scene.description || 'Légende non disponible.'}</p></div><small>{Number(scene.seconds || 0).toFixed(2)} s</small></article>) : <p className="publish-placeholder">Les légendes de ce projet ne sont pas disponibles.</p>}</section>
+        <YoutubePublishKit kit={youtubeKit} videoTitle={videoTitle} onChooseTitle={(title) => onCopy(title, 'Titre')} onCopy={onCopy} onRetry={() => {}} thumbnailImages={thumbnailImages} thumbnailFrameIndex={thumbnailFrameIndex} thumbnailSources={thumbnailSources} onChooseFrame={() => {}} thumbnailUrl={thumbnailUrl} thumbnailBusy={thumbnailBusy} readOnly />
+      </>}
+    </main>
+    {/** Toasts remain owned by the main application and are not needed for a read-only view. */}
+  </div>;
 }
 
 function App() {
@@ -354,6 +373,7 @@ function App() {
   const [view, setView] = useState('studio');
   const [settingsSection, setSettingsSection] = useState('');
   const [historyProjectOpen, setHistoryProjectOpen] = useState(false);
+  const [historyReadOnly, setHistoryReadOnly] = useState(false);
   const [crmContacts, setCrmContacts] = useState([]);
   const [crmLoaded, setCrmLoaded] = useState(false);
   const [showSplash, setShowSplash] = useState(() => {
@@ -560,6 +580,7 @@ function App() {
       return undefined;
     }
     if (!thumbnailImages.length) {
+      if (historyReadOnly && thumbnailFiles.pngUrl) return undefined;
       setThumbnailFiles({ svgUrl: '', pngUrl: '' });
       return undefined;
     }
@@ -597,6 +618,7 @@ function App() {
         if (!pngBlob) throw new Error('Export PNG de la miniature impossible.');
         const pngUrl = URL.createObjectURL(pngBlob);
         objectUrls.push(pngUrl);
+        if (activeGenerationId.current) void saveVideoArchive(`thumbnail:${activeGenerationId.current}`, pngBlob).catch(() => {});
         if (!cancelled) setThumbnailFiles({ svgUrl, pngUrl });
       } catch (error) {
         if (!cancelled) console.warn('[thumbnail]', error);
@@ -609,13 +631,14 @@ function App() {
       cancelled = true;
       objectUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [thumbnailFrameIndex, thumbnailImages, videoTitle, videoUrl]);
+  }, [historyReadOnly, thumbnailFiles.pngUrl, thumbnailFrameIndex, thumbnailImages, videoTitle, videoUrl]);
 
   useEffect(() => {
     if (!videoUrl) {
       setYoutubeKit({ status: 'idle', titles: [], description: '', tags: [], error: '' });
       return undefined;
     }
+    if (historyReadOnly) return undefined;
     const controller = new AbortController();
     let cancelled = false;
     setYoutubeKit({ status: 'loading', titles: [], description: '', tags: [], error: '' });
@@ -641,7 +664,7 @@ function App() {
       setYoutubeKit({ status: 'error', titles: [videoTitle || analysis.suggestedTitle || fallbackVideoTitle(anime.title)], description: '', tags: [], error: error.message || 'La fiche YouTube n’a pas pu être générée.' });
     });
     return () => { cancelled = true; controller.abort(); };
-  }, [videoUrl, publicationRetry]);
+  }, [historyReadOnly, videoUrl, publicationRetry]);
 
   useEffect(() => {
     try {
@@ -755,6 +778,7 @@ function App() {
       query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, scriptReady, scriptValidated,
       anime, contentMode, editorialTheme, targetDurationSeconds, stage, wizardStep, voiceReady, voiceValidated, voiceTimeline,
       voicedScript, voiceArchiveSaved, voiceProvider, imagesValidated, imageSearchDone, scenes, videoTitle,
+      youtubeKit, thumbnailSources, thumbnailFrameIndex,
       renderedMusicVolume, musicVolume: renderMusicVolume, voiceProfile: generatedVoiceProfile,
     });
     setGenerationHistory((current) => {
@@ -764,7 +788,7 @@ function App() {
       updated[index] = { ...updated[index], snapshot };
       return updated;
     });
-  }, [generatedVoiceProfile, renderMusicVolume, analysis, anime, articleContext, articleImages, contentMode, editorialTheme, hydrated, imageSearchDone, imagesValidated, musicVolume, query, renderedMusicVolume, scenes, script, scriptReady, scriptValidated, selectedIds, sources, stage, targetDurationSeconds, videoTitle, voiceArchiveSaved, voiceProvider, voiceReady, voiceTimeline, voiceValidated, voicedScript, wizardStep]);
+  }, [generatedVoiceProfile, renderMusicVolume, analysis, anime, articleContext, articleImages, contentMode, editorialTheme, hydrated, imageSearchDone, imagesValidated, musicVolume, query, renderedMusicVolume, scenes, script, scriptReady, scriptValidated, selectedIds, sources, stage, targetDurationSeconds, thumbnailFrameIndex, thumbnailSources, videoTitle, voiceArchiveSaved, voiceProvider, voiceReady, voiceTimeline, voiceValidated, voicedScript, wizardStep, youtubeKit]);
 
   function notify(message) {
     setToast(message);
@@ -925,9 +949,11 @@ function App() {
     for (const url of [voiceAudioUrl, videoUrl, ...Object.values(historyVideoUrls)]) {
       if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
     }
+    if (thumbnailFiles.pngUrl?.startsWith('blob:')) URL.revokeObjectURL(thumbnailFiles.pngUrl);
     activeGenerationId.current = '';
     animeManuallySelected.current = false;
     setHistoryProjectOpen(false);
+    setHistoryReadOnly(false);
     setAnime(EMPTY_ANIME);
     setContentMode('general');
     setQuery('');
@@ -2120,11 +2146,13 @@ function App() {
     setReplacingSceneIds(new Set());
     let voiceBlob = null;
     let videoBlob = null;
+    let thumbnailBlob = null;
     const savedVersions = Array.isArray(entry.renderVersions) ? entry.renderVersions.filter((version) => version?.status === 'completed' && version.id) : [];
     const versionBlobs = await Promise.all(savedVersions.map(async (version) => [version.id, await loadVideoArchive(version.id).catch(() => null)]));
-    [voiceBlob, videoBlob] = await Promise.all([
+    [voiceBlob, videoBlob, thumbnailBlob] = await Promise.all([
       !refreshPhilosophyMedia && snapshot.voiceArchiveSaved ? loadVoiceArchive(entry.id).catch(() => null) : Promise.resolve(null),
       !refreshPhilosophyMedia && entry.hasVideo ? (savedVersions.length ? loadVideoArchive(savedVersions[0].id).catch(() => null) : loadVideoArchive(entry.id).catch(() => null)) : Promise.resolve(null),
+      !refreshPhilosophyMedia && entry.hasVideo ? loadVideoArchive(`thumbnail:${entry.id}`).catch(() => null) : Promise.resolve(null),
     ]);
     if (restoreEpoch !== imageEpoch.current) return;
     activeGenerationId.current = entry.id;
@@ -2171,6 +2199,12 @@ function App() {
     if (videoBlob?.size) setRenderedVideo(videoBlob, restoredVideoUrl); else setVideoUrl('');
     const restoredTitle = snapshot.videoTitle || entry.videoTitle || entry.suggestedTitle || fallbackVideoTitle(animeTitle);
     setVideoTitle(restoredTitle);
+    setYoutubeKit(snapshot.youtubeKit || { status: 'idle', titles: [], description: '', tags: [], error: '' });
+    setThumbnailSources(snapshot.thumbnailSources || []);
+    setThumbnailFrameIndex(Number(snapshot.thumbnailFrameIndex) || 0);
+    if (thumbnailFiles.pngUrl?.startsWith('blob:')) URL.revokeObjectURL(thumbnailFiles.pngUrl);
+    if (thumbnailBlob?.size) setThumbnailFiles({ svgUrl: '', pngUrl: URL.createObjectURL(thumbnailBlob) });
+    else setThumbnailFiles({ svgUrl: '', pngUrl: '' });
     setThumbnailImages([]);
     setRenderedMusicVolume(snapshot.renderedMusicVolume);
     setMusicVolume(snapshot.musicVolume);
@@ -2178,6 +2212,7 @@ function App() {
     const restoredStep = refreshPhilosophyMedia ? (snapshot.scriptValidated ? 'voice' : 'script') : snapshot.wizardStep || 'script';
     setWizardStep(restoredStep);
     setHistoryProjectOpen(true);
+    setHistoryReadOnly(true);
     setView('history');
     requestAnimationFrame(() => document.getElementById(`production-step-${restoredStep}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     if (refreshPhilosophyMedia) notify('Ancien projet philosophie restauré. Régénérez la voix du profil philosophie et les plans liés au texte ; les anciennes pistes restent dans l’archive mais ne sont pas réutilisées.');
@@ -2479,17 +2514,35 @@ function App() {
           const snapshot = readProjectSnapshot(entry);
           const date = entry.createdAt ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.createdAt)) : 'Date inconnue';
           const progress = [snapshot.scriptReady, snapshot.voiceValidated, snapshot.imagesValidated, Boolean(entry.hasVideo)].filter(Boolean).length;
-          return <button type="button" className="history-project" key={entry.id} onClick={() => void restoreGeneration(entry)}>
+          return <button type="button" className="history-project" key={entry.id} disabled={!entry.hasVideo} onClick={() => entry.hasVideo && void restoreGeneration(entry)}>
             <span className="history-project-date">{date}</span><strong>{entry.editorialThemeTitle || entry.sourceTitle || 'Projet vidéo'}</strong>
             <span className="history-project-theme">PHILOSOPHIE · DÉVELOPPEMENT PERSONNEL</span>
             <span className="history-project-meta">{progress}/4 étapes · {entry.hasVideo ? 'vidéo complète' : entry.renderJob ? `rendu ${entry.renderJob.status === 'failed' ? 'échoué' : 'en cours'}` : 'rendu incomplet'}</span>
-            <span className="history-project-open">Ouvrir le projet <Icon name="arrow" size={14}/></span>
+            <span className="history-project-open">{entry.hasVideo ? 'Voir le rendu' : 'Disponible après le rendu MP4'} {entry.hasVideo && <Icon name="arrow" size={14}/>}</span>
           </button>;
         })}
       </section>}
     </main>
     {toast && <div className="toast">{toast}</div>}
   </div>;
+
+  if (historyProjectOpen && historyReadOnly) {
+    const historyEntry = generationHistory.find((entry) => entry.id === activeGenerationId.current) || {};
+    return <HistoryRenderView
+      entry={historyEntry}
+      snapshot={readProjectSnapshot(historyEntry)}
+      videoUrl={videoUrl}
+      videoTitle={videoTitle}
+      youtubeKit={youtubeKit}
+      thumbnailImages={thumbnailImages}
+      thumbnailSources={thumbnailSources}
+      thumbnailFrameIndex={thumbnailFrameIndex}
+      thumbnailUrl={thumbnailFiles.pngUrl}
+      thumbnailBusy={thumbnailBusy}
+      onCopy={copyPublicationText}
+      onBack={() => { setHistoryProjectOpen(false); setHistoryReadOnly(false); setView('history'); }}
+    />;
+  }
 
   return <div className={`wizard-shell workspace-shell ${historyProjectOpen ? 'history-project-workspace' : ''}`}>
     <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
