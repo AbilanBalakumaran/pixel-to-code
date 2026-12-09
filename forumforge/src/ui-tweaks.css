@@ -485,3 +485,14 @@ body,
   color: #f4cf40;
   font: 600 9px/1.2 var(--mono);
 }
+
+
+.publish-description-copy-area {
+  display: grid;
+  justify-items: start;
+  gap: 9px;
+}
+
+.publish-description-copy-area .publish-description {
+  display: block;
+}
