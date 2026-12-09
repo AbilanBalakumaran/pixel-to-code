@@ -392,3 +392,74 @@ body,
     height: calc(100dvh - var(--mobile-header-height, 50px) - 1px - var(--mobile-nav-height, 40px) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   }
 }
+
+
+/* Shared corner system: cards/panels share one radius, controls another. */
+:root {
+  --app-radius: 14px;
+  --app-control-radius: 10px;
+}
+
+#root :is(
+  .theme-card,
+  .theme-graphic,
+  .wizard-anime,
+  .wizard-step,
+  .visual-card,
+  .history-layout,
+  .history-project,
+  .history-welcome,
+  .logs-empty,
+  .log-entry,
+  .generation-history,
+  .crm-stat,
+  .crm-contact-card,
+  .crm-empty,
+  .crm-form,
+  .crm-search,
+  .article-suggestions-toolbar,
+  .article-suggestion-card,
+  .article-empty-state,
+  .fixed-suggestion-card,
+  .growth-theme-card,
+  .growth-themes,
+  .voice-settings-panel,
+  .voice-card,
+  .voice-timeline,
+  .inline-task-log,
+  .render-versions,
+  .render-task-empty,
+  .history-render-video-block,
+  .history-render-empty,
+  .history-captions,
+  .settings-entry,
+  .settings-logs-panel,
+  .settings-page .logs-list,
+  .settings-data-grid article,
+  .settings-activity-entry,
+  .history-empty-state,
+  .history-empty
+) {
+  border-radius: var(--app-radius);
+}
+
+:where(
+  button,
+  [role="button"],
+  a.main-action,
+  a.secondary-action,
+  .version-download,
+  .download-action,
+  .history-project-return,
+  .settings-submenu-back,
+  input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea
+) {
+  border-radius: var(--app-control-radius);
+}
+
+/* The icon-only bottom navigation had an explicit square-corner override. */
+#root .app-bottom-link {
+  border-radius: var(--app-control-radius);
+}
