@@ -433,7 +433,13 @@ function App() {
   const [publicationRetry, setPublicationRetry] = useState(0);
   const thumbnailRequestId = useRef(0);
   const [renderingVideo, setRenderingVideo] = useState(false);
-  const [asyncRenderJob, setAsyncRenderJob] = useState(null);
+  const [asyncRenderJob, setAsyncRenderJob] = useState(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem('forumforge-async-render-job') || 'null');
+      return saved?.id && saved?.token ? { ...saved, restoredOnOpen: true } : null;
+    } catch { return null; }
+  });
+  const asyncRenderActive = Boolean(asyncRenderJob?.id && !['completed', 'failed'].includes(asyncRenderJob.status));
   const [providers, setProviders] = useState({ tavily: false, gemini: false, groq: false, openai: false, voice: false });
   const [hydrated, setHydrated] = useState(false);
   const [generationHistory, setGenerationHistory] = useState([]);
@@ -770,10 +776,8 @@ function App() {
   }, []);
 
   useEffect(() => {
-    let saved = asyncRenderJob;
-    if (!saved?.id || !saved?.token) { try { saved = JSON.parse(window.localStorage.getItem('forumforge-async-render-job') || 'null'); } catch { saved = null; } }
+    const saved = asyncRenderJob;
     if (!saved?.id || !saved?.token) return undefined;
-    setAsyncRenderJob(saved);
     let stopped = false;
     let finished = false;
     let polling = false;
@@ -785,7 +789,20 @@ function App() {
         const response = await fetch(`/api/render/jobs/${encodeURIComponent(saved.id)}?token=${encodeURIComponent(saved.token)}`);
         const status = await response.json().catch(() => ({}));
         if (!response.ok || stopped) return;
-        setAsyncRenderJob((current) => ({ ...(current || saved), ...status }));
+        if (status.status === 'uploading' && saved.restoredOnOpen) {
+          const error = 'Le transfert d’un média a été interrompu à la fermeture de la PWA. Relancez le rendu en gardant l’application ouverte jusqu’au démarrage serveur.';
+          await fetch(`/api/render/jobs/${encodeURIComponent(saved.id)}?token=${encodeURIComponent(saved.token)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'failed', error }) }).catch(() => null);
+          if (stopped) return;
+          setAsyncRenderJob({ ...saved, status: 'failed', error, restoredOnOpen: false });
+          if (saved.generationId) updateGenerationRender(saved.generationId, saved.versionId, { status: 'failed', error });
+          try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {}
+          addTaskLog('Rendu GitHub · échec', 'error', { jobId: saved.id, message: error }, saved.versionId);
+          notify(error);
+          finished = true;
+          window.clearInterval(timer);
+          return;
+        }
+        setAsyncRenderJob((current) => ({ ...(current || saved), ...status, restoredOnOpen: false }));
         if (saved.generationId) setGenerationHistory((current) => current.map((entry) => entry.id === saved.generationId ? { ...entry, renderJob: { ...(entry.renderJob || {}), id: saved.id, status: status.status, progress: status.progress } } : entry));
         if (status.status === 'completed') {
           const result = await fetch(`/api/render/jobs/${encodeURIComponent(saved.id)}/result?token=${encodeURIComponent(saved.token)}`);
@@ -908,6 +925,7 @@ function App() {
   const isIOSDevice = /iPad|iPhone|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const isHomeScreenApp = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const supportsPushNotifications = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const pushNotificationsReady = supportsPushNotifications && pushSettings.enabled && Boolean(pushSettings.subscriptionId) && Notification.permission === 'granted';
 
   async function activatePushNotifications() {
     setPushSettingsBusy(true);
@@ -977,6 +995,7 @@ function App() {
     if (renderScenes.some((scene) => !scene.videoUrl && !scene.uploadKind)) return notify('Chaque scène doit avoir un clip vidéo public HTTPS ou un média importé.');
     setRenderingVideo(true);
     const versionId = `${activeGenerationId.current || 'render'}:github:${Date.now()}`;
+    let pendingJob = null;
     addTaskLog('Rendu GitHub · préparation', 'running', { message: 'Demande de rendu envoyée au serveur…' }, versionId);
     try {
       const audioResponse = await fetch(voiceAudioUrl);
@@ -988,6 +1007,9 @@ function App() {
       const created = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error([created.error || 'Création du job de rendu impossible.', created.detail].filter(Boolean).join(' '));
       const job = { id: created.jobId, token: created.token, generationId: activeGenerationId.current, versionId, status: created.status, progress: 0 };
+      pendingJob = job;
+      setAsyncRenderJob(job);
+      try { window.localStorage.setItem('forumforge-async-render-job', JSON.stringify(job)); } catch {}
       if (created.status === 'uploading') {
         for (let uploadIndex = 0; uploadIndex < (created.uploads || []).length; uploadIndex += 1) {
           const upload = created.uploads[uploadIndex];
@@ -1018,8 +1040,14 @@ function App() {
       addTaskLog('Rendu GitHub · traitement en arrière-plan', 'running', { jobId: job.id, message: 'Le rendu est lancé. GitHub prépare la vidéo en arrière-plan…' }, versionId);
       notify('Rendu serveur lancé en arrière-plan · vous pouvez fermer cet onglet. Le résultat sera récupéré depuis l’historique.');
     } catch (error) {
-      addTaskLog('Rendu GitHub · échec', 'error', { message: error.message || 'Réessayez.' }, versionId);
-      notify(`Rendu serveur impossible : ${error.message || 'réessayez.'}`);
+      const message = error.message || 'Réessayez.';
+      if (pendingJob?.id) {
+        await fetch(`/api/render/jobs/${encodeURIComponent(pendingJob.id)}?token=${encodeURIComponent(pendingJob.token)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'failed', error: message }) }).catch(() => null);
+        try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {}
+        setAsyncRenderJob({ ...pendingJob, status: 'failed', error: message });
+      }
+      addTaskLog('Rendu GitHub · échec', 'error', { message }, versionId);
+      notify(`Rendu serveur impossible : ${message}`);
     } finally { setRenderingVideo(false); }
   }
 
@@ -2758,8 +2786,8 @@ function App() {
           {philosophyMode && <p className="step-note">{renderMusicVolume > 0 ? 'La musique de fond est de nouveau disponible en philosophie, discrètement sous la voix. Elle boucle automatiquement pour couvrir toute la durée du montage ; son niveau par défaut est de 8 %.' : 'Le volume musical est à zéro ; augmentez-le ci-dessous pour ajouter la musique aux vidéos philosophie.'}</p>}
           <p className="step-intro">La musique est mixée sous la voix, boucle si nécessaire et s’atténue avant la fin de la narration. Le curseur s’applique aux rendus local et GitHub Actions.</p>
           <label className="music-control">Niveau de la musique de fond <span>{Math.round(renderMusicVolume * 100)} %</span><input type="range" min="0" max="20" step="1" value={Math.round(renderMusicVolume * 100)} onChange={(event) => setMusicVolume(Number(event.target.value) / 100)} aria-label="Volume de la musique de fond" /></label>
-          {!videoUrl && <><p className="step-note">Le rendu local continue même si vous changez d’onglet grâce à une horloge d’arrière-plan et à des frames canvas explicites. Pour lancer le rendu sans garder cette page ouverte, utilisez GitHub Actions, exécuté sur un serveur indépendant.</p><button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? `Rendu serveur${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : '…'}` : 'Rendre en arrière-plan · GitHub Actions'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>Rendu local · arrière-plan autorisé</button><div className={`inline-task-log render-task-log ${renderingVideo ? 'is-rendering' : ''}`} role="status" aria-live="polite" aria-label="Journal et état du rendu">{taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).length ? taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'completed' ? 'Terminé' : 'Échec'}</small>{task.details?.message && <small className="render-task-detail">{task.details.message}</small>}</div>) : <div className="render-task-empty"><span className="task-status-dot"/><span>Aucun rendu lancé pour le moment. Son état s’affichera ici dès le clic.</span></div>}{renderingVideo && <p className="render-task-live">Préparation du rendu en cours. Cela peut prendre quelques instants.</p>}{asyncRenderJob?.id && !['completed', 'failed'].includes(asyncRenderJob.status) && <div className="render-task-progress"><progress max="100" value={Math.min(100, Math.max(0, Number(asyncRenderJob.progress) || 0))}/><small>Rendu serveur · {Math.min(100, Math.max(0, Number(asyncRenderJob.progress) || 0))}% effectué</small></div>}</div></>}
-          {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(renderMusicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><YoutubePublishKit kit={youtubeKit} videoTitle={videoTitle} onChooseTitle={chooseVideoTitle} onCopy={copyPublicationText} onRetry={() => setPublicationRetry((value) => value + 1)} thumbnailImages={thumbnailImages} thumbnailFrameIndex={thumbnailFrameIndex} onChooseFrame={setThumbnailFrameIndex} onGenerateThumbnail={() => setThumbnailGenerationRequest((value) => value + 1)} thumbnailSources={thumbnailSources} thumbnailUrl={thumbnailFiles.pngUrl} thumbnailBusy={thumbnailBusy}/><div className="render-versions" aria-label="Versions des rendus"><b>Versions comparables</b>{(generationHistory.find((entry) => entry.id === activeGenerationId.current)?.renderVersions || []).map((version, index) => <div className="render-version" key={version.id}><span>{version.kind === 'github' ? 'GitHub' : 'Local'} · v{index + 1}</span><small>{version.status === 'completed' ? 'Terminée' : version.status === 'running' ? 'En cours…' : 'Échec'}</small>{historyVideoUrls[version.id] && <><video controls src={historyVideoUrls[version.id]} /><a className="version-download" href={historyVideoUrls[version.id]} download={`forumforge-${version.kind}-version-${index + 1}.mp4`}>Télécharger cette version</a></>}</div>)}</div><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a><div className="render-actions"><button type="button" className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? 'Rendu GitHub en cours…' : 'Refaire le rendu · GitHub Actions'} <Icon name="refresh"/></button><button type="button" className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || clipSearchBusy || !videosReady}>{renderingVideo ? 'Rendu local en cours…' : 'Refaire le rendu local'} <Icon name="refresh"/></button></div><div className="inline-task-log" aria-live="polite" aria-label="Tâches des rendus">{taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'completed' ? 'Terminé' : 'Échec'}</small></div>)}</div><p className="step-note">Vous pouvez modifier ou remplacer les extraits, ajuster la musique, puis relancer l’un ou l’autre rendu.</p>
+          {!videoUrl && <><p className="step-note">Pour un rendu qui continue après la fermeture de la PWA, lancez le rendu serveur GitHub Actions. Le rendu local nécessite que l’application reste ouverte et peut être interrompu si vous la fermez.</p>{!pushNotificationsReady && <p className="settings-notification-notice" role="status">Les notifications push ne sont pas actives sur cet appareil. Activez-les pour être averti lorsque le rendu serveur avance ou se termine. <button type="button" className="inline-settings-link" onClick={() => { setView('settings'); setSettingsSection('notifications'); }}>Configurer les notifications</button></p>}<button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} aria-busy={renderingVideo || asyncRenderActive}>{renderingVideo ? 'Préparation du rendu serveur…' : asyncRenderActive ? `Rendu serveur ${asyncRenderJob.status === 'uploading' ? '· envoi des médias' : '· en cours'}${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : ''}` : 'Lancer le rendu serveur · continuer en arrière-plan'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} title="Le rendu local ne continue pas si la PWA est fermée.">Rendu local · garder la PWA ouverte</button><div className={`inline-task-log render-task-log ${renderingVideo || asyncRenderActive ? 'is-rendering' : ''}`} role="status" aria-live="polite" aria-label="Journal et état du rendu">{taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).length ? taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'completed' ? 'Terminé' : 'Échec'}</small>{task.details?.message && <small className="render-task-detail">{task.details.message}</small>}</div>) : <div className="render-task-empty"><span className="task-status-dot"/><span>Aucun rendu lancé pour le moment. Son état s’affichera ici dès le clic.</span></div>}{renderingVideo && <p className="render-task-live">Préparation du rendu en cours. Cela peut prendre quelques instants.</p>}{asyncRenderJob?.id && !['completed', 'failed'].includes(asyncRenderJob.status) && <div className="render-task-progress"><progress max="100" value={Math.min(100, Math.max(0, Number(asyncRenderJob.progress) || 0))}/><small>Rendu serveur · {Math.min(100, Math.max(0, Number(asyncRenderJob.progress) || 0))}% effectué</small></div>}</div></>}
+          {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(renderMusicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><YoutubePublishKit kit={youtubeKit} videoTitle={videoTitle} onChooseTitle={chooseVideoTitle} onCopy={copyPublicationText} onRetry={() => setPublicationRetry((value) => value + 1)} thumbnailImages={thumbnailImages} thumbnailFrameIndex={thumbnailFrameIndex} onChooseFrame={setThumbnailFrameIndex} onGenerateThumbnail={() => setThumbnailGenerationRequest((value) => value + 1)} thumbnailSources={thumbnailSources} thumbnailUrl={thumbnailFiles.pngUrl} thumbnailBusy={thumbnailBusy}/><div className="render-versions" aria-label="Versions des rendus"><b>Versions comparables</b>{(generationHistory.find((entry) => entry.id === activeGenerationId.current)?.renderVersions || []).map((version, index) => <div className="render-version" key={version.id}><span>{version.kind === 'github' ? 'GitHub' : 'Local'} · v{index + 1}</span><small>{version.status === 'completed' ? 'Terminée' : version.status === 'running' ? 'En cours…' : 'Échec'}</small>{historyVideoUrls[version.id] && <><video controls src={historyVideoUrls[version.id]} /><a className="version-download" href={historyVideoUrls[version.id]} download={`forumforge-${version.kind}-version-${index + 1}.mp4`}>Télécharger cette version</a></>}</div>)}</div><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a><div className="render-actions"><button type="button" className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} aria-busy={renderingVideo || asyncRenderActive}>{renderingVideo ? 'Préparation du rendu GitHub…' : asyncRenderActive ? 'Rendu GitHub en cours…' : 'Refaire le rendu · GitHub Actions'} <Icon name="refresh"/></button><button type="button" className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} title="Le rendu local ne continue pas si la PWA est fermée.">{renderingVideo ? 'Rendu local en cours…' : 'Refaire le rendu local'} <Icon name="refresh"/></button></div><div className="inline-task-log" aria-live="polite" aria-label="Tâches des rendus">{taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'completed' ? 'Terminé' : 'Échec'}</small></div>)}</div><p className="step-note">Vous pouvez modifier ou remplacer les extraits, ajuster la musique, puis relancer l’un ou l’autre rendu.</p>
           </> : <p className="step-note">La vidéo finale s’affichera ici après le rendu.</p>}
         </section>}
       </div>}

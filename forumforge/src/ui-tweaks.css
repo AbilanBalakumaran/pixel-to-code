@@ -621,6 +621,16 @@ body,
   color: var(--yellow);
 }
 
+.inline-settings-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--yellow);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 
 /* Studio interaction refinements: one focus indicator, lightweight audio scrubber,
    compact Sakugabooru previews, and no success toast banners. */
