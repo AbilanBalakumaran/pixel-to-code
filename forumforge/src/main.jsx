@@ -405,6 +405,8 @@ function App() {
   const [generationHistory, setGenerationHistory] = useState([]);
   const [imageUseHistory, setImageUseHistory] = useState({});
   const activeGenerationId = useRef('');
+  const historyRestoreRequest = useRef(0);
+  const [historyRestoreId, setHistoryRestoreId] = useState('');
   const previousPhilosophyMode = useRef(false);
   const [musicVolume, setMusicVolume] = useState(0.08);
   const [renderedMusicVolume, setRenderedMusicVolume] = useState(null);
@@ -1009,6 +1011,11 @@ function App() {
 
   function navigateTo(nextView) {
     if (nextView === 'settings') setSettingsSection('');
+    if (historyRestoreId || (nextView === 'history' && historyProjectOpen)) {
+      historyRestoreRequest.current += 1;
+      imageEpoch.current += 1;
+      setHistoryRestoreId('');
+    }
     if (nextView === 'history' && historyProjectOpen) {
       setHistoryProjectOpen(false);
       setHistoryReadOnly(false);
@@ -2143,6 +2150,11 @@ function App() {
   }
 
   async function restoreGeneration(entry) {
+    if (historyRestoreId) return;
+    const restoreRequest = historyRestoreRequest.current + 1;
+    historyRestoreRequest.current = restoreRequest;
+    setHistoryRestoreId(entry.id);
+    try {
     const snapshot = readProjectSnapshot(entry);
     const refreshPhilosophyMedia = requiresPhilosophyMediaRefresh(snapshot);
     const restoreEpoch = imageEpoch.current + 1;
@@ -2161,7 +2173,7 @@ function App() {
       !refreshPhilosophyMedia && entry.hasVideo ? (savedVersions.length ? loadVideoArchive(savedVersions[0].id).catch(() => null) : loadVideoArchive(entry.id).catch(() => null)) : Promise.resolve(null),
       !refreshPhilosophyMedia && entry.hasVideo ? loadVideoArchive(`thumbnail:${entry.id}`).catch(() => null) : Promise.resolve(null),
     ]);
-    if (restoreEpoch !== imageEpoch.current) return;
+    if (restoreRequest !== historyRestoreRequest.current || restoreEpoch !== imageEpoch.current) return;
     activeGenerationId.current = entry.id;
     setHistoryReadOnly(true);
     animeManuallySelected.current = true;
@@ -2228,6 +2240,13 @@ function App() {
     else if (snapshot.scenes.some((scene) => scene.videoFilename || scene.videoUrl)) notify('Projet restauré. Les clips sources ne sont pas archivés : réimportez-les pour retrouver le montage animé.');
     else if (entry.hasVideo && !videoBlob?.size) notify('Fiche restaurée. Le rendu vidéo n’est plus disponible dans l’archive locale.');
     else notify('Projet restauré avec ses étapes, ses scènes et ses médias archivés.');
+    if (restoreRequest === historyRestoreRequest.current) setHistoryRestoreId('');
+  } catch (error) {
+    if (restoreRequest === historyRestoreRequest.current) {
+      setHistoryRestoreId('');
+      notify(error?.message || 'Impossible d’ouvrir ce projet archivé.');
+    }
+  }
   }
 
   async function refreshArticleList({ silent = false, background = false } = {}) {
@@ -2521,11 +2540,12 @@ function App() {
           const snapshot = readProjectSnapshot(entry);
           const date = entry.createdAt ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.createdAt)) : 'Date inconnue';
           const progress = [snapshot.scriptReady, snapshot.voiceValidated, snapshot.imagesValidated, Boolean(entry.hasVideo)].filter(Boolean).length;
-          return <button type="button" className="history-project" key={entry.id} disabled={!entry.hasVideo} onClick={() => entry.hasVideo && void restoreGeneration(entry)}>
+          const isRestoring = historyRestoreId === entry.id;
+          return <button type="button" className="history-project" key={entry.id} disabled={!entry.hasVideo || Boolean(historyRestoreId)} onClick={() => entry.hasVideo && void restoreGeneration(entry)} aria-busy={isRestoring}>
             <span className="history-project-date">{date}</span><strong>{entry.editorialThemeTitle || entry.sourceTitle || 'Projet vidéo'}</strong>
             <span className="history-project-theme">PHILOSOPHIE · DÉVELOPPEMENT PERSONNEL</span>
             <span className="history-project-meta">{progress}/4 étapes · {entry.hasVideo ? 'vidéo complète' : entry.renderJob ? `rendu ${entry.renderJob.status === 'failed' ? 'échoué' : 'en cours'}` : 'rendu incomplet'}</span>
-            <span className="history-project-open">{entry.hasVideo ? 'Voir le rendu' : 'Disponible après le rendu MP4'} {entry.hasVideo && <Icon name="arrow" size={14}/>}</span>
+            <span className="history-project-open">{isRestoring ? 'Ouverture du rendu…' : entry.hasVideo ? 'Voir le rendu' : 'Disponible après le rendu MP4'} {entry.hasVideo && !isRestoring && <Icon name="arrow" size={14}/>}</span>
           </button>;
         })}
       </section>}
