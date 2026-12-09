@@ -271,7 +271,7 @@ function ThemeLibrary({ onSelect }) {
 function YoutubePublishKit({ kit, videoTitle, onChooseTitle, onCopy, onRetry, thumbnailImages, thumbnailSources, thumbnailFrameIndex, onChooseFrame, thumbnailUrl, thumbnailBusy, readOnly = false, hideThumbnail = false }) {
   const titles = kit.titles.length ? kit.titles : videoTitle ? [videoTitle] : [];
   return <section className="youtube-publish-kit" aria-label="Éléments de publication YouTube">
-    <div className="youtube-publish-heading"><div><span className="kicker">APRÈS LE RENDU · YOUTUBE</span><h3>Votre kit de publication</h3><p>Titres, description SEO, tags et miniature prêts à copier ou télécharger.</p></div>{kit.status === 'loading' && !readOnly && <span className="publish-status">Préparation…</span>}</div>
+    <div className="youtube-publish-heading"><div><span className="kicker">APRÈS LE RENDU · YOUTUBE</span><h3>Votre kit de publication</h3><p>Titres, description SEO, tags et miniature prêts à copier ou télécharger.</p></div>{kit.status === 'loading' && <span className="publish-status">Préparation…</span>}</div>
     {kit.status === 'error' && <div className="publish-error" role="status"><span>{kit.error}</span>{!readOnly && <button type="button" onClick={onRetry}>Réessayer la fiche</button>}</div>}
     <div className="publish-block"><div className="publish-block-heading"><b>Plusieurs titres vidéo</b><small>Clique sur un titre pour le copier et l’utiliser sur la miniature.</small></div><div className="publish-title-list">{titles.map((title, index) => <button type="button" className={`publish-title-option ${title === videoTitle ? 'is-selected' : ''}`} key={`${title}-${index}`} onClick={() => onChooseTitle(title)}><span><small>TITRE {String(index + 1).padStart(2, '0')}</small><strong>{title}</strong></span><span className="publish-copy-label">Copier</span></button>)}</div></div>
     <div className="publish-block"><div className="publish-block-heading"><b>Description orientée SEO</b><button type="button" className="publish-copy-button" onClick={() => onCopy(kit.description, 'Description')} disabled={!kit.description}>Copier la description</button></div>{kit.description ? <textarea className="publish-description" aria-label="Description SEO à copier" readOnly value={kit.description} onClick={() => onCopy(kit.description, 'Description')} /> : <p className="publish-placeholder">La description apparaîtra ici après la génération de la fiche.</p>}</div>
@@ -575,7 +575,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (historyReadOnly) {
+    if (historyReadOnly && thumbnailFiles.pngUrl) {
       setThumbnailBusy(false);
       return undefined;
     }
@@ -643,7 +643,7 @@ function App() {
       setYoutubeKit({ status: 'idle', titles: [], description: '', tags: [], error: '' });
       return undefined;
     }
-    if (historyReadOnly) return undefined;
+    if (historyReadOnly && youtubeKit.titles.length > 1 && youtubeKit.description && youtubeKit.tags.length) return undefined;
     const controller = new AbortController();
     let cancelled = false;
     setYoutubeKit({ status: 'loading', titles: [], description: '', tags: [], error: '' });
