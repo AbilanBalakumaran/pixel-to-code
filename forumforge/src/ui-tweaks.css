@@ -665,6 +665,26 @@ body,
   justify-content: space-between;
   gap: 14px;
 }
+.sakuga-search-toolbar .sakuga-search-action {
+  display: inline-flex;
+  flex: 0 0 auto;
+  max-width: 250px;
+  min-height: 40px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 13px;
+  border: 1px solid var(--suki-accent, var(--yellow));
+  border-radius: 7px;
+  background: var(--suki-accent, var(--yellow));
+  color: #111;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  white-space: normal;
+}
+.sakuga-search-toolbar .sakuga-search-action:hover:not(:disabled) { background: #fde047; color: #111; }
+.sakuga-search-toolbar .sakuga-search-action:disabled { opacity: .55; cursor: default; }
 .sakuga-search-refresh,
 .scene-clip-refresh {
   display: inline-grid;

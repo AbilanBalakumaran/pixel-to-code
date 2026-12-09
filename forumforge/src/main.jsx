@@ -1021,6 +1021,30 @@ function App() {
     }
   }
 
+  async function testPushNotification() {
+    if (!pushNotificationsReady) {
+      setPushSettingsMessage('Activez les notifications sur cet appareil avant de lancer le test.');
+      return;
+    }
+    setPushSettingsBusy(true);
+    setPushSettingsMessage('');
+    try {
+      const registration = await navigator.serviceWorker.ready;
+      await registration.showNotification('Test ForumForge', {
+        body: 'Les notifications sont autorisées sur cet appareil.',
+        icon: '/icons/formpage-icon-192.png',
+        badge: '/icons/formpage-icon-192.png',
+        tag: 'forumforge-test-notification',
+        data: { url: '/' },
+      });
+      setPushSettingsMessage('Notification de test envoyée. Vérifiez les notifications de votre appareil.');
+    } catch (error) {
+      setPushSettingsMessage(error.message || 'Impossible d’afficher la notification de test.');
+    } finally {
+      setPushSettingsBusy(false);
+    }
+  }
+
   async function startAsyncRender() {
     if (renderingVideo) return;
     if (!voiceReady || !voiceAudioUrl || !voiceTimeline.length) return notify('Régénérez la voix off avant le rendu serveur.');
@@ -2706,6 +2730,7 @@ function App() {
         {!supportsPushNotifications && <p className="settings-notification-notice">Ce navigateur ne prend pas en charge les notifications push. Essayez ForumForge depuis un navigateur compatible et sécurisé.</p>}
         {supportsPushNotifications && Notification.permission === 'denied' && <p className="settings-notification-notice">Les notifications sont bloquées dans les réglages de cet appareil. Autorisez-les pour ForumForge, puis réessayez.</p>}
         <button type="button" className={pushSettings.enabled ? 'secondary-action settings-notification-toggle' : 'main-action settings-notification-toggle'} onClick={pushSettings.enabled ? deactivatePushNotifications : activatePushNotifications} disabled={pushSettingsBusy || !supportsPushNotifications}>{pushSettingsBusy ? 'Mise à jour…' : pushSettings.enabled ? 'Désactiver les notifications' : 'Activer les notifications'}</button>
+        {pushSettings.enabled && <><p className="settings-notification-note">L’activation est mémorisée sur cet appareil et reste active après fermeture de la PWA.</p><button type="button" className="secondary-action settings-notification-test" onClick={() => void testPushNotification()} disabled={pushSettingsBusy || !pushNotificationsReady}>{pushSettingsBusy ? 'Test en cours…' : 'Tester une notification'}</button></>}
         {pushSettings.enabled && <div className="settings-notification-options" aria-label="Événements à notifier">
           <label><span><strong>Étapes importantes</strong><small>Démarrage du rendu et paliers d’avancement</small></span><input type="checkbox" checked={pushSettings.progress} onChange={(event) => changePushPreference('progress', event.target.checked)} disabled={pushSettingsBusy}/></label>
           <label><span><strong>Rendu terminé</strong><small>Recevoir un message quand la vidéo est prête</small></span><input type="checkbox" checked={pushSettings.completed} onChange={(event) => changePushPreference('completed', event.target.checked)} disabled={pushSettingsBusy}/></label>
@@ -2798,7 +2823,7 @@ function App() {
         </section>}
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>
           <span className="kicker">EXTRAITS VIDÉO</span><h2>Un clip muet par phrase</h2>
-          <p className="step-intro">Choisissez un extrait Sakugabooru ou importez un clip pour chaque phrase. Vérifiez vous-même la correspondance entre l’image et la narration ainsi que les droits de réutilisation. Chaque clip vidéo est lu une seule fois ; s’il se termine avant la phrase, sa dernière image reste affichée jusqu’au plan suivant.</p>
+          <p className="step-intro">Choisissez un extrait Sakugabooru pour chaque phrase. Vérifiez vous-même la correspondance entre l’image et la narration ainsi que les droits de réutilisation. Chaque clip vidéo est lu une seule fois ; s’il se termine avant la phrase, sa dernière image reste affichée jusqu’au plan suivant.</p>
           <div className="image-search-bar video-only-status" role="status"><span>{scenes.filter((scene) => scene.videoUrl).length}/{scenes.length} clips vidéo prêts · aucun rendu image</span></div>
           <SakugabooruClipSearch key={`${contentMode}:${anime.title}`} anime={isGeneralMode ? '' : anime.title} mode={isGeneralMode ? 'mixed' : 'series'} scenes={scenes} onUseClip={useSakugabooruClip} onAutoSelectClips={autoSelectSakugabooruClips} onClearDuplicateClips={clearRepeatedSakugabooruClips} onSuggestionsChange={updateSakugabooruSuggestions} controllerRef={sakugabooruRefreshRef} autoSearch={false} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
           <div className="visual-grid">{scenes.map((scene) => {
@@ -2807,9 +2832,10 @@ function App() {
               ? endedClipPreviews[scene.id] === scene.videoUrl
                 ? <div className="visual-clip-ended"><span>Extrait terminé</span><button type="button" onClick={() => setEndedClipPreviews((current) => { const next = { ...current }; delete next[scene.id]; return next; })}>Rejouer l’aperçu</button></div>
                 : <video key={scene.videoUrl} className="visual-clip-preview" src={scene.videoUrl} muted autoPlay playsInline onEnded={() => setEndedClipPreviews((current) => ({ ...current, [scene.id]: scene.videoUrl }))} aria-label={`Extrait muet du plan ${scene.id}`} />
-              : <div className="visual-empty">Choisissez un extrait Sakugabooru ou importez un clip pour ce plan.</div>}
+              : <div className="visual-empty">Choisissez un extrait Sakugabooru pour ce plan.</div>}
               <span className="scene-number">{String(scene.id).padStart(2, '0')}</span>
               {scene.videoUrl && <div className="scene-text-overlay"><span>PHRASE NARRÉE</span><p>{scene.narration || scene.description}</p></div>}</div>
+              <label className="caption-label">Phrase de voix off<textarea value={scene.narration || ''} readOnly title="Modifiez le script puis régénérez la voix off pour changer cette phrase." /></label>
               <div className="scene-card-heading"><b>{scene.title}</b><button type="button" className={`scene-lock ${scene.videoLocked ? 'is-locked' : ''}`} aria-pressed={Boolean(scene.videoLocked)} aria-label={`${scene.videoLocked ? 'Déverrouiller' : 'Verrouiller'} le plan ${scene.id}`} title={scene.videoLocked ? 'Ce plan est protégé contre les actions globales. Cliquer pour déverrouiller.' : 'Protéger ce plan contre les actions globales.'} onClick={() => toggleSceneVideoLock(scene.id)}><Icon name={scene.videoLocked ? 'lock' : 'unlock'} size={14}/><span>{scene.videoLocked ? 'Verrouillé' : 'Verrouiller'}</span></button></div>
               {(() => {
                 const currentClip = clipFromScene(scene);
@@ -2830,18 +2856,12 @@ function App() {
                   {scene.videoSource !== 'sakugabooru' && <small>{scene.videoUrl ? 'Clip importé' : 'Choisir un rush'}</small>}
                 </div>;
               })()}
-              <label className="upload-label">Importer un extrait vidéo (MP4, WebM, MOV, OGV · 100 Mo max)<input type="file" accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/ogg" disabled={busy || renderingVideo} onChange={(event) => uploadSceneVideo(scene.id, event)} /></label>
-              {scene.videoUrl && <button type="button" className="remove-clip" onClick={() => removeSceneVideo(scene.id)} disabled={busy || renderingVideo}>Retirer le clip</button>}
-              <label className="caption-label">Phrase de voix off<textarea value={scene.narration || ''} readOnly title="Modifiez le script puis régénérez la voix off pour changer cette phrase." /></label>
             </article>;
           })}</div>
           <button className="main-action" onClick={validateImages} disabled={!videosReady || renderingVideo || clipSearchBusy}>Valider les visuels et continuer <Icon name="arrow"/></button>
         </section>}
         {imagesValidated && <section id="production-step-done" className={`wizard-step ${wizardStep === 'done' ? 'step-current' : ''}`}>
-          <span className="kicker">RENDU FINAL</span><h2>{videoUrl ? 'Votre vidéo est prête' : renderMusicVolume > 0 ? 'Rendu et ambiance sonore' : 'Rendu · voix off seule'}</h2>
-          <p className="step-intro">{isGeneralMode ? 'MODE GÉNÉRAL · le montage réunit des extraits variés à titre d’illustration ; le fil conducteur reste la qualité de l’enseignement, sans série unique.' : 'Le rendu reprend le clip attaché à chaque scène dans l’ordre du storyboard, sans remplacer une scène par une autre et sans recycler un extrait.'} La liste ci-dessous garde la correspondance entre chaque phrase et sa source vidéo.</p>
-          <div className="render-source-list" aria-label="Correspondance entre la narration et les clips source">{scenes.map((scene) => <div className="render-source-row" key={scene.id}><b>{String(scene.id).padStart(2, '0')} · {scene.narration || scene.title}</b>{scene.videoSourceUrl && scene.videoSource?.startsWith('youtube') ? <a href={scene.videoSourceUrl} target="_blank" rel="noreferrer">YouTube{scene.videoLicense === 'creativeCommon' ? ' · Creative Commons' : ''} · {Number(scene.videoStartSeconds || 0).toFixed(1)}–{Number(scene.videoEndSeconds || 0).toFixed(1)} s</a> : <small>{scene.videoSource === 'sakugabooru' ? `Sakugabooru · droits non vérifiés${Number(scene.videoSourceDurationSeconds) > 0 ? ` · source ${Number(scene.videoSourceDurationSeconds).toFixed(2)} s / phrase ${Number(scene.seconds || 0).toFixed(2)} s` : ''}` : scene.videoUrl ? 'Clip importé' : 'Aucun clip associé'}</small>}</div>)}</div>
-          {philosophyMode && <p className="step-note">{renderMusicVolume > 0 ? 'La musique de fond est de nouveau disponible en philosophie, discrètement sous la voix. Elle boucle automatiquement pour couvrir toute la durée du montage ; son niveau par défaut est de 8 %.' : 'Le volume musical est à zéro ; augmentez-le ci-dessous pour ajouter la musique aux vidéos philosophie.'}</p>}
+          <span className="kicker">RENDU FINAL</span><h2>{videoUrl ? 'Votre vidéo est prête' : 'Rendu final'}</h2>
           <p className="step-intro">La musique est mixée sous la voix, boucle si nécessaire et s’atténue avant la fin de la narration. Le curseur s’applique aux rendus local et GitHub Actions.</p>
           <label className="music-control">Niveau de la musique de fond <span>{Math.round(renderMusicVolume * 100)} %</span><input type="range" min="0" max="20" step="1" value={Math.round(renderMusicVolume * 100)} onChange={(event) => setMusicVolume(Number(event.target.value) / 100)} aria-label="Volume de la musique de fond" /></label>
           {!videoUrl && <><p className="step-note">Pour un rendu qui continue après la fermeture de la PWA, lancez le rendu serveur GitHub Actions. Le rendu local nécessite que l’application reste ouverte et peut être interrompu si vous la fermez.</p>{!pushNotificationsReady && <p className="settings-notification-notice" role="status">Les notifications push ne sont pas actives sur cet appareil. Activez-les pour être averti lorsque le rendu serveur avance ou se termine. <button type="button" className="inline-settings-link" onClick={() => { setView('settings'); setSettingsSection('notifications'); }}>Configurer les notifications</button></p>}<button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} aria-busy={renderingVideo || asyncRenderActive}>{renderingVideo ? 'Préparation du rendu serveur…' : asyncRenderActive ? `Rendu serveur ${asyncRenderJob.status === 'uploading' ? '· envoi des médias' : '· en cours'}${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : ''}` : 'Lancer le rendu serveur · continuer en arrière-plan'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} title="Le rendu local ne continue pas si la PWA est fermée.">Rendu local · garder la PWA ouverte</button><div className={`inline-task-log render-task-log ${renderingVideo || asyncRenderActive ? 'is-rendering' : ''}`} role="status" aria-live="polite" aria-label="Journal et état du rendu">{taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).length ? taskLogs.filter((task) => task.label.includes('Rendu')).slice(0, 4).map((task) => <div className={`global-task-row task-${task.status}`} key={task.id}><span className="task-status-dot"/><span>{task.label}</span><small>{task.status === 'running' ? 'En cours…' : task.status === 'completed' ? 'Terminé' : 'Échec'}</small>{task.details?.message && <small className="render-task-detail">{task.details.message}</small>}</div>) : <div className="render-task-empty"><span className="task-status-dot"/><span>Aucun rendu lancé pour le moment. Son état s’affichera ici dès le clic.</span></div>}{renderingVideo && <p className="render-task-live">Préparation du rendu en cours. Cela peut prendre quelques instants.</p>}{asyncRenderJob?.id && !['completed', 'failed'].includes(asyncRenderJob.status) && <div className="render-task-progress"><progress max="100" value={Math.min(100, Math.max(0, Number(asyncRenderJob.progress) || 0))}/><small>Rendu serveur · {Math.min(100, Math.max(0, Number(asyncRenderJob.progress) || 0))}% effectué</small></div>}</div></>}
