@@ -659,6 +659,10 @@ body,
   color: #aaa;
   font: 10px var(--mono);
 }
+.visual-preview .scene-text-overlay {
+  z-index: 4;
+  pointer-events: none;
+}
 .sakuga-search-toolbar {
   display: flex;
   align-items: center;
