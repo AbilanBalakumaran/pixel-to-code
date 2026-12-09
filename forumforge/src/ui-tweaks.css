@@ -40,6 +40,21 @@
   background: #444;
   color: #fff;
 }
+
+.voice-card .voice-regenerate-action {
+  border-color: #333;
+  background: #333;
+  color: #fff;
+  font-family: system-ui, sans-serif;
+  font-size: 1rem;
+  font-weight: 400;
+  border-radius: 8px;
+}
+.voice-card .voice-regenerate-action:hover:not(:disabled) {
+  border-color: #444;
+  background: #444;
+  color: #fff;
+}
 .prompt-duration-panel {
   display: grid;
   gap: 12px;
