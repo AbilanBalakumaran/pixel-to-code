@@ -503,3 +503,11 @@ body,
   z-index: 1;
   pointer-events: none;
 }
+
+
+/* Match archived-project titles to the compact Settings submenu heading. */
+.history-render-heading h1 {
+  margin: 8px 0 9px;
+  font: 600 20px/1.2 var(--display);
+  letter-spacing: -.02em;
+}
