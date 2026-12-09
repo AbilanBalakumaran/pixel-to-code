@@ -56,6 +56,31 @@ export async function chooseYoutubeThumbnailTitleArea(frameDataUrl) {
   return chooseThumbnailTitleAreaFromPixels(context.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
 }
 
+function hasBlackBars(data, width, height) {
+  if (!data || width < 20 || height < 20) return false;
+  const luminance = (x, y) => {
+    const offset = (y * width + x) * 4;
+    return (data[offset] * 0.299) + (data[offset + 1] * 0.587) + (data[offset + 2] * 0.114);
+  };
+  const strip = (length) => Math.max(4, Math.floor(length * 0.035));
+  const darkRatio = (xStart, yStart, sampleWidth, sampleHeight) => {
+    let dark = 0;
+    let samples = 0;
+    const stepX = Math.max(1, Math.floor(sampleWidth / 32));
+    const stepY = Math.max(1, Math.floor(sampleHeight / 8));
+    for (let y = yStart; y < yStart + sampleHeight; y += stepY) {
+      for (let x = xStart; x < xStart + sampleWidth; x += stepX) {
+        if (luminance(Math.min(width - 1, x), Math.min(height - 1, y)) <= 18) dark += 1;
+        samples += 1;
+      }
+    }
+    return samples ? dark / samples : 0;
+  };
+  const verticalBar = darkRatio(0, 0, width, strip(height)) > 0.92 && darkRatio(0, height - strip(height), width, strip(height)) > 0.92;
+  const horizontalBar = darkRatio(0, 0, strip(width), height) > 0.92 && darkRatio(width - strip(width), 0, strip(width), height) > 0.92;
+  return verticalBar || horizontalBar;
+}
+
 export function buildYoutubeThumbnailSvg(frameDataUrl, { title = '', titleArea = 'bottom-left' } = {}) {
   const image = String(frameDataUrl || '');
   if (!/^data:image\/(?:jpeg|jpg|png|webp);base64,[a-z\d+/=]+$/i.test(image)) {
@@ -136,6 +161,9 @@ export async function extractSakugabooruFrame(sourceUrl, { timeRatio = 0.42 } = 
     const width = video.videoWidth * scale;
     const height = video.videoHeight * scale;
     context.drawImage(video, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+    if (hasBlackBars(context.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height)) {
+      throw new Error('Frame ignorée : bandes noires détectées.');
+    }
     return canvas.toDataURL('image/jpeg', 0.92);
   } finally {
     video.pause();
@@ -185,7 +213,8 @@ export async function extractVideoFrames(blob, { count = 3 } = {}) {
         const width = video.videoWidth * scale;
         const height = video.videoHeight * scale;
         context.drawImage(video, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
-        frames.push(canvas.toDataURL('image/jpeg', 0.9));
+        const frameData = context.getImageData(0, 0, canvas.width, canvas.height).data;
+        if (!hasBlackBars(frameData, canvas.width, canvas.height)) frames.push(canvas.toDataURL('image/jpeg', 0.9));
       } catch (error) {
         if (!frames.length && time === times.at(-1)) throw error;
       }
