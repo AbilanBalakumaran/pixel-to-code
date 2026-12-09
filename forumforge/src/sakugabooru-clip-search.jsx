@@ -187,6 +187,8 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
         [sceneKey]: [...new Set([...(current[sceneKey] || []).map(String), ...(suggestionsByScene[sceneKey] || []).map((clip) => String(clip.id))])],
       }));
       setSuggestionCycleByScene((current) => ({ ...current, [sceneKey]: 0 }));
+      setSuccessfulSearchEpoch((current) => current + 1);
+      setSelectedSearchEpoch(0);
       setMessage(candidates.length ? `Plan ${String(scene.id).padStart(2, '0')} actualisé · 3 propositions recalculées avec le catalogue Sakugabooru.` : `Aucun clip pertinent trouvé pour le plan ${String(scene.id).padStart(2, '0')}.`);
     } catch (searchError) {
       if (sceneRefreshEpoch.current[sceneKey] === epoch) setError(searchError.message || 'La recherche individuelle a échoué.');
