@@ -296,7 +296,7 @@ function HistoryRenderView({ entry, videoUrl, videoTitle, youtubeKit, thumbnailI
     <AppNavigation view="history" onNavigate={onNavigate}/><SplashScreen visible={false}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><button type="button" className="back-link" onClick={onBack}><Icon name="arrow" size={15}/> Historique</button></header>
     <main className="history-render-page">
-      <button type="button" className="history-back-button" onClick={onBack}>← Retour à l’historique</button>
+      <button type="button" className="history-back-button" onClick={onBack}>← Retour</button>
       <div className="history-render-heading"><span className="kicker">RENDU ARCHIVÉ · {date}</span><h1>{entry?.editorialThemeTitle || entry?.sourceTitle || videoTitle || 'Projet vidéo'}</h1><p>{videoTitle || entry?.suggestedTitle || 'Rendu vidéo'} · fiche en lecture seule</p></div>
       {!videoUrl ? <section className="history-render-empty"><h2>Rendu MP4 indisponible</h2><p>Ce projet historique ne contient pas de fichier vidéo récupérable dans ce navigateur.</p></section> : <>
         <section className="history-render-video-block" aria-label="Vidéo MP4 archivée"><video className="final-video" controls playsInline src={videoUrl}/><a className="main-action" href={videoUrl} download={`forumforge-${entry?.id || 'rendu'}.mp4`}><Icon name="download"/> Télécharger le MP4</a></section>
