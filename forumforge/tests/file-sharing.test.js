@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { shareOrDownloadFile } from '../src/file-sharing.js';
+
+const FakeFile = class {
+  constructor(parts, name, options = {}) {
+    this.parts = parts;
+    this.name = name;
+    this.type = options.type;
+  }
+};
+
+function appleNavigator(overrides = {}) {
+  return {
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)',
+    platform: 'iPhone',
+    maxTouchPoints: 1,
+    ...overrides,
+  };
+}
+
+function fakeDocument() {
+  const clicks = [];
+  const documentRef = {
+    body: { appendChild() {} },
+    createElement() {
+      return {
+        click() { clicks.push(this); },
+        remove() {},
+      };
+    },
+  };
+  return { documentRef, clicks };
+}
+
+test('iPhone file action opens the native share sheet with the actual image file', async () => {
+  let sharedPayload;
+  const result = await shareOrDownloadFile(new Blob(['image'], { type: 'image/png' }), 'miniature.png', {
+    navigatorRef: appleNavigator({
+      canShare: ({ files }) => files[0]?.type === 'image/png',
+      share: async (payload) => { sharedPayload = payload; },
+    }),
+    documentRef: fakeDocument().documentRef,
+    FileRef: FakeFile,
+  });
+
+  assert.equal(result, 'shared');
+  assert.equal(sharedPayload.title, 'miniature.png');
+  assert.equal(sharedPayload.files[0].name, 'miniature.png');
+  assert.equal(sharedPayload.files[0].type, 'image/png');
+});
+
+test('iPhone without native file sharing never opens the media URL as a page', async () => {
+  const { documentRef, clicks } = fakeDocument();
+  const result = await shareOrDownloadFile('blob:video-url', 'film.mp4', {
+    navigatorRef: appleNavigator(),
+    documentRef,
+    fetchRef: async () => { throw new Error('Should not fetch when file sharing is unavailable'); },
+  });
+
+  assert.equal(result, 'unsupported');
+  assert.equal(clicks.length, 0);
+});
+
+test('desktop falls back to a regular download when native file sharing is unavailable', async () => {
+  const { documentRef, clicks } = fakeDocument();
+  const result = await shareOrDownloadFile('blob:video-url', 'film.mp4', {
+    navigatorRef: { userAgent: 'Desktop browser', platform: 'Linux x86_64', maxTouchPoints: 0 },
+    documentRef,
+  });
+
+  assert.equal(result, 'downloaded');
+  assert.equal(clicks.length, 1);
+  assert.equal(clicks[0].href, 'blob:video-url');
+  assert.equal(clicks[0].download, 'film.mp4');
+});
+
+test('cancelling the native share sheet does not trigger a second download or open the file', async () => {
+  const { documentRef, clicks } = fakeDocument();
+  const result = await shareOrDownloadFile(new Blob(['movie'], { type: 'video/mp4' }), 'film.mp4', {
+    navigatorRef: appleNavigator({
+      canShare: () => true,
+      share: async () => { throw Object.assign(new Error('User cancelled'), { name: 'AbortError' }); },
+    }),
+    documentRef,
+    FileRef: FakeFile,
+  });
+
+  assert.equal(result, 'cancelled');
+  assert.equal(clicks.length, 0);
+});
+
+test('a JSON blob keeps its file name and MIME type through the native share sheet', async () => {
+  let sharedFile;
+  const result = await shareOrDownloadFile(new Blob(['{}'], { type: 'application/json' }), 'production-pack.json', {
+    navigatorRef: appleNavigator({
+      canShare: ({ files }) => Boolean(files[0]),
+      share: async ({ files }) => { [sharedFile] = files; },
+    }),
+    documentRef: fakeDocument().documentRef,
+    FileRef: FakeFile,
+  });
+
+  assert.equal(result, 'shared');
+  assert.equal(sharedFile.name, 'production-pack.json');
+  assert.equal(sharedFile.type, 'application/json');
+});

@@ -20,8 +20,34 @@ test('thumbnail scene ranking favors Sakugabooru tags that depict the selected t
   ], 'Take It Personal: discipline after failure and loss');
 
   assert.equal(candidates[0].scene.id, 2);
-  assert.equal(candidates.length, 3);
+  assert.equal(candidates.length, 1);
   assert.ok(candidates[0].matchedTags.includes('sports'));
+});
+
+test('thumbnail eligibility excludes scenery and action clips without a qualifying character composition', () => {
+  const candidates = rankSakugabooruThumbnailScenes([
+    scene(1, ['sky', 'landscape', 'nature', 'background_animation']),
+    scene(2, ['fighting', 'character_acting', 'dynamic_pose']),
+    scene(3, ['wide_shot', 'multiple_characters', 'landscape']),
+    scene(4, ['close_up', 'object', 'sword']),
+  ], 'A battle under the sky');
+
+  assert.deepEqual(candidates, []);
+});
+
+test('thumbnail eligibility accepts a face portrait or a distant multi-character interaction', () => {
+  const candidates = rankSakugabooruThumbnailScenes([
+    scene(1, ['wide_shot', 'multiple_characters', 'fighting']),
+    scene(2, ['close_up', 'character_acting', 'crying']),
+    scene(3, ['wide_shot', 'multiple_characters', 'landscape']),
+    scene(4, ['portrait', 'smiling']),
+  ], 'A quiet moment');
+
+  assert.deepEqual(candidates.map(({ scene: item, visualCue }) => [item.id, visualCue]), [
+    [2, 'Gros plan visage'],
+    [4, 'Gros plan visage'],
+    [1, 'Interaction en plan éloigné'],
+  ]);
 });
 
 test('thumbnail ranking puts a theme-matched character portrait ahead of a generic background', () => {
@@ -39,13 +65,13 @@ test('thumbnail ranking puts a theme-matched character portrait ahead of a gener
 test('thumbnail ranking prioritizes visible character action over a topic-matched landscape', () => {
   const candidates = rankSakugabooruThumbnailScenes([
     scene(1, ['sunset', 'landscape', 'nature', 'background_animation'], 'A moment in nature.'),
-    scene(2, ['fighting', 'martial_arts', 'dynamic_pose', 'impact', 'character_acting'], 'A striking action sequence.'),
+    scene(2, ['wide_shot', 'multiple_characters', 'fighting', 'martial_arts', 'dynamic_pose', 'impact', 'character_acting'], 'A striking action sequence.'),
   ], 'A moment in nature');
 
   assert.equal(candidates[0].scene.id, 2);
   assert.ok(candidates[0].actionScore > 0);
   assert.ok(candidates[0].visualEvidenceScore > 0);
-  assert.equal(candidates[1].scene.id, 1);
+  assert.equal(candidates.length, 1);
 });
 
 test('thumbnail ranking prioritizes a recognizable character expression over scenery', () => {
@@ -61,18 +87,18 @@ test('thumbnail ranking prioritizes a recognizable character expression over sce
 
 test('thumbnail ranking preserves input order when relevance scores tie', () => {
   const candidates = rankSakugabooruThumbnailScenes([
-    scene(9, ['running'], 'A run toward the next moment.'),
-    scene(2, ['running'], 'A run toward the next moment.'),
+    scene(9, ['running', 'wide_shot', 'multiple_characters', 'dialogue'], 'A run toward the next moment.'),
+    scene(2, ['running', 'wide_shot', 'multiple_characters', 'dialogue'], 'A run toward the next moment.'),
   ], 'A moment to begin');
 
   assert.deepEqual(candidates.map(({ scene: item }) => item.id), [9, 2]);
 });
 
 test('thumbnail scene ranking ignores non-Sakugabooru scenes and duplicate clip assignments', () => {
-  const duplicate = { ...scene(4, ['running', 'sports'], 'Run toward the next opportunity.'), id: 5 };
+  const duplicate = { ...scene(4, ['running', 'sports', 'portrait'], 'Run toward the next opportunity.'), id: 5 };
   const candidates = rankSakugabooruThumbnailScenes([
-    { ...scene(1, ['running'], 'Run toward the goal.'), videoSource: 'youtube' },
-    scene(4, ['running', 'sports'], 'Run toward the next opportunity.'),
+    { ...scene(1, ['running', 'portrait'], 'Run toward the goal.'), videoSource: 'youtube' },
+    scene(4, ['running', 'sports', 'portrait'], 'Run toward the next opportunity.'),
     duplicate,
   ], 'Your moment is here: take the next opportunity');
 

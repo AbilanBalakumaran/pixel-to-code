@@ -11,9 +11,35 @@ const ACTION_TAG_WEIGHTS = { fighting: 10, fight: 10, battle: 9, combat: 9, mart
 const EXPRESSION_TAG_WEIGHTS = { crying: 10, tears: 9, screaming: 10, scream: 9, shocked: 9, shock: 8, angry: 9, anger: 8, laughing: 9, laugh: 8, smiling: 8, smile: 8, grin: 8, sad: 8, sadness: 7, fear: 8, scared: 8, surprised: 8, surprise: 8, determined: 7, grimace: 7, expression: 6, face: 4, eyes: 3 };
 const BACKGROUND_ONLY_WEIGHTS = { background_animation: 5, landscape: 4, scenery: 4, nature: 3, sky: 3, cityscape: 3 };
 
+const FACE_TAGS = new Set(['face', 'headshot', 'portrait']);
+const CHARACTER_FACE_CUES = new Set(['character_acting', ...Object.keys(EXPRESSION_TAG_WEIGHTS)]);
+const DISTANT_SHOT_TAGS = new Set(['wide_shot', 'long_shot', 'full_body', 'distant_view', 'from_afar', 'far_away', 'wide_angle']);
+const MULTIPLE_CHARACTER_TAGS = new Set([
+  'multiple_characters', 'multiple_girls', 'multiple_boys', 'multiple_people', 'multiple_persons',
+  'group_of_characters', '2girls', '2boys', '2people', '2persons', '2characters',
+  '3girls', '3boys', '3people', '3persons', '3characters', 'crowd',
+]);
+const INTERACTION_TAGS = new Set([
+  'interaction', 'interacting', 'fighting', 'fight', 'battle', 'combat', 'martial_arts', 'attack',
+  'dialogue', 'conversation', 'talking', 'arguing', 'hug', 'hugging', 'kissing', 'hand_holding',
+  'holding_hands', 'sparring', 'wrestling', 'duel', 'facing_each_other', 'looking_at_another',
+  'handshake', 'dancing',
+]);
+
 const normalize = (value) => String(value || '').normalize('NFKD')
   .replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const words = (value) => normalize(value).match(/[a-z0-9]{3,}/g) || [];
+
+function thumbnailVisualCue(tags) {
+  const hasFaceCloseup = [...FACE_TAGS].some((tag) => tags.has(tag))
+    || (tags.has('close_up') && [...CHARACTER_FACE_CUES].some((tag) => tags.has(tag)));
+  if (hasFaceCloseup) return 'Gros plan visage';
+
+  const hasDistantInteraction = [...DISTANT_SHOT_TAGS].some((tag) => tags.has(tag))
+    && [...MULTIPLE_CHARACTER_TAGS].some((tag) => tags.has(tag))
+    && [...INTERACTION_TAGS].some((tag) => tags.has(tag));
+  return hasDistantInteraction ? 'Interaction en plan éloigné' : '';
+}
 
 export function rankSakugabooruThumbnailScenes(scenes = [], topic = '', limit = 10) {
   const topicText = normalize(topic);
@@ -31,19 +57,23 @@ export function rankSakugabooruThumbnailScenes(scenes = [], topic = '', limit = 
     if (clipId && seenClips.has(clipId)) continue;
     if (clipId) seenClips.add(clipId);
 
-    const tags = (Array.isArray(scene.videoTags) ? scene.videoTags : String(scene.videoTags || '').split(/\s+/))
-      .map((tag) => String(tag).trim().toLowerCase()).filter(Boolean);
-    const text = normalize(`${scene.title || ''} ${scene.description || ''} ${scene.narration || ''} ${tags.join(' ')}`);
+    const tags = new Set((Array.isArray(scene.videoTags) ? scene.videoTags : String(scene.videoTags || '').split(/\s+/))
+      .map((tag) => String(tag).trim().toLowerCase()).filter(Boolean));
+    const visualCue = thumbnailVisualCue(tags);
+    // Sakugabooru tags are the only available visual evidence here: never fall back to a scenery-only clip.
+    if (!visualCue) continue;
+
+    const text = normalize(`${scene.title || ''} ${scene.description || ''} ${scene.narration || ''} ${[...tags].join(' ')}`);
     const matchedWords = [...topicWords].filter((word) => text.includes(word));
-    const matchedTags = [...desiredTags].filter((tag) => tags.includes(tag));
+    const matchedTags = [...desiredTags].filter((tag) => tags.has(tag));
     const semanticScore = matchedTags.length * 5 + matchedWords.length * 2;
-    const characterFocusScore = tags.reduce((score, tag) => score + (CHARACTER_FOCUS_WEIGHTS[tag] || 0), 0);
-    const actionScore = tags.reduce((score, tag) => score + (ACTION_TAG_WEIGHTS[tag] || 0), 0);
-    const expressionScore = tags.reduce((score, tag) => score + (EXPRESSION_TAG_WEIGHTS[tag] || 0), 0);
-    const backgroundOnlyScore = tags.reduce((score, tag) => score + (BACKGROUND_ONLY_WEIGHTS[tag] || 0), 0);
+    const characterFocusScore = [...tags].reduce((score, tag) => score + (CHARACTER_FOCUS_WEIGHTS[tag] || 0), 0);
+    const actionScore = [...tags].reduce((score, tag) => score + (ACTION_TAG_WEIGHTS[tag] || 0), 0);
+    const expressionScore = [...tags].reduce((score, tag) => score + (EXPRESSION_TAG_WEIGHTS[tag] || 0), 0);
+    const backgroundOnlyScore = [...tags].reduce((score, tag) => score + (BACKGROUND_ONLY_WEIGHTS[tag] || 0), 0);
     const visualEvidenceScore = Math.max(actionScore, expressionScore);
     const score = semanticScore + characterFocusScore * 2 + visualEvidenceScore * 3 - backgroundOnlyScore;
-    candidates.push({ scene, score, semanticScore, characterFocusScore, actionScore, expressionScore, visualEvidenceScore, matchedWords, matchedTags, sceneIndex });
+    candidates.push({ scene, score, semanticScore, characterFocusScore, actionScore, expressionScore, visualEvidenceScore, visualCue, matchedWords, matchedTags, sceneIndex });
   }
 
   return candidates.sort((a, b) => b.score - a.score
