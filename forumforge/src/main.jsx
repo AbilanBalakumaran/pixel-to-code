@@ -973,7 +973,7 @@ function App() {
       query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, scriptReady, scriptValidated,
       anime, contentMode, editorialTheme, targetDurationSeconds, stage, wizardStep, voiceReady, voiceValidated, voiceTimeline,
       voicedScript, voiceArchiveSaved, voiceProvider, imagesValidated, imageSearchDone, scenes, videoTitle,
-      youtubeKit, thumbnailSources, thumbnailFrameIndex,
+      youtubeKit,
       renderedMusicVolume, musicVolume: renderMusicVolume, voiceProfile: generatedVoiceProfile,
     });
     setGenerationHistory((current) => {
@@ -983,7 +983,7 @@ function App() {
       updated[index] = { ...updated[index], snapshot };
       return updated;
     });
-  }, [generatedVoiceProfile, renderMusicVolume, analysis, anime, articleContext, articleImages, contentMode, editorialTheme, hydrated, imageSearchDone, imagesValidated, musicVolume, query, renderedMusicVolume, scenes, script, scriptReady, scriptValidated, selectedIds, sources, stage, targetDurationSeconds, thumbnailFrameIndex, thumbnailSources, videoTitle, voiceArchiveSaved, voiceProvider, voiceReady, voiceTimeline, voiceValidated, voicedScript, wizardStep, youtubeKit]);
+  }, [generatedVoiceProfile, renderMusicVolume, analysis, anime, articleContext, articleImages, contentMode, editorialTheme, hydrated, imageSearchDone, imagesValidated, musicVolume, query, renderedMusicVolume, scenes, script, scriptReady, scriptValidated, selectedIds, sources, stage, targetDurationSeconds, videoTitle, voiceArchiveSaved, voiceProvider, voiceReady, voiceTimeline, voiceValidated, voicedScript, wizardStep, youtubeKit]);
 
   function notify(message) {
     const text = String(message || '');
@@ -992,10 +992,10 @@ function App() {
   }
 
   async function extractThumbnailSuggestions(requestId, { notifyOnError = false } = {}) {
-    const personalTheme = findPersonalGrowthTheme(editorialTheme);
-    const topic = [videoTitle, analysis.suggestedTitle, analysis.angle, personalTheme?.title, personalTheme?.description].filter(Boolean).join(' ');
-    const candidates = rankSakugabooruThumbnailScenes(scenes, topic, 5);
     try {
+      const personalTheme = findPersonalGrowthTheme(editorialTheme);
+      const topic = [videoTitle, analysis.suggestedTitle, analysis.angle, personalTheme?.title, personalTheme?.description].filter(Boolean).join(' ');
+      const candidates = rankSakugabooruThumbnailScenes(scenes, topic, 5);
       let images = [];
       for (const { scene, matchedTags } of candidates.slice(0, 2)) {
         try {
