@@ -33,12 +33,12 @@ function mockEnv(modelVerdict) {
   };
 }
 
-async function verify(candidates, env) {
+async function verify(candidates, env, diagnostics = false) {
   return onRequestPost({
     request: new Request('https://forumforge.test/api/thumbnail-visuals', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ candidates }),
+      body: JSON.stringify({ candidates, diagnostics }),
     }),
     env,
   });
@@ -52,6 +52,15 @@ test('thumbnail vision validation accepts a clearly visible close-up face', asyn
   assert.deepEqual(body.eligible, [{ id: '123', visualCue: 'Gros plan visage' }]);
   assert.equal(body.checked, 1);
   assert.equal(mocked.calls.length, 2);
+});
+
+test('thumbnail diagnostics count downloaded images and Gemini verdicts only when requested', async () => {
+  const mocked = mockEnv(verdict({ closeUpFace: true }));
+  const body = await (await verify([candidate], mocked.env, true)).json();
+  assert.equal(body.diagnostics.imagesReady, 1);
+  assert.equal(body.diagnostics.geminiResponses, 1);
+  assert.equal(body.diagnostics.approved, 1);
+  assert.equal(body.diagnostics.errors, 0);
 });
 
 test('thumbnail vision validation accepts distant interaction only when visually declared', async () => {

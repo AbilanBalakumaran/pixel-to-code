@@ -47,7 +47,7 @@ async function readLimitedImage(response) {
   return bytes;
 }
 
-async function analyzePreview(previewUrl, env, fetchImpl) {
+async function analyzePreview(previewUrl, env, fetchImpl, diagnostics) {
   const url = safePreviewUrl(previewUrl);
   if (!url) return null;
   const imageResponse = await fetchImpl(url.href, {
@@ -55,13 +55,26 @@ async function analyzePreview(previewUrl, env, fetchImpl) {
     headers: { Accept: 'image/jpeg,image/png,image/webp', 'User-Agent': 'ForumForge thumbnail verifier' },
     signal: AbortSignal.timeout(7000),
   });
-  if (!imageResponse.ok || (imageResponse.status >= 300 && imageResponse.status < 400)) return null;
+  if (!imageResponse.ok || (imageResponse.status >= 300 && imageResponse.status < 400)) {
+    diagnostics.previewHttpRejected++;
+    return null;
+  }
   const mimeType = (imageResponse.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-  if (mimeType !== MIME_TYPE) return null;
+  if (mimeType !== MIME_TYPE) {
+    diagnostics.previewMimeRejected++;
+    return null;
+  }
   const declaredLength = Number(imageResponse.headers.get('content-length'));
-  if (Number.isFinite(declaredLength) && declaredLength > MAX_IMAGE_BYTES) return null;
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_IMAGE_BYTES) {
+    diagnostics.invalidImage++;
+    return null;
+  }
   const bytes = await readLimitedImage(imageResponse);
-  if (!bytes || bytes.length < 3 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) return null;
+  if (!bytes || bytes.length < 3 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
+    diagnostics.invalidImage++;
+    return null;
+  }
+  diagnostics.imagesReady++;
 
   const supportedModels = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
   const configuredModel = String(env.GEMINI_MODEL || '').trim().replace(/^models\//, '');
@@ -79,20 +92,32 @@ async function analyzePreview(previewUrl, env, fetchImpl) {
       body: payloadBody,
       signal: AbortSignal.timeout(12000),
     });
+    if (response.ok) diagnostics.geminiResponses++;
+    else diagnostics.geminiHttpFailures++;
     if (response.ok || ![400, 404, 429].includes(response.status)) break;
   }
-  if (!response?.ok) throw new Error(`Gemini Vision ${response?.status || 503}`);
+  if (!response?.ok) {
+    throw new Error(`Gemini Vision ${response?.status || 503}`);
+  }
   const payload = await response.json();
   const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('') || '';
   let verdict;
-  try { verdict = JSON.parse(text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()); } catch { return null; }
+  try { verdict = JSON.parse(text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()); }
+  catch {
+    diagnostics.invalidModelJson++;
+    return null;
+  }
   const confidence = Number(verdict.confidence ?? verdict.visualConfidence);
   const characterVisible = verdict.characterVisible === true || verdict.character_visible === true;
   const closeUpFace = verdict.closeUpFace === true || verdict.close_up_face === true;
   const distantInteraction = verdict.distantInteraction === true || verdict.distant_interaction === true;
-  if (!characterVisible || verdict.sceneryOnly === true || verdict.scenery_only === true || !Number.isFinite(confidence) || confidence < 0.8 || confidence > 1) return null;
+  if (!characterVisible || verdict.sceneryOnly === true || verdict.scenery_only === true || !Number.isFinite(confidence) || confidence < 0.8 || confidence > 1) {
+    diagnostics.visualRejected++;
+    return null;
+  }
   if (closeUpFace) return 'Gros plan visage';
   if (distantInteraction) return 'Interaction en plan éloigné';
+  diagnostics.visualRejected++;
   return null;
 }
 
@@ -115,14 +140,19 @@ export async function onRequestPost({ request, env = {} }) {
   }
   const fetchImpl = env.fetch || fetch;
   const eligible = [];
+  const diagnostics = { previewHttpRejected: 0, previewMimeRejected: 0, invalidImage: 0, imagesReady: 0, geminiResponses: 0, geminiHttpFailures: 0, invalidModelJson: 0, visualRejected: 0, errors: 0 };
   let cursor = 0;
   const worker = async () => {
     while (cursor < candidates.length) {
       const candidate = candidates[cursor++];
       try {
-        const visualCue = await analyzePreview(candidate.previewUrl, env, fetchImpl);
-        if (visualCue) eligible.push({ id: candidate.id, visualCue });
+        const visualCue = await analyzePreview(candidate.previewUrl, env, fetchImpl, diagnostics);
+        if (visualCue) {
+          diagnostics.approved = (diagnostics.approved || 0) + 1;
+          eligible.push({ id: candidate.id, visualCue });
+        }
       } catch (error) {
+        diagnostics.errors++;
         console.warn('[thumbnail-visuals]', String(error?.message || error).slice(0, 180));
       }
     }
@@ -130,5 +160,5 @@ export async function onRequestPost({ request, env = {} }) {
   await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENT, candidates.length) }, worker));
   const originalOrder = new Map(candidates.map((candidate, index) => [candidate.id, index]));
   eligible.sort((left, right) => originalOrder.get(left.id) - originalOrder.get(right.id));
-  return json({ eligible, checked: candidates.length }, 200);
+  return json({ eligible, checked: candidates.length, ...(body.diagnostics === true ? { diagnostics } : {}) }, 200);
 }
