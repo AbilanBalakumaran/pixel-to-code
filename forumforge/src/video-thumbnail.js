@@ -1,5 +1,6 @@
 import { buildSukiWatermarkSvg, drawSukiWatermark } from './suki-watermark.js';
 
+const THUMBNAIL_COLOR_GRADE = 'brightness(0.82) contrast(1.16) saturate(1.18) sepia(0.06)';
 const escapeXml = (value) => String(value || '').replace(/[<>&"']/g, (character) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[character]);
 
 const TITLE_AREAS = [
@@ -121,8 +122,9 @@ export function buildYoutubeThumbnailSvg(frameDataUrl, { title = '' } = {}) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-label="${escapeXml(layout.titleText)}">
 <defs>
   <filter id="shadow" x="-20%" y="-30%" width="140%" height="170%"><feGaussianBlur in="SourceAlpha" stdDeviation="3"/><feOffset dy="2"/><feComponentTransfer><feFuncA type="linear" slope=".75"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  <filter id="cinematic-grade"><feColorMatrix type="saturate" values="1.18"/><feComponentTransfer><feFuncR type="gamma" amplitude=".84" exponent="1.08" offset=".004"/><feFuncG type="gamma" amplitude=".84" exponent="1.08" offset=".004"/><feFuncB type="gamma" amplitude=".84" exponent="1.08" offset=".004"/></feComponentTransfer></filter>
 </defs>
-<image href="${image}" x="0" y="0" width="1280" height="720" preserveAspectRatio="xMidYMid slice"/>
+<image href="${image}" x="0" y="0" width="1280" height="720" preserveAspectRatio="xMidYMid slice" filter="url(#cinematic-grade)"/>
 <g filter="url(#shadow)">${titleMarkup}</g>
 ${buildSukiWatermarkSvg(1280, 720)}
 <style>.headline{font-family:Georgia,'Times New Roman',serif;font-size:${layout.fontSize}px;font-weight:400;fill:#fffdf8;stroke:#10131b;stroke-width:2px;stroke-opacity:.48;paint-order:stroke fill;text-anchor:middle;dominant-baseline:middle}</style>
@@ -146,9 +148,17 @@ export function drawYoutubeThumbnailCanvas(context, image, { title = '' } = {}) 
   const drawY = (height - drawHeight) / 2;
   context.fillStyle = '#090909';
   context.fillRect(0, 0, width, height);
-  context.drawImage(image, drawX, drawY, drawWidth, drawHeight);
-  context.fillStyle = 'rgba(0, 0, 0, 0.38)';
-  context.fillRect(0, 0, width, height);
+  if ('filter' in context) {
+    const previousFilter = context.filter || 'none';
+    try {
+      context.filter = THUMBNAIL_COLOR_GRADE;
+      context.drawImage(image, drawX, drawY, drawWidth, drawHeight);
+    } finally {
+      context.filter = previousFilter;
+    }
+  } else {
+    context.drawImage(image, drawX, drawY, drawWidth, drawHeight);
+  }
   const layout = thumbnailTitleLayout(title, (text, fontSize) => {
     context.font = `400 ${fontSize}px Georgia, 'Times New Roman', serif`;
     return typeof context.measureText === 'function' ? context.measureText(text).width : text.length * fontSize * 0.54;
