@@ -61,6 +61,13 @@ test('thumbnail vision validation accepts distant interaction only when visually
   assert.deepEqual(body.eligible, [{ id: '123', visualCue: 'Interaction en plan éloigné' }]);
 });
 
+test('thumbnail vision validation accepts a clear small-preview interaction above the confidence floor', async () => {
+  const mocked = mockEnv(verdict({ distantInteraction: true, confidence: 0.85 }));
+  const response = await verify([candidate], mocked.env);
+  const body = await response.json();
+  assert.deepEqual(body.eligible, [{ id: '123', visualCue: 'Interaction en plan éloigné' }]);
+});
+
 test('thumbnail vision validation rejects scenery and low-confidence guesses', async () => {
   const scenery = mockEnv(verdict({ characterVisible: false, sceneryOnly: true, closeUpFace: false, confidence: 0.99 }));
   const sceneryBody = await (await verify([candidate], scenery.env)).json();

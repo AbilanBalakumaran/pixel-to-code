@@ -5,7 +5,7 @@ const MAX_IMAGE_BYTES = 1024 * 1024;
 const MAX_CONCURRENT = 3;
 const PREVIEW_PATH = /^\/data\/preview\/[a-f0-9]{32}\.jpg$/i;
 const MIME_TYPE = 'image/jpeg';
-const PROMPT = `Inspect only the actual pixels in this anime preview image; ignore the filename and metadata. Decide whether the frame clearly shows either (A) a close-up of an anime character's face, with the face large and recognizable in the frame, or (B) a wide/distant shot with at least two visible characters clearly interacting with each other (for example speaking face-to-face, fighting each other, embracing, or handing something to each other). A landscape, scenery, effects-only frame, object-only image, tiny isolated character, or a single full-body character without an interaction does NOT qualify. Be conservative: if uncertain, reject. Return JSON only with this exact shape: {"characterVisible":false,"closeUpFace":false,"distantInteraction":false,"sceneryOnly":false,"confidence":0.0}. Set confidence to a number from 0 to 1. Only report closeUpFace or distantInteraction when visually certain.`;
+const PROMPT = `Inspect only the actual pixels in this anime preview image; ignore the filename and metadata. Decide whether the frame shows either (A) a clearly recognizable close-up of an anime character's face, or (B) at least two distinguishable characters in a wide/distant composition who are visibly oriented toward or acting on each other. Apparent face-to-face conversation, fighting, embracing, and handing something to each other count as interaction; characters merely sharing a background without attending to each other do not. A landscape, scenery, effects-only frame, object-only image, tiny indistinguishable figures, or a single full-body character without interaction does NOT qualify. Judge at the displayed preview size; do not reject a clear interaction only because the characters are small in the frame. Return JSON only with this exact shape: {"characterVisible":false,"closeUpFace":false,"distantInteraction":false,"sceneryOnly":false,"confidence":0.0}. Set confidence from 0 to 1. Only mark a composition true when the pixels support it.`;
 
 function safePreviewUrl(value) {
   try {
@@ -86,10 +86,13 @@ async function analyzePreview(previewUrl, env, fetchImpl) {
   const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('') || '';
   let verdict;
   try { verdict = JSON.parse(text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()); } catch { return null; }
-  const confidence = Number(verdict.confidence);
-  if (verdict.characterVisible !== true || verdict.sceneryOnly === true || !Number.isFinite(confidence) || confidence < 0.9 || confidence > 1) return null;
-  if (verdict.closeUpFace === true) return 'Gros plan visage';
-  if (verdict.distantInteraction === true) return 'Interaction en plan éloigné';
+  const confidence = Number(verdict.confidence ?? verdict.visualConfidence);
+  const characterVisible = verdict.characterVisible === true || verdict.character_visible === true;
+  const closeUpFace = verdict.closeUpFace === true || verdict.close_up_face === true;
+  const distantInteraction = verdict.distantInteraction === true || verdict.distant_interaction === true;
+  if (!characterVisible || verdict.sceneryOnly === true || verdict.scenery_only === true || !Number.isFinite(confidence) || confidence < 0.8 || confidence > 1) return null;
+  if (closeUpFace) return 'Gros plan visage';
+  if (distantInteraction) return 'Interaction en plan éloigné';
   return null;
 }
 
