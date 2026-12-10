@@ -2944,7 +2944,6 @@ function App() {
         </section>}
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>
           <span className="kicker">EXTRAITS VIDÉO</span><h2>Un clip muet par phrase</h2>
-          <div className="image-search-bar video-only-status" role="status"><span>{scenes.filter((scene) => scene.videoUrl).length}/{scenes.length} clips vidéo prêts · aucun rendu image</span></div>
           <SakugabooruClipSearch key={`${contentMode}:${anime.title}:${activeGenerationId.current}`} generationId={activeGenerationId.current} anime={isGeneralMode ? '' : anime.title} mode={isGeneralMode ? 'mixed' : 'series'} scenes={scenes} onUseClip={useSakugabooruClip} onAutoSelectClips={autoSelectSakugabooruClips} onClearDuplicateClips={clearRepeatedSakugabooruClips} onSuggestionsChange={updateSakugabooruSuggestions} onSearchRepeat={(sceneIds) => setExpandedSakugabooruScenes((current) => ({ ...current, ...Object.fromEntries(sceneIds.map((sceneId) => [sceneId, true])) }))} controllerRef={sakugabooruRefreshRef} autoSearch={false} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
           <div className="visual-grid">{scenes.map((scene) => {
             const loading = false;

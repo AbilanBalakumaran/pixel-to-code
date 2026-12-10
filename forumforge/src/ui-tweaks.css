@@ -727,6 +727,11 @@ body,
 }
 .sakuga-search-toolbar .sakuga-search-action:hover:not(:disabled) { border-color: #444; background: #444; color: #fff; }
 .sakuga-search-toolbar .sakuga-search-action:disabled { opacity: .55; cursor: default; }
+.sakuga-search-toolbar .sakuga-search-action[aria-busy="true"] {
+  background-color: #333;
+  background-image: linear-gradient(to right, rgba(255, 213, 0, .24) var(--search-progress, 0%), #333 var(--search-progress, 0%));
+  transition: background-image .25s ease;
+}
 .sakuga-search-refresh,
 .scene-clip-refresh {
   display: inline-grid;

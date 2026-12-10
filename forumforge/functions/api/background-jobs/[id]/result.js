@@ -29,6 +29,7 @@ export async function onRequestPost({ request, env, params }) {
       httpMetadata: { contentType: 'application/json', cacheControl: 'private, no-store' },
     });
     job.status = 'completed';
+    job.progress = Math.max(Number(job.progress) || 0, 75);
   } else {
     job.status = 'failed';
     job.error = String(body.error || 'La tâche en arrière-plan a échoué.').slice(0, 500);

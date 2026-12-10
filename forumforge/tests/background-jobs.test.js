@@ -4,6 +4,7 @@ import { onRequestGet as readStatus } from '../functions/api/background-jobs/[id
 import { onRequestPost as createJob } from '../functions/api/background-jobs.js';
 import { onRequestPost as dispatchJob } from '../functions/api/background-jobs/[id]/dispatch.js';
 import { onRequestGet as readInput } from '../functions/api/background-jobs/[id]/input.js';
+import { onRequestPost as saveProgress } from '../functions/api/background-jobs/[id]/progress.js';
 import { onRequestPost as saveResult } from '../functions/api/background-jobs/[id]/result.js';
 import { backgroundInputKey, backgroundJobKey, backgroundResultKey } from '../functions/api/background-job-lib.js';
 
@@ -92,6 +93,18 @@ test('runner dispatch requires the private task token and same-origin request', 
     params: { id: JOB_ID },
   });
   assert.equal(denied.status, 404);
+
+  makeJob(bucket, 'processing');
+  bucket.values.set(backgroundJobKey(JOB_ID), JSON.stringify({
+    id: JOB_ID, token: TOKEN, kind: 'script', status: 'processing', progress: 25,
+  }));
+  const resumed = await dispatchJob({
+    request: new Request(`https://forumforge.pages.dev/api/background-jobs/${JOB_ID}/dispatch?token=${TOKEN}`, { method: 'POST', headers: { Origin: 'https://forumforge.pages.dev' } }),
+    env,
+    params: { id: JOB_ID },
+  });
+  assert.equal(resumed.status, 200);
+  assert.equal((await resumed.json()).status, 'processing');
 });
 
 test('only the server callback secret can retrieve worker input', async () => {
@@ -110,6 +123,40 @@ test('only the server callback secret can retrieve worker input', async () => {
   assert.deepEqual(await allowed.json(), { kind: 'script', payload: { request: { sources: [], prompt: 'test' } } });
 });
 
+test('runner progress is callback-secret protected, monotonic and visible through status polling', async () => {
+  const bucket = fakeBucket();
+  makeJob(bucket);
+  const env = { RENDER_BUCKET: bucket, RENDER_CALLBACK_SECRET: SECRET };
+  const denied = await saveProgress({
+    request: new Request(`https://forumforge.pages.dev/api/background-jobs/${JOB_ID}/progress`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ progress: 40 }),
+    }),
+    env,
+    params: { id: JOB_ID },
+  });
+  assert.equal(denied.status, 404);
+
+  for (const progress of [40, 25]) {
+    const response = await saveProgress({
+      request: new Request(`https://forumforge.pages.dev/api/background-jobs/${JOB_ID}/progress`, {
+        method: 'POST', headers: { 'X-Render-Callback': SECRET, 'Content-Type': 'application/json' }, body: JSON.stringify({ progress }),
+      }),
+      env,
+      params: { id: JOB_ID },
+    });
+    assert.equal(response.status, 200);
+  }
+  const job = await (await bucket.get(backgroundJobKey(JOB_ID))).json();
+  assert.equal(job.status, 'processing');
+  assert.equal(job.progress, 40);
+  const status = await readStatus({
+    request: new Request(`https://forumforge.pages.dev/api/background-jobs/${JOB_ID}?token=${TOKEN}`),
+    env,
+    params: { id: JOB_ID },
+  });
+  assert.equal((await status.json()).progress, 40);
+});
+
 test('callback stores a completed result in R2 and updates task status', async () => {
   const bucket = fakeBucket();
   makeJob(bucket);
@@ -124,6 +171,8 @@ test('callback stores a completed result in R2 and updates task status', async (
     params: { id: JOB_ID },
   });
   assert.equal(response.status, 200);
-  assert.equal((await (await bucket.get(backgroundJobKey(JOB_ID))).json()).status, 'completed');
+  const completedJob = await (await bucket.get(backgroundJobKey(JOB_ID))).json();
+  assert.equal(completedJob.status, 'completed');
+  assert.equal(completedJob.progress, 75);
   assert.deepEqual(await (await bucket.get(backgroundResultKey(JOB_ID))).json(), { clips: [{ id: '42' }] });
 });

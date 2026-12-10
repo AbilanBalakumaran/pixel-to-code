@@ -26,7 +26,7 @@ export async function dispatchBackgroundJob(job) {
   const response = await fetch(`/api/background-jobs/${encodeURIComponent(job.id)}/dispatch?token=${encodeURIComponent(job.token)}`, { method: 'POST' });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error([body.error, body.detail].filter(Boolean).join(' — ') || `Impossible de lancer le runner (${response.status}).`);
-  const updated = { ...job, status: body.status || job.status };
+  const updated = { ...job, status: body.status || job.status, progress: Number(body.progress ?? job.progress) || 0 };
   saveBackgroundJob(updated);
   return updated;
 }

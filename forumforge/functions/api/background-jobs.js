@@ -102,6 +102,7 @@ export async function onRequestPost({ request, env }) {
     token,
     kind: body.kind,
     status: 'queued',
+    progress: 0,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };

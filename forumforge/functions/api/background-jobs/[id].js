@@ -19,6 +19,7 @@ export async function onRequestGet({ request, env, params }) {
     status: job.status,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
+    progress: Math.min(100, Math.max(0, Number(job.progress) || 0)),
     pollAfterMs: job.status === 'dispatched' ? 5000 : 1500,
     ...(job.error ? { error: job.error } : {}),
   };

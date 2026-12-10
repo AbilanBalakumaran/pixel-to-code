@@ -10,7 +10,7 @@ export async function onRequestPost({ request, env, params }) {
   const job = await readBackgroundJob(env, id);
   if (!job || !constantTimeEqual(job.token, tokenFrom(request))) return json({ error: 'Tâche introuvable.' }, 404);
   if (request.headers.get('Origin') !== new URL(request.url).origin) return json({ error: 'Origine de la demande non autorisée.' }, 403);
-  if (job.status === 'dispatched' || job.status === 'completed' || job.status === 'failed') {
+  if (job.status === 'dispatched' || job.status === 'processing' || job.status === 'completed' || job.status === 'failed') {
     return json({ jobId: id, status: job.status, pollAfterMs: 5000 });
   }
   if (job.status === 'dispatching' && Date.now() - Date.parse(job.dispatchStartedAt || job.updatedAt) < DISPATCH_STALE_MS) {
@@ -18,6 +18,7 @@ export async function onRequestPost({ request, env, params }) {
   }
 
   job.status = 'dispatching';
+  job.progress = Math.max(Number(job.progress) || 0, 5);
   job.dispatchStartedAt = new Date().toISOString();
   job.updatedAt = job.dispatchStartedAt;
   await writeBackgroundJob(env, job);
@@ -26,7 +27,7 @@ export async function onRequestPost({ request, env, params }) {
     job.status = 'dispatched';
     job.updatedAt = new Date().toISOString();
     await writeBackgroundJob(env, job);
-    return json({ jobId: id, status: job.status, pollAfterMs: 5000 }, 202);
+    return json({ jobId: id, status: job.status, progress: job.progress, pollAfterMs: 5000 }, 202);
   } catch (error) {
     job.status = 'failed';
     job.error = String(error?.message || 'Impossible de démarrer la tâche.').slice(0, 300);
