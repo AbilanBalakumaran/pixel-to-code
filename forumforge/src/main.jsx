@@ -1294,6 +1294,7 @@ function App() {
   }
 
   function navigateTo(nextView) {
+    const returningToStudio = nextView === 'studio' && view !== 'studio';
     if (nextView === 'settings') setSettingsSection('');
     if (nextView === 'history') setToast('');
     if (historyRestoreId) {
@@ -1306,6 +1307,10 @@ function App() {
       setHistoryReadOnly(false);
     }
     setView(nextView);
+    if (returningToStudio) {
+      const activeStep = wizardStep;
+      requestAnimationFrame(() => document.getElementById(`production-step-${activeStep}`)?.scrollIntoView({ behavior: 'auto', block: 'start' }));
+    }
   }
 
   function scenesForApi() {
