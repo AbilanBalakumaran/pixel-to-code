@@ -7,6 +7,9 @@ const VISUAL_TAG_GROUPS = [
 
 const STOP_WORDS = new Set(['about', 'after', 'against', 'also', 'and', 'are', 'because', 'being', 'between', 'from', 'have', 'here', 'into', 'just', 'more', 'than', 'that', 'their', 'them', 'there', 'these', 'they', 'this', 'those', 'through', 'under', 'very', 'what', 'when', 'where', 'which', 'while', 'with', 'your', 'you', 'the', 'for', 'not', 'but', 'was', 'were', 'will', 'can', 'its', 'our', 'how', 'why', 'who', 'les', 'des', 'une', 'dans', 'pour', 'avec', 'sans', 'plus', 'être', 'est', 'que', 'qui', 'sur', 'par', 'son', 'ses', 'aux', 'pas', 'mais', 'comme', 'vers', 'tout', 'tous', 'nous', 'vous', 'elle', 'elles', 'ils', 'leur', 'leurs', 'ceux', 'cette', 'ces', 'dans', 'lors', 'donc', 'alors', 'video', 'anime']);
 const CHARACTER_FOCUS_WEIGHTS = { portrait: 7, close_up: 7, character_acting: 4 };
+const ACTION_TAG_WEIGHTS = { fighting: 10, fight: 10, battle: 9, combat: 9, martial_arts: 9, attack: 9, impact: 9, dynamic_pose: 9, punching: 9, punch: 9, kicking: 9, kick: 8, jumping: 7, running: 6, weapons: 6, weapon: 6, sword: 6, sports: 5, action: 5, spinning: 5, dancing: 4 };
+const EXPRESSION_TAG_WEIGHTS = { crying: 10, tears: 9, screaming: 10, scream: 9, shocked: 9, shock: 8, angry: 9, anger: 8, laughing: 9, laugh: 8, smiling: 8, smile: 8, grin: 8, sad: 8, sadness: 7, fear: 8, scared: 8, surprised: 8, surprise: 8, determined: 7, grimace: 7, expression: 6, face: 4, eyes: 3 };
+const BACKGROUND_ONLY_WEIGHTS = { background_animation: 5, landscape: 4, scenery: 4, nature: 3, sky: 3, cityscape: 3 };
 
 const normalize = (value) => String(value || '').normalize('NFKD')
   .replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -35,11 +38,16 @@ export function rankSakugabooruThumbnailScenes(scenes = [], topic = '', limit = 
     const matchedTags = [...desiredTags].filter((tag) => tags.includes(tag));
     const semanticScore = matchedTags.length * 5 + matchedWords.length * 2;
     const characterFocusScore = tags.reduce((score, tag) => score + (CHARACTER_FOCUS_WEIGHTS[tag] || 0), 0);
-    const score = semanticScore + characterFocusScore * 2;
-    candidates.push({ scene, score, semanticScore, characterFocusScore, matchedWords, matchedTags, sceneIndex });
+    const actionScore = tags.reduce((score, tag) => score + (ACTION_TAG_WEIGHTS[tag] || 0), 0);
+    const expressionScore = tags.reduce((score, tag) => score + (EXPRESSION_TAG_WEIGHTS[tag] || 0), 0);
+    const backgroundOnlyScore = tags.reduce((score, tag) => score + (BACKGROUND_ONLY_WEIGHTS[tag] || 0), 0);
+    const visualEvidenceScore = Math.max(actionScore, expressionScore);
+    const score = semanticScore + characterFocusScore * 2 + visualEvidenceScore * 3 - backgroundOnlyScore;
+    candidates.push({ scene, score, semanticScore, characterFocusScore, actionScore, expressionScore, visualEvidenceScore, matchedWords, matchedTags, sceneIndex });
   }
 
   return candidates.sort((a, b) => b.score - a.score
+    || b.visualEvidenceScore - a.visualEvidenceScore
     || b.characterFocusScore - a.characterFocusScore
     || b.semanticScore - a.semanticScore
     || a.sceneIndex - b.sceneIndex)

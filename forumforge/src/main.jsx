@@ -304,10 +304,10 @@ function YoutubePublishKit({ kit, videoTitle, onChooseTitle, onCopy, onRetry, th
       {!readOnly && <div className="publish-block-heading"><b>Miniature YouTube · style cinématique</b><small>Choisissez une image de phase ou lancez une recherche globale Sakugabooru.</small></div>}
       {thumbnailUrl ? <img className="publish-thumbnail-preview" loading={readOnly ? 'lazy' : undefined} decoding="async" src={thumbnailUrl} alt={`Miniature YouTube : ${videoTitle}`} /> : !readOnly && thumbnailImages[thumbnailFrameIndex] ? <img className="publish-thumbnail-preview" decoding="async" src={thumbnailImages[thumbnailFrameIndex]} alt={`Image choisie pour la miniature YouTube : ${thumbnailSources?.[thumbnailFrameIndex]?.sceneTitle || videoTitle}`} /> : <div className="publish-thumbnail-placeholder">{readOnly ? 'Miniature non disponible dans cette archive.' : thumbnailBusy ? 'Création de la miniature…' : 'Choisissez une image parmi les propositions ci-dessous.'}</div>}
       {!readOnly && <div className="publish-thumbnail-search"><button type="button" className="publish-copy-button" onClick={onSearchThumbnailImages} disabled={thumbnailSearchBusy || Boolean(thumbnailSearchMessage || thumbnailSearchError)}>{thumbnailSearchBusy ? 'Recherche dans Sakugabooru…' : (thumbnailSearchMessage || thumbnailSearchError) ? 'Recherche globale déjà lancée' : 'Rechercher dans le catalogue Sakugabooru'}</button><small>{thumbnailSearchMessage || (thumbnailSearchError ? 'Une seule recherche globale est autorisée pour ce projet.' : 'Cette recherche ajoute des clips qui ne sont pas déjà affectés aux phases.')}</small>{thumbnailSearchError && <span className="publish-thumbnail-search-error" role="alert">{thumbnailSearchError}</span>}</div>}
-      {!readOnly && <p className="publish-thumbnail-ranking-note">Images classées selon le titre et l’angle, avec priorité aux tags portrait/gros plan de personnage. Le classement dépend des tags Sakugabooru.</p>}
+      {!readOnly && <p className="publish-thumbnail-ranking-note">Priorité aux rushes où l’action ou l’expression du personnage est repérable, puis aux portraits et gros plans. Le classement dépend des tags Sakugabooru.</p>}
       {!readOnly && (thumbnailCandidates.length ? <div className="publish-frame-choices" aria-label="Images des phases et du catalogue Sakugabooru pour la miniature">{thumbnailCandidates.map((candidate, index) => {
         const selected = thumbnailSources?.[0]?.sceneId === candidate.source.sceneId;
-        return <button type="button" key={candidate.source.sceneId || index} className={selected ? 'is-selected' : ''} onClick={() => onChoosePhaseImage(candidate)} disabled={thumbnailBusy} aria-label={`${candidate.source.recommended ? 'Meilleure correspondance titre/personnage. ' : ''}${candidate.source.globalSearchResult ? 'Recherche globale. ' : ''}Choisir l’image de ${candidate.source.sceneTitle}`} aria-pressed={selected}><img src={candidate.imageUrl} alt="" loading="lazy" decoding="async" /><span>{candidate.source.recommended && <small className="thumbnail-match-badge">Recommandée</small>}{candidate.source.globalSearchResult && <small className="thumbnail-source-badge">Catalogue global</small>}{candidate.source.sceneTitle}</span></button>;
+        return <button type="button" key={candidate.source.sceneId || index} className={selected ? 'is-selected' : ''} onClick={() => onChoosePhaseImage(candidate)} disabled={thumbnailBusy} aria-label={`${candidate.source.recommended ? 'Meilleure correspondance titre/personnage. ' : ''}${candidate.source.visualCue ? `${candidate.source.visualCue}. ` : ''}${candidate.source.globalSearchResult ? 'Recherche globale. ' : ''}Choisir l’image de ${candidate.source.sceneTitle}`} aria-pressed={selected}><img src={candidate.imageUrl} alt="" loading="lazy" decoding="async" /><span>{candidate.source.recommended && <small className="thumbnail-match-badge">Recommandée</small>}{candidate.source.visualCue && <small className="thumbnail-match-badge">{candidate.source.visualCue}</small>}{candidate.source.globalSearchResult && <small className="thumbnail-source-badge">Catalogue global</small>}{candidate.source.sceneTitle}</span></button>;
       })}</div> : <p className="publish-placeholder">Aucune image d’aperçu disponible. Lancez la recherche globale Sakugabooru pour élargir les choix.</p>)}
       {!readOnly && thumbnailImages.length > 0 && <button type="button" className="publish-thumbnail-confirm" onClick={onGenerateThumbnail} disabled={thumbnailBusy}>{thumbnailBusy ? 'Composition en cours…' : thumbnailUrl ? 'Refaire la miniature PNG' : 'Créer la miniature PNG'}</button>}
       {!readOnly && thumbnailSources?.[0] && <div className="publish-thumbnail-source"><span>{thumbnailSources[0].sourceLabel || 'Sakugabooru'} · {thumbnailSources[0].tags?.slice(0, 6).join(', ') || 'tags non disponibles'}</span>{thumbnailSources[0].pageUrl && <a href={thumbnailSources[0].pageUrl} target="_blank" rel="noreferrer">Voir le clip Sakugabooru · droits à vérifier</a>}</div>}
@@ -637,7 +637,7 @@ function App() {
     const seen = new Set();
     const availableScenes = [...scenes, ...thumbnailSearchClips].filter((scene) => scene.videoSource === 'sakugabooru' && scene.videoUrl && scene.videoPreviewUrl && scene.videoClipId);
     const topic = [videoTitle, analysis.suggestedTitle, analysis.angle].filter(Boolean).join(' ');
-    return rankSakugabooruThumbnailScenes(availableScenes, topic, 10).flatMap(({ scene, score, characterFocusScore }, index) => {
+    return rankSakugabooruThumbnailScenes(availableScenes, topic, 10).flatMap(({ scene, score, characterFocusScore, actionScore, expressionScore }, index) => {
       let imageUrl;
       try { imageUrl = sakugabooruPreviewImageUrl(scene.videoPreviewUrl); }
       catch { return []; }
@@ -655,6 +655,9 @@ function App() {
           globalSearchResult: Boolean(scene.thumbnailSearchResult),
           relevanceScore: score,
           characterFocusScore,
+          actionScore,
+          expressionScore,
+          visualCue: actionScore > expressionScore && actionScore > 0 ? 'Action visible' : expressionScore > 0 ? 'Expression lisible' : characterFocusScore > 0 ? 'Personnage visible' : '',
           recommended: index === 0,
         },
       }];

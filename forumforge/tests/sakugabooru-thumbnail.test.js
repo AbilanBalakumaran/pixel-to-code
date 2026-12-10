@@ -36,6 +36,29 @@ test('thumbnail ranking puts a theme-matched character portrait ahead of a gener
   assert.ok(candidates[0].matchedTags.includes('close_up'));
 });
 
+test('thumbnail ranking prioritizes visible character action over a topic-matched landscape', () => {
+  const candidates = rankSakugabooruThumbnailScenes([
+    scene(1, ['sunset', 'landscape', 'nature', 'background_animation'], 'A moment in nature.'),
+    scene(2, ['fighting', 'martial_arts', 'dynamic_pose', 'impact', 'character_acting'], 'A striking action sequence.'),
+  ], 'A moment in nature');
+
+  assert.equal(candidates[0].scene.id, 2);
+  assert.ok(candidates[0].actionScore > 0);
+  assert.ok(candidates[0].visualEvidenceScore > 0);
+  assert.equal(candidates[1].scene.id, 1);
+});
+
+test('thumbnail ranking prioritizes a recognizable character expression over scenery', () => {
+  const candidates = rankSakugabooruThumbnailScenes([
+    scene(1, ['sky', 'landscape', 'nature'], 'A quiet sky at sunset.'),
+    scene(2, ['portrait', 'close_up', 'character_acting', 'crying', 'eyes'], 'A close view of the character.'),
+  ], 'A quiet moment after loss');
+
+  assert.equal(candidates[0].scene.id, 2);
+  assert.ok(candidates[0].expressionScore > candidates[0].actionScore);
+  assert.ok(candidates[0].matchedTags.includes('portrait'));
+});
+
 test('thumbnail ranking preserves input order when relevance scores tie', () => {
   const candidates = rankSakugabooruThumbnailScenes([
     scene(9, ['running'], 'A run toward the next moment.'),
