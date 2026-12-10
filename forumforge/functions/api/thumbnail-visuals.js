@@ -97,7 +97,7 @@ async function analyzePreview(previewUrl, env, fetchImpl, diagnostics) {
     if (response.ok) diagnostics.geminiResponses++;
     else diagnostics.geminiHttpFailures++;
     if (response.ok) responseModel = model;
-    if (response.ok || ![400, 404, 429].includes(response.status)) break;
+    if (response.ok || ![400, 404, 429, 500, 502, 503, 504].includes(response.status)) break;
   }
   if (!response?.ok) {
     throw new Error(`Gemini Vision ${response?.status || 503}`);

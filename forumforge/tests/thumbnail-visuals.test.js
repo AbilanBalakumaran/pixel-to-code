@@ -67,6 +67,32 @@ test('thumbnail diagnostics count downloaded images and Gemini verdicts only whe
   assert.equal(body.diagnostics.modelResults[0].textLength > 0, true);
 });
 
+test('thumbnail vision falls back after transient Gemini 5xx responses and still requires a valid visual verdict', async () => {
+  const calls = [];
+  const env = {
+    GEMINI_API_KEY: 'test-key',
+    fetch: async (input) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.startsWith('https://www.sakugabooru.com/')) {
+        return new Response(Uint8Array.from([0xff, 0xd8, 0xff]), { headers: { 'Content-Type': 'image/jpeg', 'Content-Length': '3' } });
+      }
+      if (url.includes('gemini-3.6-flash')) return Response.json({ error: 'rate limited' }, { status: 429 });
+      if (url.includes('gemini-3.8-flash')) return Response.json({ error: 'temporarily unavailable' }, { status: 503 });
+      return Response.json(verdict({ closeUpFace: true }));
+    },
+  };
+  const body = await (await verify([candidate], env, true)).json();
+  assert.deepEqual(body.eligible, [{ id: '123', visualCue: 'Gros plan visage' }]);
+  assert.deepEqual(body.diagnostics.geminiAttempts.map(({ model, status }) => [model, status]), [
+    ['gemini-3.6-flash', 429],
+    ['gemini-3.8-flash', 503],
+    ['gemini-3.5-flash-lite', 200],
+  ]);
+  assert.equal(body.diagnostics.approved, 1);
+  assert.equal(calls.length, 4);
+});
+
 test('thumbnail vision validation accepts distant interaction only when visually declared', async () => {
   const mocked = mockEnv(verdict({ distantInteraction: true }));
   const response = await verify([candidate], mocked.env);
