@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { allocateUniqueSakugabooruSuggestions, rankSakugabooruClips, sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
+import React, { useEffect, useRef, useState } from 'react';
+import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 import { duplicateSakugabooruSceneIds as getDuplicateSceneIds } from './scene-videos.js';
 
 function probeClipDuration(clip, timeoutMs = 5000) {
@@ -60,11 +60,58 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
   const [globalSearchCount, setGlobalSearchCount] = useState(0);
   const [suggestionCycleByScene, setSuggestionCycleByScene] = useState({});
   const [sceneRefreshing, setSceneRefreshing] = useState({});
+  const [suggestionsByScene, setSuggestionsByScene] = useState({});
+  const [suggestionsReady, setSuggestionsReady] = useState(false);
   const searchEpoch = useRef(0);
   const sceneRefreshEpoch = useRef({});
   const autoSearchedAnime = useRef('');
   const autoAssignedSearchEpoch = useRef(0);
   const firstGlobalSearchPending = useRef(false);
+  const rankingWorkerRef = useRef(null);
+  const rankingRequestsRef = useRef(new Map());
+  const rankingRequestIdRef = useRef(0);
+  const suggestionsEpochRef = useRef(0);
+
+  useEffect(() => {
+    const worker = new Worker(new URL('./sakugabooru-rank.worker.js', import.meta.url), { type: 'module' });
+    worker.onmessage = ({ data }) => {
+      const pending = rankingRequestsRef.current.get(data?.requestId);
+      if (!pending) return;
+      rankingRequestsRef.current.delete(data.requestId);
+      if (data.error) pending.reject(new Error(data.error));
+      else pending.resolve(data.result);
+    };
+    worker.onerror = (event) => {
+      const error = new Error(event.message || 'Le classement des extraits a échoué.');
+      rankingRequestsRef.current.forEach(({ reject }) => reject(error));
+      rankingRequestsRef.current.clear();
+    };
+    rankingWorkerRef.current = worker;
+    return () => {
+      worker.terminate();
+      if (rankingWorkerRef.current === worker) rankingWorkerRef.current = null;
+      rankingRequestsRef.current.forEach(({ reject }) => reject(new Error('Le classement des extraits a été interrompu.')));
+      rankingRequestsRef.current.clear();
+    };
+  }, []);
+
+  function runRankingTask(operation, payload) {
+    return new Promise((resolve, reject) => {
+      const worker = rankingWorkerRef.current;
+      if (!worker) {
+        reject(new Error('Le classement des extraits n’est pas disponible dans ce navigateur.'));
+        return;
+      }
+      const requestId = ++rankingRequestIdRef.current;
+      rankingRequestsRef.current.set(requestId, { resolve, reject });
+      try {
+        worker.postMessage({ requestId, operation, ...payload });
+      } catch (error) {
+        rankingRequestsRef.current.delete(requestId);
+        reject(error);
+      }
+    });
+  }
 
   useEffect(() => {
     searchEpoch.current += 1;
@@ -106,7 +153,8 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
       if (epoch !== searchEpoch.current) return;
       if (!response.ok) throw new Error(body.error || `Recherche impossible (${response.status}).`);
       const results = (Array.isArray(body.clips) ? body.clips : []).map((clip) => ({ ...clip, randomOrder: Math.random() }));
-      const durationCandidates = allocateUniqueSakugabooruSuggestions(scenes, results, { limit: 9, allowUnmeasuredDuration: true });
+      const durationCandidates = await runRankingTask('allocate', { scenes, clips: results, options: { limit: 9, allowUnmeasuredDuration: true } });
+      if (epoch !== searchEpoch.current) return;
       const probeLimit = Math.min(results.length, Math.max(36, scenes.length * 9));
       const candidatesByScene = scenes.map((scene) => durationCandidates[String(scene.id)] || []);
       const candidatesToProbe = [];
@@ -185,7 +233,7 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
       if (!response.ok) throw new Error(body.error || `Recherche impossible (${response.status}).`);
       if (sceneRefreshEpoch.current[sceneKey] !== epoch) return;
       const results = (Array.isArray(body.clips) ? body.clips : []).map((clip) => ({ ...clip, randomOrder: Math.random() }));
-      const candidates = rankSakugabooruClips(results, scene, { limit: 36, allowNearDuplicates: true, allowUnmeasuredDuration: true });
+      const candidates = await runRankingTask('rank', { clips: results, scene, options: { limit: 36, allowNearDuplicates: true, allowUnmeasuredDuration: true } });
       const measuredDurations = await probeClipDurations(candidates);
       if (sceneRefreshEpoch.current[sceneKey] !== epoch) return;
       const measuredResults = results.map((clip) => {
@@ -223,20 +271,41 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
 
   const selectedClipIds = scenes.map((scene) => scene.videoClipId).filter(Boolean).map(String);
   const duplicateSceneIds = getDuplicateSceneIds(scenes).filter((sceneId) => !scenes.find((scene) => scene.id === sceneId)?.videoLocked);
-  const suggestionsByScene = useMemo(() => allocateUniqueSakugabooruSuggestions(scenes, clips, {
-    excludeIds: selectedClipIds,
-    excludedByScene: rotatedClipIdsByScene,
-    limit: 3,
-  }), [scenes, clips, selectedClipIds.join('|'), rotatedClipIdsByScene]);
+  const selectedClipIdsKey = selectedClipIds.join('|');
+  useEffect(() => {
+    const epoch = ++suggestionsEpochRef.current;
+    setSuggestionsReady(false);
+    if (!clips.length) {
+      setSuggestionsByScene({});
+      setSuggestionsReady(true);
+      return undefined;
+    }
+    void runRankingTask('allocate', {
+      scenes,
+      clips,
+      options: { excludeIds: selectedClipIds, excludedByScene: rotatedClipIdsByScene, limit: 3 },
+    }).then((result) => {
+      if (epoch !== suggestionsEpochRef.current) return;
+      setSuggestionsByScene(result);
+      setSuggestionsReady(true);
+    }).catch((rankingError) => {
+      if (epoch !== suggestionsEpochRef.current) return;
+      setSuggestionsByScene({});
+      setSuggestionsReady(true);
+      setError(rankingError.message || 'Le classement des extraits a échoué.');
+    });
+    return () => {
+      if (epoch === suggestionsEpochRef.current) suggestionsEpochRef.current += 1;
+    };
+  }, [scenes, clips, selectedClipIdsKey, rotatedClipIdsByScene]);
   useEffect(() => { onSuggestionsChange(suggestionsByScene); }, [onSuggestionsChange, suggestionsByScene]);
   useEffect(() => {
     if (!controllerRef) return undefined;
     controllerRef.current = { refreshSceneSuggestions };
     return () => { if (controllerRef.current?.refreshSceneSuggestions === refreshSceneSuggestions) controllerRef.current = null; };
   }, [controllerRef, refreshSceneSuggestions]);
-  const allocatedSuggestionIds = [...new Set(Object.values(suggestionsByScene).flatMap((suggestions) => suggestions.map((clip) => String(clip.id))))];
   useEffect(() => {
-    if (!successfulSearchEpoch || !firstGlobalSearchPending.current || autoAssignedSearchEpoch.current === successfulSearchEpoch) return;
+    if (!successfulSearchEpoch || !firstGlobalSearchPending.current || !suggestionsReady || autoAssignedSearchEpoch.current === successfulSearchEpoch) return;
     autoAssignedSearchEpoch.current = successfulSearchEpoch;
     const assignments = scenes
       .filter((scene) => !scene.videoLocked && !scene.videoUrl && !scene.videoSource && !scene.videoClipId && !scene.videoFilename)
@@ -244,7 +313,7 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
       .filter((assignment) => assignment.clip);
     if (assignments.length) onAutoSelectClips(assignments);
     firstGlobalSearchPending.current = false;
-  }, [successfulSearchEpoch, scenes, suggestionsByScene, onAutoSelectClips]);
+  }, [successfulSearchEpoch, scenes, suggestionsByScene, suggestionsReady, onAutoSelectClips]);
 
   function showMoreSuggestions(sceneId, currentCandidates) {
     setRotatedClipIdsByScene((current) => ({
