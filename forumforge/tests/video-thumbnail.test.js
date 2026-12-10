@@ -1,16 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildYoutubeThumbnailSvg, chooseThumbnailTitleAreaFromPixels, drawYoutubeThumbnailCanvas, extractSakugabooruFrame, fetchSakugabooruPreviewImage, sakugabooruPreviewImageUrl } from '../src/video-thumbnail.js';
+import { buildYoutubeThumbnailSvg, chooseThumbnailTitleAreaFromPixels, drawYoutubeThumbnailCanvas, extractSakugabooruFrame, fetchSakugabooruPreviewImage, fetchYoutubeThumbnailHook, sakugabooruPreviewImageUrl } from '../src/video-thumbnail.js';
 
 const frame = 'data:image/jpeg;base64,aGVsbG8=';
 
 test('YouTube thumbnail uses a full-bleed image and centered white serif title of at most four words', () => {
-  const svg = buildYoutubeThumbnailSvg(frame, { title: 'Your Moment Is Here Today', titleArea: 'top-right' });
+  const svg = buildYoutubeThumbnailSvg(frame, { title: 'Your Moment Is Here', titleArea: 'top-right' });
   assert.match(svg, /width="1280" height="720"/);
   assert.match(svg, /preserveAspectRatio="xMidYMid slice"/);
   assert.match(svg, /Georgia/);
   assert.match(svg, /Your Moment Is Here/);
-  assert.doesNotMatch(svg, /Today/);
   assert.match(svg, /x="640" y="360"/);
   assert.match(svg, /font-weight:400/);
   assert.match(svg, /text-anchor:middle/);
@@ -28,16 +27,31 @@ test('final thumbnail canvas draws the loaded image before a centered title, wit
     fillText: (text, x, y) => operations.push(['fillText', text, x, y]),
   };
   const sourceImage = { naturalWidth: 640, naturalHeight: 480 };
-  const result = drawYoutubeThumbnailCanvas(context, sourceImage, { title: 'A Real Story Keeps Going' });
+  const result = drawYoutubeThumbnailCanvas(context, sourceImage, { title: 'A Real Story' });
   const imageDrawIndex = operations.findIndex(([name]) => name === 'drawImage');
   const textDrawIndex = operations.findIndex(([name]) => name === 'fillText');
-  assert.deepEqual(result, { width: 1280, height: 720, titleAlignment: 'center', fontSize: 88, lines: ['A Real Story Keeps'] });
+  assert.deepEqual(result, { width: 1280, height: 720, titleAlignment: 'center', fontSize: 88, lines: ['A Real Story'] });
   assert.ok(imageDrawIndex >= 0 && textDrawIndex > imageDrawIndex);
   assert.equal(operations[imageDrawIndex][1], sourceImage);
   assert.equal(operations.filter(([name]) => name === 'fillRect').length, 1, 'only the pre-image canvas clear/background fill is drawn');
   assert.equal(operations[textDrawIndex][2], 640, 'title is centered horizontally');
   assert.equal(operations[textDrawIndex][3], 360, 'single-line title is centered vertically');
   assert.throws(() => drawYoutubeThumbnailCanvas(context, { naturalWidth: 0, naturalHeight: 0 }, { title: 'Missing image' }), /source.*pas chargée/i);
+  assert.throws(() => drawYoutubeThumbnailCanvas(context, sourceImage, { title: 'A Real Story Keeps Going' }), /doit être reformulée/i);
+});
+
+test('thumbnail headline client accepts a semantic hook from the same-origin API', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, '/api/thumbnail-title');
+    assert.deepEqual(JSON.parse(options.body), { title: 'How to stop letting fear decide your life', angle: 'Choose courage before you feel ready', script: '' });
+    return Response.json({ hook: 'Choose Courage Today', words: 3 });
+  });
+  assert.equal(await fetchYoutubeThumbnailHook({ title: 'How to stop letting fear decide your life', angle: 'Choose courage before you feel ready' }), 'Choose Courage Today');
+});
+
+test('thumbnail headline client rejects a response that exceeds four words instead of truncating it', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ hook: 'A War Against Your Own Self', words: 6 }));
+  await assert.rejects(fetchYoutubeThumbnailHook({ title: 'A long video title' }), /limite de quatre mots/i);
 });
 
 test('thumbnail title area chooses the least detailed corner, away from the center', () => {

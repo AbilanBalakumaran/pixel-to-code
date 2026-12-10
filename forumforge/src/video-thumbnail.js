@@ -92,8 +92,9 @@ function hasBlackBars(data, width, height) {
 }
 
 function thumbnailTitleLayout(title, measure = (text, fontSize) => text.length * fontSize * 0.54) {
-  const words = String(title || 'A story worth remembering').trim().slice(0, 100).split(/\s+/).filter(Boolean).slice(0, 4);
-  const titleText = words.join(' ') || 'A story worth remembering';
+  const titleText = String(title || 'Your Moment Is Here').trim().slice(0, 200) || 'Your Moment Is Here';
+  const words = titleText.split(/\s+/).filter(Boolean);
+  if (words.length > 4) throw new RangeError('L’accroche de miniature doit être reformulée en quatre mots maximum.');
   for (let fontSize = 88; fontSize >= 46; fontSize -= 2) {
     const lines = [];
     let line = '';
@@ -163,6 +164,22 @@ export function drawYoutubeThumbnailCanvas(context, image, { title = '' } = {}) 
     context.fillText(text, width / 2, y);
   });
   return { width, height, titleAlignment: 'center', fontSize: layout.fontSize, lines: layout.lines };
+}
+
+export async function fetchYoutubeThumbnailHook({ title, angle = '', script = '', signal } = {}) {
+  const response = await fetch('/api/thumbnail-title', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title, angle, script: String(script || '').slice(0, 4000) }),
+    signal,
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result?.error || 'Impossible de reformuler le titre de la miniature.');
+  const hook = String(result?.hook || '').trim();
+  if (!hook || hook.split(/\s+/).filter(Boolean).length > 4) {
+    throw new Error('L’accroche proposée ne respecte pas la limite de quatre mots.');
+  }
+  return hook;
 }
 
 export async function extractSakugabooruFrame(sourceUrl, { timeRatio = 0.42 } = {}) {

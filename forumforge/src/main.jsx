@@ -19,7 +19,7 @@ import { assembleSentenceAudio, encodeMonoWav, shotAtTime } from './audio-timeli
 import { buildNarrationScenes, avoidAdjacentDuplicates } from './narration-scenes.js';
 import { imageMotionRect, motionForShot } from './image-motion.js';
 import { fallbackVideoTitle } from './thumbnail.js';
-import { drawYoutubeThumbnailCanvas, fetchSakugabooruPreviewImage, sakugabooruPreviewImageUrl } from './video-thumbnail.js';
+import { drawYoutubeThumbnailCanvas, fetchSakugabooruPreviewImage, fetchYoutubeThumbnailHook, sakugabooruPreviewImageUrl } from './video-thumbnail.js';
 import { sortArticleResults } from './article-results.js';
 import { findPersonalGrowthTheme, PERSONAL_GROWTH_THEMES } from '../lib/personal-growth-themes.js';
 import { effectiveMusicVolume, effectiveVoiceProvider, isPhilosophyProject, PHILOSOPHY_VOICE_PROFILE, requiresPhilosophyMediaRefresh } from '../lib/production-policy.js';
@@ -408,6 +408,7 @@ function App() {
   const [expandedSakugabooruScenes, setExpandedSakugabooruScenes] = useState({});
   const sakugabooruRefreshRef = useRef(null);
   const [thumbnailGenerationRequest, setThumbnailGenerationRequest] = useState(0);
+  const thumbnailTitleCacheRef = useRef(new Map());
   const [replacingSceneIds, setReplacingSceneIds] = useState(new Set());
   const imageEpoch = useRef(0);
   const imageSearchRotation = useRef(0);
@@ -699,6 +700,7 @@ function App() {
     }
     let cancelled = false;
     const objectUrls = [];
+    const hookAbortController = new AbortController();
     setThumbnailBusy(true);
     setThumbnailFiles({ svgUrl: '', pngUrl: '' });
     const createFiles = async () => {
@@ -706,7 +708,21 @@ function App() {
         const selectedIndex = Math.min(thumbnailFrameIndex, thumbnailImages.length - 1);
         const selectedFrame = thumbnailImages[selectedIndex] || thumbnailImages[0];
         const selectedPreviewUrl = thumbnailSources[selectedIndex]?.previewUrl;
-        const frameDataUrl = selectedPreviewUrl ? await fetchSakugabooruPreviewImage(selectedPreviewUrl) : selectedFrame;
+        const sourceTitle = videoTitle.trim() || fallbackVideoTitle(anime.title);
+        const angle = String(analysis.angle || '').trim();
+        const scriptContext = String(script || '').slice(0, 4000);
+        const hookCacheKey = JSON.stringify([sourceTitle, angle, scriptContext]);
+        let thumbnailTitle = thumbnailTitleCacheRef.current.get(hookCacheKey);
+        const thumbnailTitlePromise = thumbnailTitle
+          ? Promise.resolve(thumbnailTitle)
+          : fetchYoutubeThumbnailHook({ title: sourceTitle, angle, script: scriptContext, signal: hookAbortController.signal });
+        const frameDataUrlPromise = selectedPreviewUrl ? fetchSakugabooruPreviewImage(selectedPreviewUrl) : Promise.resolve(selectedFrame);
+        const [frameDataUrl, generatedThumbnailTitle] = await Promise.all([frameDataUrlPromise, thumbnailTitlePromise]);
+        thumbnailTitle = generatedThumbnailTitle;
+        if (!thumbnailTitleCacheRef.current.has(hookCacheKey)) {
+          if (thumbnailTitleCacheRef.current.size >= 20) thumbnailTitleCacheRef.current.clear();
+          thumbnailTitleCacheRef.current.set(hookCacheKey, thumbnailTitle);
+        }
         const image = new Image();
         image.decoding = 'async';
         const imageLoaded = new Promise((resolve, reject) => {
@@ -722,7 +738,7 @@ function App() {
         canvas.height = 720;
         const context = canvas.getContext('2d');
         if (!context) throw new Error('Canvas miniature indisponible.');
-        drawYoutubeThumbnailCanvas(context, image, { title: videoTitle.trim() || fallbackVideoTitle(anime.title) });
+        drawYoutubeThumbnailCanvas(context, image, { title: thumbnailTitle });
         const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
         if (!pngBlob) throw new Error('Export PNG de la miniature impossible.');
         const pngUrl = URL.createObjectURL(pngBlob);
@@ -741,9 +757,10 @@ function App() {
     void createFiles();
     return () => {
       cancelled = true;
+      hookAbortController.abort();
       objectUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [anime.title, historyReadOnly, thumbnailFrameIndex, thumbnailGenerationRequest, thumbnailImages, thumbnailSources, videoTitle, videoUrl]);
+  }, [analysis.angle, anime.title, historyReadOnly, script, thumbnailFrameIndex, thumbnailGenerationRequest, thumbnailImages, thumbnailSources, videoTitle, videoUrl]);
 
   useEffect(() => {
     if (!videoUrl) {
