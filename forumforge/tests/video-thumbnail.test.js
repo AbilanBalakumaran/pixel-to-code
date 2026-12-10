@@ -4,12 +4,13 @@ import { buildYoutubeThumbnailSvg, chooseThumbnailTitleAreaFromPixels, drawYoutu
 
 const frame = 'data:image/jpeg;base64,aGVsbG8=';
 
-test('YouTube thumbnail uses a full-bleed image and centered white serif title without a panel', () => {
-  const svg = buildYoutubeThumbnailSvg(frame, { title: 'Your Moment Is Here', titleArea: 'top-right' });
+test('YouTube thumbnail uses a full-bleed image and centered white serif title of at most four words', () => {
+  const svg = buildYoutubeThumbnailSvg(frame, { title: 'Your Moment Is Here Today', titleArea: 'top-right' });
   assert.match(svg, /width="1280" height="720"/);
   assert.match(svg, /preserveAspectRatio="xMidYMid slice"/);
   assert.match(svg, /Georgia/);
   assert.match(svg, /Your Moment Is Here/);
+  assert.doesNotMatch(svg, /Today/);
   assert.match(svg, /x="640" y="360"/);
   assert.match(svg, /font-weight:400/);
   assert.match(svg, /text-anchor:middle/);
@@ -27,10 +28,10 @@ test('final thumbnail canvas draws the loaded image before a centered title, wit
     fillText: (text, x, y) => operations.push(['fillText', text, x, y]),
   };
   const sourceImage = { naturalWidth: 640, naturalHeight: 480 };
-  const result = drawYoutubeThumbnailCanvas(context, sourceImage, { title: 'A Real Story' });
+  const result = drawYoutubeThumbnailCanvas(context, sourceImage, { title: 'A Real Story Keeps Going' });
   const imageDrawIndex = operations.findIndex(([name]) => name === 'drawImage');
   const textDrawIndex = operations.findIndex(([name]) => name === 'fillText');
-  assert.deepEqual(result, { width: 1280, height: 720, titleAlignment: 'center', fontSize: 88, lines: ['A Real Story'] });
+  assert.deepEqual(result, { width: 1280, height: 720, titleAlignment: 'center', fontSize: 88, lines: ['A Real Story Keeps'] });
   assert.ok(imageDrawIndex >= 0 && textDrawIndex > imageDrawIndex);
   assert.equal(operations[imageDrawIndex][1], sourceImage);
   assert.equal(operations.filter(([name]) => name === 'fillRect').length, 1, 'only the pre-image canvas clear/background fill is drawn');

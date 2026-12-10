@@ -92,8 +92,8 @@ function hasBlackBars(data, width, height) {
 }
 
 function thumbnailTitleLayout(title, measure = (text, fontSize) => text.length * fontSize * 0.54) {
-  const titleText = String(title || 'A story worth remembering').trim().slice(0, 100);
-  const words = titleText.split(/\s+/).filter(Boolean);
+  const words = String(title || 'A story worth remembering').trim().slice(0, 100).split(/\s+/).filter(Boolean).slice(0, 4);
+  const titleText = words.join(' ') || 'A story worth remembering';
   for (let fontSize = 88; fontSize >= 46; fontSize -= 2) {
     const lines = [];
     let line = '';
