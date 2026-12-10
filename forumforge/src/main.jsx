@@ -19,7 +19,7 @@ import { assembleSentenceAudio, encodeMonoWav, shotAtTime } from './audio-timeli
 import { buildNarrationScenes, avoidAdjacentDuplicates } from './narration-scenes.js';
 import { imageMotionRect, motionForShot } from './image-motion.js';
 import { fallbackVideoTitle } from './thumbnail.js';
-import { drawYoutubeThumbnailCanvas, fetchSakugabooruPreviewImage, fetchYoutubeThumbnailHook, sakugabooruPreviewImageUrl } from './video-thumbnail.js';
+import { drawYoutubeThumbnailCanvas, fetchSakugabooruPreviewImage, fetchYoutubeThumbnailHook, sakugabooruPreviewImageUrl, THUMBNAIL_COLOR_GRADE_VERSION, thumbnailColorGradeStorageKey } from './video-thumbnail.js';
 import { rankSakugabooruThumbnailScenes } from './sakugabooru-thumbnail.js';
 import { sortArticleResults } from './article-results.js';
 import { findPersonalGrowthTheme, PERSONAL_GROWTH_THEMES } from '../lib/personal-growth-themes.js';
@@ -717,7 +717,7 @@ function App() {
       return undefined;
     }
     if (!thumbnailImages.length) {
-      if (historyReadOnly && thumbnailFiles.pngUrl) return undefined;
+      if (thumbnailFiles.pngUrl) return undefined;
       setThumbnailFiles({ svgUrl: '', pngUrl: '' });
       return undefined;
     }
@@ -770,7 +770,12 @@ function App() {
         if (!pngBlob) throw new Error('Export PNG de la miniature impossible.');
         const pngUrl = URL.createObjectURL(pngBlob);
         objectUrls.push(pngUrl);
-        if (activeGenerationId.current) void saveVideoArchive(`thumbnail:${activeGenerationId.current}`, pngBlob).catch(() => {});
+        if (activeGenerationId.current) {
+          const projectId = String(activeGenerationId.current);
+          void saveVideoArchive(`thumbnail:${projectId}`, pngBlob).then(() => {
+            try { window.localStorage.setItem(thumbnailColorGradeStorageKey(projectId), THUMBNAIL_COLOR_GRADE_VERSION); } catch {}
+          }).catch(() => {});
+        }
         if (!cancelled) setThumbnailFiles({ svgUrl: '', pngUrl });
       } catch (error) {
         if (!cancelled) {
@@ -788,6 +793,29 @@ function App() {
       objectUrls.forEach((url) => URL.revokeObjectURL(url));
     };
   }, [analysis.angle, anime.title, historyReadOnly, script, thumbnailFrameIndex, thumbnailGenerationRequest, thumbnailImages, thumbnailSources, videoTitle, videoUrl]);
+
+  useEffect(() => {
+    if (!videoUrl || historyReadOnly || !thumbnailFiles.pngUrl || thumbnailImages.length || !thumbnailSources?.[0]?.previewUrl) return undefined;
+    const projectId = String(activeGenerationId.current || '');
+    if (!projectId) return undefined;
+    let savedGradeVersion = '';
+    try { savedGradeVersion = window.localStorage.getItem(thumbnailColorGradeStorageKey(projectId)) || ''; } catch {}
+    if (savedGradeVersion === THUMBNAIL_COLOR_GRADE_VERSION) return undefined;
+    let cancelled = false;
+    const refreshArchivedThumbnail = async () => {
+      try {
+        const frameDataUrl = await fetchSakugabooruPreviewImage(thumbnailSources[0].previewUrl);
+        if (cancelled || String(activeGenerationId.current || '') !== projectId) return;
+        setThumbnailImages([frameDataUrl]);
+        setThumbnailFrameIndex(0);
+        setThumbnailGenerationRequest((request) => request + 1);
+      } catch (error) {
+        if (!cancelled) console.warn('[thumbnail-color-grade-migration]', error);
+      }
+    };
+    void refreshArchivedThumbnail();
+    return () => { cancelled = true; };
+  }, [historyReadOnly, thumbnailFiles.pngUrl, thumbnailImages.length, thumbnailSources, videoUrl]);
 
   useEffect(() => {
     if (!videoUrl) {

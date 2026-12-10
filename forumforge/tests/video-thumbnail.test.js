@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildYoutubeThumbnailSvg, chooseThumbnailTitleAreaFromPixels, drawYoutubeThumbnailCanvas, extractSakugabooruFrame, fetchSakugabooruPreviewImage, fetchYoutubeThumbnailHook, sakugabooruPreviewImageUrl } from '../src/video-thumbnail.js';
+import { buildYoutubeThumbnailSvg, chooseThumbnailTitleAreaFromPixels, drawYoutubeThumbnailCanvas, extractSakugabooruFrame, fetchSakugabooruPreviewImage, fetchYoutubeThumbnailHook, sakugabooruPreviewImageUrl, THUMBNAIL_COLOR_GRADE_VERSION, thumbnailColorGradeStorageKey } from '../src/video-thumbnail.js';
 
 const frame = 'data:image/jpeg;base64,aGVsbG8=';
 
@@ -18,7 +18,10 @@ test('YouTube thumbnail uses a full-bleed image and centered white serif title o
   assert.match(svg, /class="suki-watermark-badge"[^>]*fill="#E63946"/);
   assert.match(svg, /class="suki-watermark-bar"[^>]*fill="#E63946"/);
   assert.match(svg, /id="cinematic-grade"/);
+  assert.match(svg, /feColorMatrix type="saturate" values="1\.20"/);
+  assert.match(svg, /amplitude="\.80" exponent="1\.08"/);
   assert.match(svg, /preserveAspectRatio="xMidYMid slice" filter="url\(#cinematic-grade\)"/);
+  assert.doesNotMatch(svg, /<rect[^>]+fill="#000000"[^>]*opacity=/);
   assert.equal((svg.match(/<image href=/g) || []).length, 1);
 });
 
@@ -50,7 +53,7 @@ test('final thumbnail canvas grades the image colors without a black overlay bef
   assert.ok(imageDrawIndex >= 0 && textDrawIndex > imageDrawIndex);
   assert.ok(watermarkTextIndex > textDrawIndex && redBarIndex > textDrawIndex, 'the brand is drawn over the image after the title');
   assert.equal(operations[imageDrawIndex][1], sourceImage);
-  assert.equal(operations[imageDrawIndex][6], 'brightness(0.82) contrast(1.16) saturate(1.18) sepia(0.06)');
+  assert.equal(operations[imageDrawIndex][6], 'brightness(0.78) contrast(1.18) saturate(1.20) sepia(0.05)');
   assert.equal(context.filter, 'none', 'the color grade is removed before drawing title and brand');
   assert.equal(operations[watermarkTextIndex][1], 'SukiAMV');
   assert.equal(operations[redBarIndex][5], '#E63946');
@@ -61,6 +64,20 @@ test('final thumbnail canvas grades the image colors without a black overlay bef
   assert.equal(operations[textDrawIndex][3], 360, 'single-line title is centered vertically');
   assert.throws(() => drawYoutubeThumbnailCanvas(context, { naturalWidth: 0, naturalHeight: 0 }, { title: 'Missing image' }), /source.*pas chargée/i);
   assert.throws(() => drawYoutubeThumbnailCanvas(context, sourceImage, { title: 'A Real Story Keeps Going' }), /doit être reformulée/i);
+});
+
+test('thumbnail grading falls back to per-pixel color correction when Canvas filter is unavailable', () => {
+  const data = new Uint8ClampedArray([200, 120, 80, 255]);
+  const context = {
+    fillRect() {}, save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, arcTo() {}, closePath() {}, fill() {},
+    drawImage() {}, getImageData() { return { data }; }, putImageData() {},
+    measureText: (text) => ({ width: text.length * 20 }), fillText() {}, strokeText() {},
+  };
+  drawYoutubeThumbnailCanvas(context, { naturalWidth: 640, naturalHeight: 480 }, { title: 'A Real Story' });
+  assert.notDeepEqual([...data.slice(0, 3)], [200, 120, 80], 'RGB values are graded rather than left untouched');
+  assert.equal(data[3], 255, 'pixel alpha remains unchanged; no opacity overlay is applied');
+  assert.equal(THUMBNAIL_COLOR_GRADE_VERSION, 'deep-color-grade-v2');
+  assert.equal(thumbnailColorGradeStorageKey('project / 12'), 'forumforge-thumbnail-color-grade:project%20%2F%2012');
 });
 
 test('thumbnail headline client accepts a semantic hook from the same-origin API', async (t) => {
