@@ -85,6 +85,7 @@ async function analyzePreview(previewUrl, env, fetchImpl, diagnostics) {
     generationConfig: { temperature: 0, maxOutputTokens: 120, responseMimeType: 'application/json' },
   });
   let response;
+  let responseModel;
   for (const model of models) {
     response = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: 'POST',
@@ -92,8 +93,10 @@ async function analyzePreview(previewUrl, env, fetchImpl, diagnostics) {
       body: payloadBody,
       signal: AbortSignal.timeout(12000),
     });
+    diagnostics.geminiAttempts.push({ model, status: response.status });
     if (response.ok) diagnostics.geminiResponses++;
     else diagnostics.geminiHttpFailures++;
+    if (response.ok) responseModel = model;
     if (response.ok || ![400, 404, 429].includes(response.status)) break;
   }
   if (!response?.ok) {
@@ -101,6 +104,14 @@ async function analyzePreview(previewUrl, env, fetchImpl, diagnostics) {
   }
   const payload = await response.json();
   const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('') || '';
+  diagnostics.modelResults.push({
+    model: responseModel,
+    candidateCount: Array.isArray(payload.candidates) ? payload.candidates.length : 0,
+    finishReason: String(payload.candidates?.[0]?.finishReason || ''),
+    promptBlockReason: String(payload.promptFeedback?.blockReason || ''),
+    textLength: text.length,
+    textLooksJson: /^\s*(?:```(?:json)?\s*)?\{/.test(text),
+  });
   let verdict;
   try { verdict = JSON.parse(text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()); }
   catch {
@@ -140,7 +151,7 @@ export async function onRequestPost({ request, env = {} }) {
   }
   const fetchImpl = env.fetch || fetch;
   const eligible = [];
-  const diagnostics = { previewHttpRejected: 0, previewMimeRejected: 0, invalidImage: 0, imagesReady: 0, geminiResponses: 0, geminiHttpFailures: 0, invalidModelJson: 0, visualRejected: 0, errors: 0 };
+  const diagnostics = { previewHttpRejected: 0, previewMimeRejected: 0, invalidImage: 0, imagesReady: 0, geminiResponses: 0, geminiHttpFailures: 0, geminiAttempts: [], modelResults: [], invalidModelJson: 0, visualRejected: 0, errors: 0 };
   let cursor = 0;
   const worker = async () => {
     while (cursor < candidates.length) {

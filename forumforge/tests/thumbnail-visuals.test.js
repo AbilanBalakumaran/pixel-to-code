@@ -61,6 +61,10 @@ test('thumbnail diagnostics count downloaded images and Gemini verdicts only whe
   assert.equal(body.diagnostics.geminiResponses, 1);
   assert.equal(body.diagnostics.approved, 1);
   assert.equal(body.diagnostics.errors, 0);
+  assert.deepEqual(body.diagnostics.geminiAttempts, [{ model: 'gemini-3.6-flash', status: 200 }]);
+  assert.equal(body.diagnostics.modelResults[0].candidateCount, 1);
+  assert.equal(body.diagnostics.modelResults[0].textLooksJson, true);
+  assert.equal(body.diagnostics.modelResults[0].textLength > 0, true);
 });
 
 test('thumbnail vision validation accepts distant interaction only when visually declared', async () => {
