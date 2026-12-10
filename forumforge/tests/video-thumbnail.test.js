@@ -14,7 +14,9 @@ test('YouTube thumbnail uses a full-bleed image and centered white serif title o
   assert.match(svg, /x="640" y="360"/);
   assert.match(svg, /font-weight:400/);
   assert.match(svg, /text-anchor:middle/);
-  assert.doesNotMatch(svg, /<rect|SukiAMV|buildSukiWatermark|#E63946/i);
+  assert.match(svg, /SukiAMV/);
+  assert.match(svg, /class="suki-watermark-badge"[^>]*fill="#E63946"/);
+  assert.match(svg, /class="suki-watermark-bar"[^>]*fill="#E63946"/);
   assert.equal((svg.match(/<image href=/g) || []).length, 1);
 });
 
@@ -22,6 +24,14 @@ test('final thumbnail canvas draws the loaded image before a centered title, wit
   const operations = [];
   const context = {
     fillRect(...args) { operations.push(['fillRect', ...args, this.fillStyle]); },
+    save() { operations.push(['save']); },
+    restore() { operations.push(['restore']); },
+    beginPath() { operations.push(['beginPath']); },
+    moveTo(...args) { operations.push(['moveTo', ...args]); },
+    lineTo(...args) { operations.push(['lineTo', ...args]); },
+    arcTo(...args) { operations.push(['arcTo', ...args]); },
+    closePath() { operations.push(['closePath']); },
+    fill() { operations.push(['fill', this.fillStyle]); },
     drawImage: (image, ...args) => operations.push(['drawImage', image, ...args]),
     measureText: (text) => ({ width: text.length * 20 }),
     strokeText: (text, x, y) => operations.push(['strokeText', text, x, y]),
@@ -32,12 +42,17 @@ test('final thumbnail canvas draws the loaded image before a centered title, wit
   const imageDrawIndex = operations.findIndex(([name]) => name === 'drawImage');
   const darkenIndex = operations.findIndex((operation) => operation[0] === 'fillRect' && operation[5] === 'rgba(0, 0, 0, 0.38)');
   const textDrawIndex = operations.findIndex(([name]) => name === 'fillText');
+  const watermarkTextIndex = operations.findIndex((operation) => operation[0] === 'fillText' && operation[1] === 'SukiAMV');
+  const redBarIndex = operations.findIndex((operation) => operation[0] === 'fillRect' && operation[5] === '#E63946');
   assert.deepEqual(result, { width: 1280, height: 720, titleAlignment: 'center', fontSize: 88, lines: ['a real story'] });
   assert.ok(imageDrawIndex >= 0 && textDrawIndex > imageDrawIndex);
   assert.ok(darkenIndex > imageDrawIndex && textDrawIndex > darkenIndex, 'the dark overlay is drawn after the image and before the headline');
+  assert.ok(watermarkTextIndex > textDrawIndex && redBarIndex > textDrawIndex, 'the brand is drawn over the image after the title');
   assert.equal(operations[imageDrawIndex][1], sourceImage);
   assert.equal(operations[darkenIndex][5], 'rgba(0, 0, 0, 0.38)');
-  assert.equal(operations.filter(([name]) => name === 'fillRect').length, 2, 'the image receives a translucent black overlay before the title');
+  assert.equal(operations[watermarkTextIndex][1], 'SukiAMV');
+  assert.equal(operations[redBarIndex][5], '#E63946');
+  assert.equal(operations.filter(([name]) => name === 'fillRect').length, 3, 'the image receives a dark overlay and a red bottom bar');
   assert.equal(operations[textDrawIndex][1], 'a real story', 'all visible title letters are lowercase');
   assert.equal(operations[textDrawIndex][2], 640, 'title is centered horizontally');
   assert.equal(operations[textDrawIndex][3], 360, 'single-line title is centered vertically');

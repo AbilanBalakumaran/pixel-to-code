@@ -1,3 +1,5 @@
+import { buildSukiWatermarkSvg, drawSukiWatermark } from './suki-watermark.js';
+
 const escapeXml = (value) => String(value || '').replace(/[<>&"']/g, (character) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[character]);
 
 const TITLE_AREAS = [
@@ -122,6 +124,7 @@ export function buildYoutubeThumbnailSvg(frameDataUrl, { title = '' } = {}) {
 </defs>
 <image href="${image}" x="0" y="0" width="1280" height="720" preserveAspectRatio="xMidYMid slice"/>
 <g filter="url(#shadow)">${titleMarkup}</g>
+${buildSukiWatermarkSvg(1280, 720)}
 <style>.headline{font-family:Georgia,'Times New Roman',serif;font-size:${layout.fontSize}px;font-weight:400;fill:#fffdf8;stroke:#10131b;stroke-width:2px;stroke-opacity:.48;paint-order:stroke fill;text-anchor:middle;dominant-baseline:middle}</style>
 </svg>`;
 }
@@ -165,6 +168,7 @@ export function drawYoutubeThumbnailCanvas(context, image, { title = '' } = {}) 
     context.strokeText(text, width / 2, y);
     context.fillText(text, width / 2, y);
   });
+  drawSukiWatermark(context, width, height);
   return { width, height, titleAlignment: 'center', fontSize: layout.fontSize, lines: layout.lines };
 }
 
