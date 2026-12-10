@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildYoutubeThumbnailSvg, chooseThumbnailTitleAreaFromPixels, extractSakugabooruFrame, fetchSakugabooruPreviewImage } from '../src/video-thumbnail.js';
+import { buildYoutubeThumbnailSvg, chooseThumbnailTitleAreaFromPixels, extractSakugabooruFrame, fetchSakugabooruPreviewImage, sakugabooruPreviewImageUrl } from '../src/video-thumbnail.js';
 
 const frame = 'data:image/jpeg;base64,aGVsbG8=';
 
@@ -53,4 +53,10 @@ test('static preview loader rejects unsafe URLs before making a request', async 
   await assert.rejects(fetchSakugabooruPreviewImage('https://example.com/data/preview/0123456789abcdef0123456789abcdef.jpg'), /image d’aperçu Sakugabooru vérifiée/i);
   await assert.rejects(fetchSakugabooruPreviewImage('https://www.sakugabooru.com/data/file/0123456789abcdef0123456789abcdef.mp4'), /image d’aperçu Sakugabooru vérifiée/i);
   assert.equal(fetchCalled, false);
+});
+
+test('static preview proposals return same-origin URLs without downloading image bytes', () => {
+  const preview = 'https://www.sakugabooru.com/data/preview/0123456789abcdef0123456789abcdef.jpg';
+  assert.equal(sakugabooruPreviewImageUrl(preview), `/api/anime-clip-preview?url=${encodeURIComponent(preview)}`);
+  assert.throws(() => sakugabooruPreviewImageUrl('https://example.com/image.jpg'), /image d’aperçu Sakugabooru vérifiée/i);
 });

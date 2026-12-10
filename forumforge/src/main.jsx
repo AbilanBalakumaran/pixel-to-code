@@ -19,7 +19,7 @@ import { assembleSentenceAudio, encodeMonoWav, shotAtTime } from './audio-timeli
 import { buildNarrationScenes, avoidAdjacentDuplicates } from './narration-scenes.js';
 import { imageMotionRect, motionForShot } from './image-motion.js';
 import { fallbackVideoTitle } from './thumbnail.js';
-import { buildYoutubeThumbnailSvg, chooseYoutubeThumbnailTitleArea, extractSakugabooruFrame, extractVideoFrames, fetchSakugabooruPreviewImage } from './video-thumbnail.js';
+import { buildYoutubeThumbnailSvg, chooseYoutubeThumbnailTitleArea, extractSakugabooruFrame, extractVideoFrames, fetchSakugabooruPreviewImage, sakugabooruPreviewImageUrl } from './video-thumbnail.js';
 import { rankSakugabooruThumbnailScenes } from './sakugabooru-thumbnail.js';
 import { sortArticleResults } from './article-results.js';
 import { findPersonalGrowthTheme, PERSONAL_GROWTH_THEMES } from '../lib/personal-growth-themes.js';
@@ -675,6 +675,10 @@ function App() {
       setThumbnailFiles({ svgUrl: '', pngUrl: '' });
       return undefined;
     }
+    if (!thumbnailGenerationRequest) {
+      setThumbnailBusy(false);
+      return undefined;
+    }
     if (!videoTitle.trim()) {
       setThumbnailFiles({ svgUrl: '', pngUrl: '' });
       setThumbnailBusy(false);
@@ -686,9 +690,12 @@ function App() {
     setThumbnailFiles({ svgUrl: '', pngUrl: '' });
     const createFiles = async () => {
       try {
-        const selectedFrame = thumbnailImages[Math.min(thumbnailFrameIndex, thumbnailImages.length - 1)] || thumbnailImages[0];
-        const titleArea = await chooseYoutubeThumbnailTitleArea(selectedFrame);
-        const svg = buildYoutubeThumbnailSvg(selectedFrame, { title: videoTitle, titleArea });
+        const selectedIndex = Math.min(thumbnailFrameIndex, thumbnailImages.length - 1);
+        const selectedFrame = thumbnailImages[selectedIndex] || thumbnailImages[0];
+        const selectedPreviewUrl = thumbnailSources[selectedIndex]?.previewUrl;
+        const frameDataUrl = selectedPreviewUrl ? await fetchSakugabooruPreviewImage(selectedPreviewUrl) : selectedFrame;
+        const titleArea = await chooseYoutubeThumbnailTitleArea(frameDataUrl);
+        const svg = buildYoutubeThumbnailSvg(frameDataUrl, { title: videoTitle, titleArea });
         const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
         objectUrls.push(svgUrl);
         if (cancelled) return;
@@ -722,7 +729,7 @@ function App() {
       cancelled = true;
       objectUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [historyReadOnly, thumbnailFrameIndex, thumbnailGenerationRequest, thumbnailImages, videoTitle, videoUrl]);
+  }, [historyReadOnly, thumbnailFrameIndex, thumbnailGenerationRequest, thumbnailImages, thumbnailSources, videoTitle, videoUrl]);
 
   useEffect(() => {
     if (!videoUrl) {
@@ -992,11 +999,11 @@ function App() {
     const candidates = rankSakugabooruThumbnailScenes(scenes, topic, 5);
     try {
       let images = [];
-      const useStaticPreviews = isIOSDevice && isHomeScreenApp;
+      const useStaticPreviews = isIOSDevice;
       for (const { scene, matchedTags } of candidates.slice(0, 2)) {
         try {
           const frame = useStaticPreviews
-            ? await fetchSakugabooruPreviewImage(scene.videoPreviewUrl)
+            ? sakugabooruPreviewImageUrl(scene.videoPreviewUrl)
             : await extractSakugabooruFrame(scene.videoUrl);
           images.push({
             frame,
@@ -1004,6 +1011,7 @@ function App() {
               sceneId: String(scene.id),
               sceneTitle: String(scene.title || scene.narration || `Scène ${scene.id}`).slice(0, 70),
               pageUrl: String(scene.videoPageUrl || ''),
+              previewUrl: useStaticPreviews ? String(scene.videoPreviewUrl || '') : '',
               sourceLabel: 'Sakugabooru',
               tags: matchedTags.length ? matchedTags : (scene.videoTags || []).slice(0, 6),
             },
@@ -1035,9 +1043,11 @@ function App() {
 
   async function requestThumbnailSuggestions() {
     if (thumbnailBusy) return;
-    const blob = renderedVideoBlobRef.current;
-    if (!blob?.size) return notify('Impossible de retrouver la vidéo pour proposer des images.');
+    const useStaticPreviews = isIOSDevice;
+    const blob = useStaticPreviews ? null : renderedVideoBlobRef.current;
+    if (!useStaticPreviews && !blob?.size) return notify('Impossible de retrouver la vidéo pour proposer des images.');
     const requestId = ++thumbnailRequestId.current;
+    setThumbnailGenerationRequest(0);
     setThumbnailImages([]);
     setThumbnailSources([]);
     setThumbnailFiles({ svgUrl: '', pngUrl: '' });
@@ -1054,7 +1064,8 @@ function App() {
     setThumbnailImages([]);
     setThumbnailSources([]);
     setThumbnailFrameIndex(0);
-    if (isIOSDevice && isHomeScreenApp) {
+    setThumbnailGenerationRequest(0);
+    if (isIOSDevice) {
       setThumbnailBusy(false);
       return objectUrl;
     }

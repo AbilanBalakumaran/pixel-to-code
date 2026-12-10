@@ -172,14 +172,18 @@ export async function extractSakugabooruFrame(sourceUrl, { timeRatio = 0.42 } = 
   }
 }
 
-export async function fetchSakugabooruPreviewImage(previewUrl) {
+export function sakugabooruPreviewImageUrl(previewUrl) {
   let target;
   try { target = new URL(String(previewUrl || '')); }
   catch { throw new TypeError('URL d’image d’aperçu Sakugabooru invalide.'); }
   if (target.protocol !== 'https:' || target.hostname !== 'www.sakugabooru.com' || target.port || target.username || target.password || target.search || target.hash || !/^\/data\/preview\/[a-f0-9]{32}\.(?:jpe?g|png|webp)$/i.test(target.pathname)) {
     throw new TypeError('Une image d’aperçu Sakugabooru vérifiée est requise.');
   }
-  const proxyUrl = `/api/anime-clip-preview?url=${encodeURIComponent(target.href)}`;
+  return `/api/anime-clip-preview?url=${encodeURIComponent(target.href)}`;
+}
+
+export async function fetchSakugabooruPreviewImage(previewUrl) {
+  const proxyUrl = sakugabooruPreviewImageUrl(previewUrl);
   const response = await fetch(proxyUrl, { credentials: 'same-origin' });
   if (!response.ok) throw new Error((await response.text().catch(() => '')) || 'Image d’aperçu Sakugabooru indisponible.');
   const contentType = String(response.headers.get('content-type') || '').split(';')[0].toLowerCase();
