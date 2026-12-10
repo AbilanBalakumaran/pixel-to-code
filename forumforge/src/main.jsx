@@ -20,6 +20,7 @@ import { buildNarrationScenes, avoidAdjacentDuplicates } from './narration-scene
 import { imageMotionRect, motionForShot } from './image-motion.js';
 import { fallbackVideoTitle } from './thumbnail.js';
 import { drawYoutubeThumbnailCanvas, fetchSakugabooruPreviewImage, fetchYoutubeThumbnailHook, sakugabooruPreviewImageUrl } from './video-thumbnail.js';
+import { rankSakugabooruThumbnailScenes } from './sakugabooru-thumbnail.js';
 import { sortArticleResults } from './article-results.js';
 import { findPersonalGrowthTheme, PERSONAL_GROWTH_THEMES } from '../lib/personal-growth-themes.js';
 import { effectiveMusicVolume, effectiveVoiceProvider, isPhilosophyProject, PHILOSOPHY_VOICE_PROFILE, requiresPhilosophyMediaRefresh } from '../lib/production-policy.js';
@@ -302,9 +303,10 @@ function YoutubePublishKit({ kit, videoTitle, onChooseTitle, onCopy, onRetry, th
     {!hideThumbnail && <div className={`publish-block publish-thumbnail-block ${readOnly ? 'history-thumbnail-stable' : ''}`}>
       {!readOnly && <div className="publish-block-heading"><b>Miniature YouTube · style cinématique</b><small>Touchez une image de phase pour composer automatiquement la miniature.</small></div>}
       {thumbnailUrl ? <img className="publish-thumbnail-preview" loading={readOnly ? 'lazy' : undefined} decoding="async" src={thumbnailUrl} alt={`Miniature YouTube : ${videoTitle}`} /> : !readOnly && thumbnailImages[thumbnailFrameIndex] ? <img className="publish-thumbnail-preview" decoding="async" src={thumbnailImages[thumbnailFrameIndex]} alt={`Image choisie pour la miniature YouTube : ${thumbnailSources?.[thumbnailFrameIndex]?.sceneTitle || videoTitle}`} /> : <div className="publish-thumbnail-placeholder">{readOnly ? 'Miniature non disponible dans cette archive.' : thumbnailBusy ? 'Création de la miniature…' : 'Choisissez une image parmi les phases ci-dessous.'}</div>}
+      {!readOnly && <p className="publish-thumbnail-ranking-note">Images classées selon le titre et l’angle, avec priorité aux tags portrait/gros plan de personnage. Le classement dépend des tags Sakugabooru.</p>}
       {!readOnly && (thumbnailCandidates.length ? <div className="publish-frame-choices" aria-label="Images des phases pour la miniature">{thumbnailCandidates.map((candidate, index) => {
         const selected = thumbnailSources?.[0]?.sceneId === candidate.source.sceneId;
-        return <button type="button" key={candidate.source.sceneId || index} className={selected ? 'is-selected' : ''} onClick={() => onChoosePhaseImage(candidate)} disabled={thumbnailBusy} aria-label={`Choisir l’image de ${candidate.source.sceneTitle}`} aria-pressed={selected}><img src={candidate.imageUrl} alt="" loading="lazy" decoding="async" /><span>{candidate.source.sceneTitle}</span></button>;
+        return <button type="button" key={candidate.source.sceneId || index} className={selected ? 'is-selected' : ''} onClick={() => onChoosePhaseImage(candidate)} disabled={thumbnailBusy} aria-label={`${candidate.source.recommended ? 'Meilleure correspondance titre/personnage. ' : ''}Choisir l’image de ${candidate.source.sceneTitle}`} aria-pressed={selected}><img src={candidate.imageUrl} alt="" loading="lazy" decoding="async" /><span>{candidate.source.recommended && <small className="thumbnail-match-badge">Recommandée</small>}{candidate.source.sceneTitle}</span></button>;
       })}</div> : <p className="publish-placeholder">Aucune image d’aperçu disponible pour les phases. Choisissez un clip Sakugabooru avec une image.</p>)}
       {!readOnly && thumbnailImages.length > 0 && <button type="button" className="publish-thumbnail-confirm" onClick={onGenerateThumbnail} disabled={thumbnailBusy}>{thumbnailBusy ? 'Composition en cours…' : thumbnailUrl ? 'Refaire la miniature PNG' : 'Créer la miniature PNG'}</button>}
       {!readOnly && thumbnailSources?.[0] && <div className="publish-thumbnail-source"><span>{thumbnailSources[0].sourceLabel || 'Sakugabooru'} · {thumbnailSources[0].tags?.slice(0, 6).join(', ') || 'tags non disponibles'}</span>{thumbnailSources[0].pageUrl && <a href={thumbnailSources[0].pageUrl} target="_blank" rel="noreferrer">Voir le clip Sakugabooru · droits à vérifier</a>}</div>}
@@ -626,8 +628,9 @@ function App() {
   const projectName = query.split(/[—–-]/)[0].trim() || 'Projet sans titre';
   const thumbnailCandidates = useMemo(() => {
     const seen = new Set();
-    return scenes.flatMap((scene) => {
-      if (scene.videoSource !== 'sakugabooru' || !scene.videoPreviewUrl || !scene.videoClipId) return [];
+    const availableScenes = scenes.filter((scene) => scene.videoSource === 'sakugabooru' && scene.videoUrl && scene.videoPreviewUrl && scene.videoClipId);
+    const topic = [videoTitle, analysis.suggestedTitle, analysis.angle].filter(Boolean).join(' ');
+    return rankSakugabooruThumbnailScenes(availableScenes, topic, 5).flatMap(({ scene, score, characterFocusScore }, index) => {
       let imageUrl;
       try { imageUrl = sakugabooruPreviewImageUrl(scene.videoPreviewUrl); }
       catch { return []; }
@@ -642,10 +645,13 @@ function App() {
           previewUrl: String(scene.videoPreviewUrl),
           sourceLabel: 'Sakugabooru',
           tags: Array.isArray(scene.videoTags) ? scene.videoTags.slice(0, 6) : [],
+          relevanceScore: score,
+          characterFocusScore,
+          recommended: index === 0,
         },
       }];
     });
-  }, [scenes]);
+  }, [analysis.angle, analysis.suggestedTitle, scenes, videoTitle]);
 
   useEffect(() => {
     if (!toast) return undefined;

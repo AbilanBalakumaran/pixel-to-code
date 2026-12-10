@@ -24,6 +24,27 @@ test('thumbnail scene ranking favors Sakugabooru tags that depict the selected t
   assert.ok(candidates[0].matchedTags.includes('sports'));
 });
 
+test('thumbnail ranking puts a theme-matched character portrait ahead of a generic background', () => {
+  const candidates = rankSakugabooruThumbnailScenes([
+    scene(1, ['sky', 'landscape', 'nature', 'background_animation'], 'A quiet sky behind the character.'),
+    scene(2, ['fighting', 'character_acting', 'portrait', 'close_up', 'crying'], 'A character fights through fear and failure.'),
+  ], 'Take It Personal: a war against yourself');
+
+  assert.equal(candidates[0].scene.id, 2);
+  assert.ok(candidates[0].characterFocusScore > 0);
+  assert.ok(candidates[0].matchedTags.includes('portrait'));
+  assert.ok(candidates[0].matchedTags.includes('close_up'));
+});
+
+test('thumbnail ranking preserves input order when relevance scores tie', () => {
+  const candidates = rankSakugabooruThumbnailScenes([
+    scene(9, ['running'], 'A run toward the next moment.'),
+    scene(2, ['running'], 'A run toward the next moment.'),
+  ], 'A moment to begin');
+
+  assert.deepEqual(candidates.map(({ scene: item }) => item.id), [9, 2]);
+});
+
 test('thumbnail scene ranking ignores non-Sakugabooru scenes and duplicate clip assignments', () => {
   const duplicate = { ...scene(4, ['running', 'sports'], 'Run toward the next opportunity.'), id: 5 };
   const candidates = rankSakugabooruThumbnailScenes([
