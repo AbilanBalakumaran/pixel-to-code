@@ -91,45 +91,41 @@ function hasBlackBars(data, width, height) {
   return verticalBar || horizontalBar;
 }
 
-export function buildYoutubeThumbnailSvg(frameDataUrl, { title = '', titleArea = 'bottom-left' } = {}) {
+function thumbnailTitleLayout(title, measure = (text, fontSize) => text.length * fontSize * 0.54) {
+  const titleText = String(title || 'A story worth remembering').trim().slice(0, 100);
+  const words = titleText.split(/\s+/).filter(Boolean);
+  for (let fontSize = 88; fontSize >= 46; fontSize -= 2) {
+    const lines = [];
+    let line = '';
+    for (const word of words) {
+      const next = line ? `${line} ${word}` : word;
+      if (line && measure(next, fontSize) > 1126) { lines.push(line); line = word; }
+      else line = next;
+    }
+    if (line) lines.push(line);
+    if (lines.length <= 4) return { titleText, lines, fontSize, lineHeight: Math.round(fontSize * 1.12) };
+  }
+  return { titleText, lines: words, fontSize: 46, lineHeight: 52 };
+}
+
+export function buildYoutubeThumbnailSvg(frameDataUrl, { title = '' } = {}) {
   const image = String(frameDataUrl || '');
   if (!/^data:image\/(?:jpeg|jpg|png|webp);base64,[a-z\d+/=]+$/i.test(image)) {
     throw new TypeError('La miniature doit utiliser une image intégrée localement.');
   }
-  const titleText = String(title || 'A story worth remembering').trim().slice(0, 100);
-  const words = titleText.split(/\s+/).filter(Boolean);
-  const lines = [];
-  let line = '';
-  for (const word of words) {
-    const next = line ? `${line} ${word}` : word;
-    if (line && next.length > 23) { lines.push(line); line = word; }
-    else line = next;
-  }
-  if (line) lines.push(line);
-  const displayLines = lines.slice(0, 5);
-  if (lines.length > displayLines.length) displayLines[displayLines.length - 1] = `${displayLines.at(-1).replace(/[.!?…]*$/, '')}…`;
-  const area = TITLE_AREAS.find((item) => item.id === titleArea) || TITLE_AREAS[0];
-  const x = Math.round(area.x * 1280);
-  const y = Math.round(area.y * 720);
-  const boxWidth = Math.round(area.width * 1280);
-  const boxHeight = Math.round(area.height * 720);
-  const fontSize = Math.max(38, Math.min(58, Math.floor(520 / (Math.max(...displayLines.map((item) => item.length), 1) * 0.62)), Math.floor(230 / displayLines.length / 1.08)));
-  const lineHeight = Math.round(fontSize * 1.08);
-  const textX = x + 28;
-  const firstBaseline = y + Math.max(fontSize + 18, Math.floor((boxHeight - lineHeight * displayLines.length) / 2) + fontSize);
-  const titleMarkup = displayLines.map((text, index) => `<text x="${textX}" y="${firstBaseline + index * lineHeight}" class="headline">${escapeXml(text)}</text>`).join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-label="${escapeXml(titleText)}">
+  const layout = thumbnailTitleLayout(title);
+  const titleMarkup = layout.lines.map((text, index) => `<text x="640" y="${360 + (index - (layout.lines.length - 1) / 2) * layout.lineHeight}" class="headline">${escapeXml(text)}</text>`).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-label="${escapeXml(layout.titleText)}">
 <defs>
-  <filter id="shadow" x="-20%" y="-30%" width="140%" height="170%"><feGaussianBlur in="SourceAlpha" stdDeviation="4"/><feOffset dy="3"/><feComponentTransfer><feFuncA type="linear" slope=".65"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  <filter id="shadow" x="-20%" y="-30%" width="140%" height="170%"><feGaussianBlur in="SourceAlpha" stdDeviation="3"/><feOffset dy="2"/><feComponentTransfer><feFuncA type="linear" slope=".75"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
 </defs>
 <image href="${image}" x="0" y="0" width="1280" height="720" preserveAspectRatio="xMidYMid slice"/>
-<rect x="${x}" y="${y}" width="${boxWidth}" height="${boxHeight}" rx="18" fill="#08101a" fill-opacity=".48"/>
 <g filter="url(#shadow)">${titleMarkup}</g>
-<style>.headline{font-family:Georgia,'Times New Roman',serif;font-size:${fontSize}px;font-weight:700;fill:#fffdf8;letter-spacing:-1.2px;paint-order:stroke;stroke:#10131b;stroke-width:2px;stroke-opacity:.55}</style>
+<style>.headline{font-family:Georgia,'Times New Roman',serif;font-size:${layout.fontSize}px;font-weight:400;fill:#fffdf8;stroke:#10131b;stroke-width:2px;stroke-opacity:.48;paint-order:stroke fill;text-anchor:middle;dominant-baseline:middle}</style>
 </svg>`;
 }
 
-export function drawYoutubeThumbnailCanvas(context, image, { title = '', titleArea = 'bottom-left' } = {}) {
+export function drawYoutubeThumbnailCanvas(context, image, { title = '' } = {}) {
   const width = 1280;
   const height = 720;
   const sourceWidth = Number(image?.naturalWidth || image?.width);
@@ -147,42 +143,26 @@ export function drawYoutubeThumbnailCanvas(context, image, { title = '', titleAr
   context.fillStyle = '#090909';
   context.fillRect(0, 0, width, height);
   context.drawImage(image, drawX, drawY, drawWidth, drawHeight);
-
-  const area = TITLE_AREAS.find((item) => item.id === titleArea) || TITLE_AREAS[0];
-  const x = Math.round(area.x * width);
-  const y = Math.round(area.y * height);
-  const boxWidth = Math.round(area.width * width);
-  const boxHeight = Math.round(area.height * height);
-  context.fillStyle = 'rgba(8,16,26,0.48)';
-  context.fillRect(x, y, boxWidth, boxHeight);
-
-  const titleText = String(title || 'A story worth remembering').trim().slice(0, 100);
-  const lines = [];
-  let line = '';
-  for (const word of titleText.split(/\s+/).filter(Boolean)) {
-    const next = line ? `${line} ${word}` : word;
-    if (line && next.length > 23) { lines.push(line); line = word; }
-    else line = next;
-  }
-  if (line) lines.push(line);
-  const displayLines = lines.slice(0, 5);
-  if (lines.length > displayLines.length) displayLines[displayLines.length - 1] = `${displayLines.at(-1).replace(/[.!?…]*$/, '')}…`;
-  const fontSize = Math.max(38, Math.min(58, Math.floor(520 / (Math.max(...displayLines.map((item) => item.length), 1) * 0.62)), Math.floor(230 / Math.max(displayLines.length, 1) / 1.08)));
-  const lineHeight = Math.round(fontSize * 1.08);
-  const textX = x + 28;
-  const firstBaseline = y + Math.max(fontSize + 18, Math.floor((boxHeight - lineHeight * displayLines.length) / 2) + fontSize);
-  context.font = `700 ${fontSize}px Georgia, 'Times New Roman', serif`;
-  context.textBaseline = 'alphabetic';
+  const layout = thumbnailTitleLayout(title, (text, fontSize) => {
+    context.font = `400 ${fontSize}px Georgia, 'Times New Roman', serif`;
+    return typeof context.measureText === 'function' ? context.measureText(text).width : text.length * fontSize * 0.54;
+  });
+  context.font = `400 ${layout.fontSize}px Georgia, 'Times New Roman', serif`;
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
   context.lineJoin = 'round';
   context.lineWidth = 2;
-  context.strokeStyle = 'rgba(16,19,27,0.55)';
+  context.strokeStyle = 'rgba(16,19,27,0.48)';
   context.fillStyle = '#fffdf8';
-  displayLines.forEach((text, index) => {
-    const baseline = firstBaseline + index * lineHeight;
-    context.strokeText(text, textX, baseline);
-    context.fillText(text, textX, baseline);
+  context.shadowColor = 'rgba(0,0,0,0.75)';
+  context.shadowBlur = 5;
+  context.shadowOffsetY = 2;
+  layout.lines.forEach((text, index) => {
+    const y = height / 2 + (index - (layout.lines.length - 1) / 2) * layout.lineHeight;
+    context.strokeText(text, width / 2, y);
+    context.fillText(text, width / 2, y);
   });
-  return { width, height, titleArea: area.id };
+  return { width, height, titleAlignment: 'center', fontSize: layout.fontSize, lines: layout.lines };
 }
 
 export async function extractSakugabooruFrame(sourceUrl, { timeRatio = 0.42 } = {}) {

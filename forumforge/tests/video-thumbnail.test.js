@@ -4,32 +4,38 @@ import { buildYoutubeThumbnailSvg, chooseThumbnailTitleAreaFromPixels, drawYoutu
 
 const frame = 'data:image/jpeg;base64,aGVsbG8=';
 
-test('YouTube thumbnail uses one clean image with a title overlay and no brand mark or red stripe', () => {
+test('YouTube thumbnail uses a full-bleed image and centered white serif title without a panel', () => {
   const svg = buildYoutubeThumbnailSvg(frame, { title: 'Your Moment Is Here', titleArea: 'top-right' });
   assert.match(svg, /width="1280" height="720"/);
   assert.match(svg, /preserveAspectRatio="xMidYMid slice"/);
   assert.match(svg, /Georgia/);
   assert.match(svg, /Your Moment Is Here/);
-  assert.match(svg, /x="666" y="29"/);
-  assert.doesNotMatch(svg, /SukiAMV|buildSukiWatermark|#E63946|<rect[^>]+y="696"/i);
+  assert.match(svg, /x="640" y="360"/);
+  assert.match(svg, /font-weight:400/);
+  assert.match(svg, /text-anchor:middle/);
+  assert.doesNotMatch(svg, /<rect|SukiAMV|buildSukiWatermark|#E63946/i);
   assert.equal((svg.match(/<image href=/g) || []).length, 1);
 });
 
-test('final thumbnail canvas draws the loaded source image before the title overlay', () => {
+test('final thumbnail canvas draws the loaded image before a centered title, with no title panel', () => {
   const operations = [];
   const context = {
     fillRect: (...args) => operations.push(['fillRect', ...args]),
     drawImage: (image, ...args) => operations.push(['drawImage', image, ...args]),
-    strokeText: (text) => operations.push(['strokeText', text]),
-    fillText: (text) => operations.push(['fillText', text]),
+    measureText: (text) => ({ width: text.length * 20 }),
+    strokeText: (text, x, y) => operations.push(['strokeText', text, x, y]),
+    fillText: (text, x, y) => operations.push(['fillText', text, x, y]),
   };
   const sourceImage = { naturalWidth: 640, naturalHeight: 480 };
-  const result = drawYoutubeThumbnailCanvas(context, sourceImage, { title: 'A Real Story', titleArea: 'top-right' });
+  const result = drawYoutubeThumbnailCanvas(context, sourceImage, { title: 'A Real Story' });
   const imageDrawIndex = operations.findIndex(([name]) => name === 'drawImage');
   const textDrawIndex = operations.findIndex(([name]) => name === 'fillText');
-  assert.deepEqual(result, { width: 1280, height: 720, titleArea: 'top-right' });
+  assert.deepEqual(result, { width: 1280, height: 720, titleAlignment: 'center', fontSize: 88, lines: ['A Real Story'] });
   assert.ok(imageDrawIndex >= 0 && textDrawIndex > imageDrawIndex);
   assert.equal(operations[imageDrawIndex][1], sourceImage);
+  assert.equal(operations.filter(([name]) => name === 'fillRect').length, 1, 'only the pre-image canvas clear/background fill is drawn');
+  assert.equal(operations[textDrawIndex][2], 640, 'title is centered horizontally');
+  assert.equal(operations[textDrawIndex][3], 360, 'single-line title is centered vertically');
   assert.throws(() => drawYoutubeThumbnailCanvas(context, { naturalWidth: 0, naturalHeight: 0 }, { title: 'Missing image' }), /source.*pas chargée/i);
 });
 

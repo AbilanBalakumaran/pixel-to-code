@@ -19,7 +19,7 @@ import { assembleSentenceAudio, encodeMonoWav, shotAtTime } from './audio-timeli
 import { buildNarrationScenes, avoidAdjacentDuplicates } from './narration-scenes.js';
 import { imageMotionRect, motionForShot } from './image-motion.js';
 import { fallbackVideoTitle } from './thumbnail.js';
-import { chooseYoutubeThumbnailTitleAreaFromImage, drawYoutubeThumbnailCanvas, fetchSakugabooruPreviewImage, sakugabooruPreviewImageUrl } from './video-thumbnail.js';
+import { drawYoutubeThumbnailCanvas, fetchSakugabooruPreviewImage, sakugabooruPreviewImageUrl } from './video-thumbnail.js';
 import { sortArticleResults } from './article-results.js';
 import { findPersonalGrowthTheme, PERSONAL_GROWTH_THEMES } from '../lib/personal-growth-themes.js';
 import { effectiveMusicVolume, effectiveVoiceProvider, isPhilosophyProject, PHILOSOPHY_VOICE_PROFILE, requiresPhilosophyMediaRefresh } from '../lib/production-policy.js';
@@ -717,13 +717,12 @@ function App() {
         if (image.complete && image.naturalWidth > 0) await Promise.resolve();
         else await imageLoaded;
         if (cancelled) return;
-        const titleArea = chooseYoutubeThumbnailTitleAreaFromImage(image);
         const canvas = document.createElement('canvas');
         canvas.width = 1280;
         canvas.height = 720;
         const context = canvas.getContext('2d');
         if (!context) throw new Error('Canvas miniature indisponible.');
-        drawYoutubeThumbnailCanvas(context, image, { title: videoTitle.trim() || fallbackVideoTitle(anime.title), titleArea });
+        drawYoutubeThumbnailCanvas(context, image, { title: videoTitle.trim() || fallbackVideoTitle(anime.title) });
         const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
         if (!pngBlob) throw new Error('Export PNG de la miniature impossible.');
         const pngUrl = URL.createObjectURL(pngBlob);
