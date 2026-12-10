@@ -144,6 +144,8 @@ export function drawYoutubeThumbnailCanvas(context, image, { title = '' } = {}) 
   context.fillStyle = '#090909';
   context.fillRect(0, 0, width, height);
   context.drawImage(image, drawX, drawY, drawWidth, drawHeight);
+  context.fillStyle = 'rgba(0, 0, 0, 0.38)';
+  context.fillRect(0, 0, width, height);
   const layout = thumbnailTitleLayout(title, (text, fontSize) => {
     context.font = `400 ${fontSize}px Georgia, 'Times New Roman', serif`;
     return typeof context.measureText === 'function' ? context.measureText(text).width : text.length * fontSize * 0.54;
