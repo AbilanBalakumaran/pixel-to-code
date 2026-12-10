@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { onRequestGet, searchAnimeClips, searchMixedAnimeClips } from '../functions/api/anime-clips.js';
+import { onRequestGet, searchAnimeClips, searchMixedAnimeClips, searchThumbnailClips } from '../functions/api/anime-clips.js';
 import { allocateUniqueSakugabooruSuggestions, isChillSakugabooruClip, rankSakugabooruClips, sakugabooruMediaProxyUrl, sceneActionTags } from '../src/sakugabooru-clips.js';
 
 const post = (overrides = {}) => ({
@@ -77,6 +77,19 @@ test('exhaustive phase refresh requests a fresh randomized catalogue', async () 
   assert.ok(calls.every((call) => call.url.searchParams.get('tags').endsWith('order:random')));
 });
 
+test('thumbnail catalogue search includes safe action clips outside the calm phase-search filter', async () => {
+  const actionClip = post({ id: 77, tags: 'one_piece animated fighting portrait close_up' });
+  const { fetchImpl, calls } = mockFetch([actionClip]);
+  const result = await searchThumbnailClips(fetchImpl);
+
+  assert.equal(result.status, 200);
+  assert.equal(result.body.mode, 'thumbnail');
+  assert.equal(result.body.clips.length, 1);
+  assert.ok(result.body.clips[0].tags.includes('fighting'));
+  assert.equal(calls.length, 10);
+  assert.ok(calls.every((call) => call.url.searchParams.get('tags') === 'order:score'));
+});
+
 test('mixed mode is available through the anime-clips route without an anime parameter', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => Response.json([post()]));
   const response = await onRequestGet({ request: new Request('https://forumforge.test/api/anime-clips?mode=mixed') });
@@ -84,6 +97,16 @@ test('mixed mode is available through the anime-clips route without an anime par
   assert.equal(response.status, 200);
   assert.equal(body.mode, 'mixed');
   assert.equal(body.anime, 'Anime mixte');
+});
+
+test('thumbnail mode is available through the anime-clips route without an anime parameter', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json([post({ id: 77, tags: 'one_piece animated fighting portrait close_up' })]));
+  const response = await onRequestGet({ request: new Request('https://forumforge.test/api/anime-clips?mode=thumbnail') });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.mode, 'thumbnail');
+  assert.equal(body.clips[0].id, '77');
 });
 
 test('search filters non-video, explicit, low-resolution, non-landscape, oversized, action and non-chill candidates', async () => {

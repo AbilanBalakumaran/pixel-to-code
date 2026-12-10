@@ -418,3 +418,8 @@ body { background: var(--suki-black); }
 .settings-notification-test { display:inline-flex; align-items:center; justify-content:center; margin:0 0 12px; }
 
 .publish-thumbnail-ranking-note{margin:0;color:var(--muted);font-size:10px;line-height:1.45}.publish-frame-choices .thumbnail-match-badge{display:block;color:#f4cf40;font:8px/1.3 var(--mono);letter-spacing:.05em;text-transform:uppercase}
+
+.publish-thumbnail-search{display:grid;gap:7px;padding:10px;background:#121216;border:1px solid var(--line)}.publish-thumbnail-search .publish-copy-button{width:100%}.publish-thumbnail-search small{color:var(--muted);font:10px/1.45 var(--body)}.publish-thumbnail-search-error{color:#ffb4bb;font-size:11px;line-height:1.4}
+
+
+.publish-frame-choices .thumbnail-source-badge{display:block;color:var(--muted);font:8px/1.3 var(--mono);letter-spacing:.04em;text-transform:uppercase}

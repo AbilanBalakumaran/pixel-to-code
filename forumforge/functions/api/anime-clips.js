@@ -214,12 +214,41 @@ export async function searchMixedAnimeClips(fetchImpl = fetch, { exhaustive = fa
   };
 }
 
+export async function searchThumbnailClips(fetchImpl = fetch) {
+  const pages = await Promise.all(EXTENDED_RESULT_PAGES.map((page) => api('/post.json', { tags: 'order:score', limit: 100, page }, fetchImpl)));
+  const seenIds = new Set();
+  const clips = [];
+  for (const posts of pages) {
+    for (const post of Array.isArray(posts) ? posts : []) {
+      const id = String(post?.id ?? '');
+      if (!id || seenIds.has(id) || !usablePost(post)) continue;
+      seenIds.add(id);
+      clips.push(toClip(post));
+    }
+  }
+  clips.splice(1000);
+  return {
+    status: 200,
+    body: {
+      mode: 'thumbnail',
+      anime: 'Catalogue Sakugabooru complet',
+      total: clips.length,
+      source: 'Sakugabooru',
+      rightsNotice: 'La licence de réutilisation n’est pas vérifiée par Sakugabooru ni par ForumForge. Vérifiez la source avant chaque utilisation.',
+      clips,
+    },
+  };
+}
+
 export async function onRequestGet({ request }) {
   const url = new URL(request.url);
   try {
-    const result = url.searchParams.get('mode') === 'mixed'
-      ? await searchMixedAnimeClips(fetch, { exhaustive: url.searchParams.get('all') === '1', refresh: Boolean(url.searchParams.get('refresh')) })
-      : await searchAnimeClips(url.searchParams.get('anime'));
+    const mode = url.searchParams.get('mode');
+    const result = mode === 'thumbnail'
+      ? await searchThumbnailClips(fetch)
+      : mode === 'mixed'
+        ? await searchMixedAnimeClips(fetch, { exhaustive: url.searchParams.get('all') === '1', refresh: Boolean(url.searchParams.get('refresh')) })
+        : await searchAnimeClips(url.searchParams.get('anime'));
     return json(result.body, result.status);
   } catch (error) {
     console.error('[anime-clips]', String(error?.message || error).slice(0, 220));

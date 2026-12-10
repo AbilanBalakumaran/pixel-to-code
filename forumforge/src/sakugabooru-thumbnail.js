@@ -12,7 +12,7 @@ const normalize = (value) => String(value || '').normalize('NFKD')
   .replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const words = (value) => normalize(value).match(/[a-z0-9]{3,}/g) || [];
 
-export function rankSakugabooruThumbnailScenes(scenes = [], topic = '', limit = 5) {
+export function rankSakugabooruThumbnailScenes(scenes = [], topic = '', limit = 10) {
   const topicText = normalize(topic);
   const topicWords = new Set(words(topicText).filter((word) => !STOP_WORDS.has(word)));
   const desiredTags = new Set([
@@ -43,6 +43,6 @@ export function rankSakugabooruThumbnailScenes(scenes = [], topic = '', limit = 
     || b.characterFocusScore - a.characterFocusScore
     || b.semanticScore - a.semanticScore
     || a.sceneIndex - b.sceneIndex)
-    .slice(0, Math.max(0, Math.min(5, Math.floor(Number(limit) || 5))))
+    .slice(0, Math.max(0, Math.min(12, Math.floor(Number(limit) || 10))))
     .map(({ sceneIndex, ...candidate }) => candidate);
 }
