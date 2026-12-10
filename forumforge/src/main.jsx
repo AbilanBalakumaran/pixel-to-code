@@ -281,7 +281,7 @@ function ThemeLibrary({ onSelect }) {
   </div>;
 }
 
-function YoutubePublishKit({ kit, videoTitle, onChooseTitle, onCopy, onRetry, thumbnailImages, thumbnailSources, thumbnailFrameIndex, onChooseFrame, thumbnailUrl, thumbnailBusy, readOnly = false, hideThumbnail = false }) {
+function YoutubePublishKit({ kit, videoTitle, onChooseTitle, onCopy, onRetry, thumbnailImages, thumbnailSources, thumbnailFrameIndex, onChooseFrame, onRequestThumbnailImages, thumbnailUrl, thumbnailBusy, readOnly = false, hideThumbnail = false }) {
   const titles = kit.titles.length ? kit.titles : videoTitle ? [videoTitle] : [];
   const [copiedItem, setCopiedItem] = useState('');
   const copiedBadgeTimeout = useRef(null);
@@ -302,7 +302,8 @@ function YoutubePublishKit({ kit, videoTitle, onChooseTitle, onCopy, onRetry, th
     <div className="publish-block"><div className="publish-block-heading"><b>Tags YouTube <small>· {kit.tags.length} tags · {kit.tags.join(', ').length}/500 caractères</small></b><button type="button" className="publish-copy-button" onClick={() => void copyAndShowBadge('all-tags', () => onCopy(kit.tags.join(', '), 'Tags'))} disabled={!kit.tags.length}>{copiedItem === 'all-tags' ? 'Copié' : 'Tout copier'}</button></div>{kit.tags.length ? <div className="publish-tag-list">{kit.tags.map((tag, index) => <button type="button" className="publish-tag" key={`${tag}-${index}`} onClick={() => void copyAndShowBadge(`tag-${index}`, () => onCopy(tag, 'Tag'))} title="Cliquer pour copier ce tag">{tag}{copiedItem === `tag-${index}` && <span className="publish-copied-badge" role="status">Copié</span>}</button>)}</div> : <p className="publish-placeholder">Les tags apparaîtront ici après la génération de la fiche.</p>}</div>
     {!hideThumbnail && <div className={`publish-block publish-thumbnail-block ${readOnly ? 'history-thumbnail-stable' : ''}`}>
       {!readOnly && <div className="publish-block-heading"><b>Miniature YouTube · style cinématique</b><small>Image choisie parmi les clips Sakugabooru associés aux scènes les plus proches du thème.</small></div>}
-      {thumbnailUrl ? <img className="publish-thumbnail-preview" loading={readOnly ? 'lazy' : undefined} decoding="async" src={thumbnailUrl} alt={`Miniature YouTube : ${videoTitle}`} /> : <div className="publish-thumbnail-placeholder">{readOnly ? 'Miniature non disponible dans cette archive.' : thumbnailBusy ? 'Recherche d’une image Sakugabooru représentative…' : thumbnailImages.length ? 'Préparation de l’aperçu…' : 'Aucune image de miniature prête.'}</div>}
+      {thumbnailUrl ? <img className="publish-thumbnail-preview" loading={readOnly ? 'lazy' : undefined} decoding="async" src={thumbnailUrl} alt={`Miniature YouTube : ${videoTitle}`} /> : <div className="publish-thumbnail-placeholder">{readOnly ? 'Miniature non disponible dans cette archive.' : thumbnailBusy ? 'Recherche d’une image Sakugabooru représentative…' : thumbnailImages.length ? 'Préparation de l’aperçu…' : 'Touchez « Proposer des images » pour choisir une image.'}</div>}
+      {!readOnly && !thumbnailUrl && thumbnailImages.length === 0 && <button type="button" className="publish-thumbnail-confirm" onClick={onRequestThumbnailImages} disabled={thumbnailBusy}>{thumbnailBusy ? 'Recherche des images…' : 'Proposer des images'}</button>}
       {!readOnly && thumbnailImages.length > 0 && <div className="publish-frame-choices" aria-label="Choisir l’image Sakugabooru de la miniature">{thumbnailImages.map((frame, index) => {
         const source = thumbnailSources?.[index];
         return <button type="button" key={source?.sceneId || index} className={thumbnailFrameIndex === index ? 'is-selected' : ''} onClick={() => onChooseFrame(index)} aria-label={`Choisir l’image ${index + 1} : ${source?.sceneTitle || 'scène Sakugabooru'}`} aria-pressed={thumbnailFrameIndex === index}><img src={frame} alt="" /><span>{source?.sceneTitle || `Image ${index + 1}`}</span></button>;
@@ -456,6 +457,7 @@ function App() {
   const [youtubeKit, setYoutubeKit] = useState({ status: 'idle', titles: [], description: '', tags: [], error: '' });
   const [publicationRetry, setPublicationRetry] = useState(0);
   const thumbnailRequestId = useRef(0);
+  const renderedVideoBlobRef = useRef(null);
   const [renderingVideo, setRenderingVideo] = useState(false);
   const [renderingKind, setRenderingKind] = useState('');
   const [asyncRenderJob, setAsyncRenderJob] = useState(() => {
@@ -646,6 +648,12 @@ function App() {
     }
   }, [busy]);
   useEffect(() => () => { window.speechSynthesis?.cancel(); if (voiceAudioUrl) URL.revokeObjectURL(voiceAudioUrl); }, [voiceAudioUrl]);
+  useEffect(() => {
+    if (videoUrl) return;
+    thumbnailRequestId.current += 1;
+    renderedVideoBlobRef.current = null;
+    setThumbnailBusy(false);
+  }, [videoUrl]);
 
   useEffect(() => () => {
     for (const url of sceneVideoObjectUrls.current) URL.revokeObjectURL(url);
@@ -978,8 +986,64 @@ function App() {
     setToast(isFailure ? text : '');
   }
 
+  async function extractThumbnailSuggestions(blob, requestId, { notifyOnError = false } = {}) {
+    const personalTheme = findPersonalGrowthTheme(editorialTheme);
+    const topic = [videoTitle, analysis.suggestedTitle, analysis.angle, personalTheme?.title, personalTheme?.description].filter(Boolean).join(' ');
+    const candidates = rankSakugabooruThumbnailScenes(scenes, topic, 5);
+    try {
+      let images = [];
+      const candidateLimit = isIOSDevice && isHomeScreenApp ? 1 : 2;
+      for (const { scene, matchedTags } of candidates.slice(0, candidateLimit)) {
+        try {
+          const frame = await extractSakugabooruFrame(scene.videoUrl);
+          images.push({
+            frame,
+            source: {
+              sceneId: String(scene.id),
+              sceneTitle: String(scene.title || scene.narration || `Scène ${scene.id}`).slice(0, 70),
+              pageUrl: String(scene.videoPageUrl || ''),
+              sourceLabel: 'Sakugabooru',
+              tags: matchedTags.length ? matchedTags : (scene.videoTags || []).slice(0, 6),
+            },
+          });
+        } catch { /* Une frame indisponible ne bloque pas l’affichage du rendu. */ }
+      }
+      if (!images.length) {
+        const fallbackFrames = await extractVideoFrames(blob, { count: 1 });
+        images = fallbackFrames.map((frame, index) => ({
+          frame,
+          source: { sceneId: `render-${index}`, sceneTitle: `Image ${index + 1} du rendu final`, sourceLabel: 'Rendu final · repli', pageUrl: '', tags: [] },
+        }));
+      }
+      if (thumbnailRequestId.current === requestId) {
+        setThumbnailImages(images.map((image) => image.frame));
+        setThumbnailSources(images.map((image) => image.source));
+        setThumbnailFrameIndex(0);
+      }
+    } catch (error) {
+      if (thumbnailRequestId.current === requestId) {
+        console.warn('[thumbnail source images]', error);
+        setThumbnailBusy(false);
+        if (notifyOnError) notify(`Impossible de proposer une image : ${error.message || 'réessayez.'}`);
+      }
+    }
+  }
+
+  async function requestThumbnailSuggestions() {
+    if (thumbnailBusy) return;
+    const blob = renderedVideoBlobRef.current;
+    if (!blob?.size) return notify('Impossible de retrouver la vidéo pour proposer des images.');
+    const requestId = ++thumbnailRequestId.current;
+    setThumbnailImages([]);
+    setThumbnailSources([]);
+    setThumbnailFiles({ svgUrl: '', pngUrl: '' });
+    setThumbnailBusy(true);
+    await extractThumbnailSuggestions(blob, requestId, { notifyOnError: true });
+  }
+
   function setRenderedVideo(blob, existingUrl = '') {
     const requestId = ++thumbnailRequestId.current;
+    renderedVideoBlobRef.current = blob;
     const objectUrl = existingUrl || URL.createObjectURL(blob);
     if (videoUrl?.startsWith('blob:') && videoUrl !== objectUrl && !Object.values(historyVideoUrls).includes(videoUrl)) URL.revokeObjectURL(videoUrl);
     setVideoUrl(objectUrl);
@@ -991,46 +1055,7 @@ function App() {
       return objectUrl;
     }
     setThumbnailBusy(true);
-    const personalTheme = findPersonalGrowthTheme(editorialTheme);
-    const topic = [videoTitle, analysis.suggestedTitle, analysis.angle, personalTheme?.title, personalTheme?.description].filter(Boolean).join(' ');
-    const candidates = rankSakugabooruThumbnailScenes(scenes, topic, 5);
-    void (async () => {
-      try {
-        let images = [];
-        for (const { scene, matchedTags } of candidates.slice(0, 2)) {
-          try {
-            const frame = await extractSakugabooruFrame(scene.videoUrl);
-            images.push({
-              frame,
-              source: {
-                sceneId: String(scene.id),
-                sceneTitle: String(scene.title || scene.narration || `Scène ${scene.id}`).slice(0, 70),
-                pageUrl: String(scene.videoPageUrl || ''),
-                sourceLabel: 'Sakugabooru',
-                tags: matchedTags.length ? matchedTags : (scene.videoTags || []).slice(0, 6),
-              },
-            });
-          } catch { /* Une frame indisponible ne bloque pas l’affichage du rendu. */ }
-        }
-        if (!images.length) {
-          const fallbackFrames = await extractVideoFrames(blob, { count: 1 });
-          images = fallbackFrames.map((frame, index) => ({
-            frame,
-            source: { sceneId: `render-${index}`, sceneTitle: `Image ${index + 1} du rendu final`, sourceLabel: 'Rendu final · repli', pageUrl: '', tags: [] },
-          }));
-        }
-        if (thumbnailRequestId.current === requestId) {
-          setThumbnailImages(images.map((image) => image.frame));
-          setThumbnailSources(images.map((image) => image.source));
-          setThumbnailFrameIndex(0);
-        }
-      } catch (error) {
-        if (thumbnailRequestId.current === requestId) {
-          console.warn('[thumbnail source images]', error);
-          setThumbnailBusy(false);
-        }
-      }
-    })();
+    void extractThumbnailSuggestions(blob, requestId);
     return objectUrl;
   }
 
@@ -3010,7 +3035,7 @@ function App() {
           <span className="kicker">RENDU FINAL</span><h2>{videoUrl ? 'Votre vidéo est prête' : 'Rendu final'}</h2>
           <label className="music-control">Niveau de la musique de fond <span>{Math.round(renderMusicVolume * 100)} %</span><input type="range" min="0" max="20" step="1" value={Math.round(renderMusicVolume * 100)} onChange={(event) => setMusicVolume(Number(event.target.value) / 100)} aria-label="Volume de la musique de fond" /></label>
           {!videoUrl && <><button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} aria-busy={renderingVideo || asyncRenderActive}>{renderingVideo ? (renderingKind === 'server' ? 'Préparation du rendu serveur…' : 'Rendu local en cours…') : asyncRenderActive ? `Rendu serveur ${asyncRenderJob.status === 'uploading' ? '· envoi des médias' : '· en cours'}${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : ''}` : 'Rendu serveur'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} title="Gardez l’application ouverte jusqu’à la fin du rendu local.">Rendu local</button></>}
-          {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(renderMusicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><YoutubePublishKit kit={youtubeKit} videoTitle={videoTitle} onChooseTitle={chooseVideoTitle} onCopy={copyPublicationText} onRetry={() => setPublicationRetry((value) => value + 1)} thumbnailImages={thumbnailImages} thumbnailFrameIndex={thumbnailFrameIndex} onChooseFrame={setThumbnailFrameIndex} onGenerateThumbnail={() => setThumbnailGenerationRequest((value) => value + 1)} thumbnailSources={thumbnailSources} thumbnailUrl={thumbnailFiles.pngUrl} thumbnailBusy={thumbnailBusy}/><div className="render-versions" aria-label="Versions des rendus"><b>Versions comparables</b>{(generationHistory.find((entry) => entry.id === activeGenerationId.current)?.renderVersions || []).map((version, index) => <div className="render-version" key={version.id}><span>{version.kind === 'github' ? 'GitHub' : 'Local'} · v{index + 1}</span><small>{version.status === 'completed' ? 'Terminée' : version.status === 'running' ? 'En cours…' : 'Échec'}</small>{historyVideoUrls[version.id] ? <><video controls src={historyVideoUrls[version.id]} /><a className="version-download" href={historyVideoUrls[version.id]} download={`forumforge-${version.kind}-version-${index + 1}.mp4`}>Télécharger cette version</a></> : version.status === 'completed' && <button type="button" className="secondary-action" onClick={() => void loadHistoryRenderVersion(version.id)}>Charger cette version</button>}</div>)}</div><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a><div className="render-actions"><button type="button" className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} aria-busy={renderingVideo || asyncRenderActive}>{renderingVideo ? 'Préparation du rendu GitHub…' : asyncRenderActive ? 'Rendu GitHub en cours…' : 'Refaire le rendu · GitHub Actions'} <Icon name="refresh"/></button><button type="button" className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} title="Gardez l’application ouverte jusqu’à la fin du rendu local.">{renderingVideo ? 'Rendu local en cours…' : 'Refaire le rendu local'} <Icon name="refresh"/></button></div><p className="step-note">Vous pouvez modifier ou remplacer les extraits, ajuster la musique, puis relancer l’un ou l’autre rendu.</p>
+          {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(renderMusicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><YoutubePublishKit kit={youtubeKit} videoTitle={videoTitle} onChooseTitle={chooseVideoTitle} onCopy={copyPublicationText} onRetry={() => setPublicationRetry((value) => value + 1)} thumbnailImages={thumbnailImages} thumbnailFrameIndex={thumbnailFrameIndex} onChooseFrame={setThumbnailFrameIndex} onRequestThumbnailImages={requestThumbnailSuggestions} onGenerateThumbnail={() => setThumbnailGenerationRequest((value) => value + 1)} thumbnailSources={thumbnailSources} thumbnailUrl={thumbnailFiles.pngUrl} thumbnailBusy={thumbnailBusy}/><div className="render-versions" aria-label="Versions des rendus"><b>Versions comparables</b>{(generationHistory.find((entry) => entry.id === activeGenerationId.current)?.renderVersions || []).map((version, index) => <div className="render-version" key={version.id}><span>{version.kind === 'github' ? 'GitHub' : 'Local'} · v{index + 1}</span><small>{version.status === 'completed' ? 'Terminée' : version.status === 'running' ? 'En cours…' : 'Échec'}</small>{historyVideoUrls[version.id] ? <><video controls src={historyVideoUrls[version.id]} /><a className="version-download" href={historyVideoUrls[version.id]} download={`forumforge-${version.kind}-version-${index + 1}.mp4`}>Télécharger cette version</a></> : version.status === 'completed' && <button type="button" className="secondary-action" onClick={() => void loadHistoryRenderVersion(version.id)}>Charger cette version</button>}</div>)}</div><a className="main-action" href={videoUrl} download="forumforge-video.webm"><Icon name="download"/> Télécharger la vidéo</a><div className="render-actions"><button type="button" className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} aria-busy={renderingVideo || asyncRenderActive}>{renderingVideo ? 'Préparation du rendu GitHub…' : asyncRenderActive ? 'Rendu GitHub en cours…' : 'Refaire le rendu · GitHub Actions'} <Icon name="refresh"/></button><button type="button" className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} title="Gardez l’application ouverte jusqu’à la fin du rendu local.">{renderingVideo ? 'Rendu local en cours…' : 'Refaire le rendu local'} <Icon name="refresh"/></button></div><p className="step-note">Vous pouvez modifier ou remplacer les extraits, ajuster la musique, puis relancer l’un ou l’autre rendu.</p>
           </> : <p className="step-note">La vidéo finale s’affichera ici après le rendu.</p>}
         </section>}
       </div>}
