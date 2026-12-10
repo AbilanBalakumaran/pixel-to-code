@@ -19,7 +19,7 @@ import { assembleSentenceAudio, encodeMonoWav, shotAtTime } from './audio-timeli
 import { buildNarrationScenes, avoidAdjacentDuplicates } from './narration-scenes.js';
 import { imageMotionRect, motionForShot } from './image-motion.js';
 import { fallbackVideoTitle } from './thumbnail.js';
-import { buildYoutubeThumbnailSvg, chooseYoutubeThumbnailTitleArea, extractSakugabooruFrame, extractVideoFrames } from './video-thumbnail.js';
+import { buildYoutubeThumbnailSvg, chooseYoutubeThumbnailTitleArea, extractSakugabooruFrame, extractVideoFrames, fetchSakugabooruPreviewImage } from './video-thumbnail.js';
 import { rankSakugabooruThumbnailScenes } from './sakugabooru-thumbnail.js';
 import { sortArticleResults } from './article-results.js';
 import { findPersonalGrowthTheme, PERSONAL_GROWTH_THEMES } from '../lib/personal-growth-themes.js';
@@ -992,10 +992,12 @@ function App() {
     const candidates = rankSakugabooruThumbnailScenes(scenes, topic, 5);
     try {
       let images = [];
-      const candidateLimit = isIOSDevice && isHomeScreenApp ? 1 : 2;
-      for (const { scene, matchedTags } of candidates.slice(0, candidateLimit)) {
+      const useStaticPreviews = isIOSDevice && isHomeScreenApp;
+      for (const { scene, matchedTags } of candidates.slice(0, 2)) {
         try {
-          const frame = await extractSakugabooruFrame(scene.videoUrl);
+          const frame = useStaticPreviews
+            ? await fetchSakugabooruPreviewImage(scene.videoPreviewUrl)
+            : await extractSakugabooruFrame(scene.videoUrl);
           images.push({
             frame,
             source: {
@@ -1009,6 +1011,7 @@ function App() {
         } catch { /* Une frame indisponible ne bloque pas l’affichage du rendu. */ }
       }
       if (!images.length) {
+        if (useStaticPreviews) throw new Error('Aucun aperçu d’image disponible pour les clips sélectionnés. Choisissez des clips Sakugabooru avec une image d’aperçu.');
         const fallbackFrames = await extractVideoFrames(blob, { count: 1 });
         images = fallbackFrames.map((frame, index) => ({
           frame,
@@ -1019,6 +1022,7 @@ function App() {
         setThumbnailImages(images.map((image) => image.frame));
         setThumbnailSources(images.map((image) => image.source));
         setThumbnailFrameIndex(0);
+        setThumbnailBusy(false);
       }
     } catch (error) {
       if (thumbnailRequestId.current === requestId) {

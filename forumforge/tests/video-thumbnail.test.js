@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildYoutubeThumbnailSvg, chooseThumbnailTitleAreaFromPixels, extractSakugabooruFrame } from '../src/video-thumbnail.js';
+import { buildYoutubeThumbnailSvg, chooseThumbnailTitleAreaFromPixels, extractSakugabooruFrame, fetchSakugabooruPreviewImage } from '../src/video-thumbnail.js';
 
 const frame = 'data:image/jpeg;base64,aGVsbG8=';
 
@@ -45,4 +45,12 @@ test('Sakugabooru frame extraction rejects direct or unrelated external video UR
     if (previousWindow === undefined) delete globalThis.window;
     else globalThis.window = previousWindow;
   }
+});
+
+test('static preview loader rejects unsafe URLs before making a request', async (t) => {
+  let fetchCalled = false;
+  t.mock.method(globalThis, 'fetch', async () => { fetchCalled = true; return new Response(''); });
+  await assert.rejects(fetchSakugabooruPreviewImage('https://example.com/data/preview/0123456789abcdef0123456789abcdef.jpg'), /image d’aperçu Sakugabooru vérifiée/i);
+  await assert.rejects(fetchSakugabooruPreviewImage('https://www.sakugabooru.com/data/file/0123456789abcdef0123456789abcdef.mp4'), /image d’aperçu Sakugabooru vérifiée/i);
+  assert.equal(fetchCalled, false);
 });

@@ -9,6 +9,7 @@ import { onRequestPost as voiceRequest } from './functions/api/voice.js';
 import { onRequestPost as articleImagesRequest } from './functions/api/article-images.js';
 import { onRequestGet as animeClipsRequest } from './functions/api/anime-clips.js';
 import { onRequestGet as animeClipMediaRequest } from './functions/api/anime-clip-media.js';
+import { onRequestGet as animeClipPreviewRequest } from './functions/api/anime-clip-preview.js';
 import { onRequestPost as videoClipsAnalyzeRequest } from './functions/api/video-clips/analyze.js';
 import { onRequestPost as videoClipSearchRequest } from './functions/api/video-clip-search.js';
 import { searchAnimeArticles } from './functions/api/_lib.js';
@@ -257,6 +258,7 @@ const forwardPageGet = (handler) => async (req, res) => {
 };
 app.get('/api/anime-clips', forwardPageGet(animeClipsRequest));
 app.get('/api/anime-clip-media', forwardPageGet(animeClipMediaRequest));
+app.get('/api/anime-clip-preview', forwardPageGet(animeClipPreviewRequest));
 
 app.post('/api/render', (req, res) => {
   const scenes = Array.isArray(req.body?.scenes) ? req.body.scenes : [];
