@@ -871,3 +871,7 @@ body,
   #root .voice-player .voice-word-count { display: none; }
   #root .voice-player .voice-timeline-time { font-size: 10px; }
 }
+
+/* Match the voice validation gap to the script validation action. */
+.production-sheet #production-step-voice .voice-settings-panel { margin-bottom: 12px; }
+.production-sheet #production-step-voice > .main-action { margin-top: 0; }
