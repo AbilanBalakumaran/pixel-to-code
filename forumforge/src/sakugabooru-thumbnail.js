@@ -25,6 +25,12 @@ const INTERACTION_TAGS = new Set([
   'holding_hands', 'sparring', 'wrestling', 'duel', 'facing_each_other', 'looking_at_another',
   'handshake', 'dancing',
 ]);
+const VISUAL_ANALYSIS_HINTS = new Set([
+  'character_acting', 'fighting', 'fight', 'battle', 'combat', 'martial_arts', 'attack', 'dialogue',
+  'conversation', 'talking', 'arguing', 'hug', 'hugging', 'kissing', 'hand_holding', 'holding_hands',
+  'sparring', 'wrestling', 'duel', 'dancing', ...Object.keys(EXPRESSION_TAG_WEIGHTS),
+]);
+const VERIFIED_VISUAL_CUES = new Set(['Gros plan visage', 'Interaction en plan éloigné']);
 
 const normalize = (value) => String(value || '').normalize('NFKD')
   .replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -41,7 +47,7 @@ function thumbnailVisualCue(tags) {
   return hasDistantInteraction ? 'Interaction en plan éloigné' : '';
 }
 
-export function rankSakugabooruThumbnailScenes(scenes = [], topic = '', limit = 10) {
+export function rankSakugabooruThumbnailScenes(scenes = [], topic = '', limit = 10, { allowVisualAnalysis = false, requireVisualValidation = false } = {}) {
   const topicText = normalize(topic);
   const topicWords = new Set(words(topicText).filter((word) => !STOP_WORDS.has(word)));
   const desiredTags = new Set([
@@ -55,13 +61,16 @@ export function rankSakugabooruThumbnailScenes(scenes = [], topic = '', limit = 
     if (scene?.videoSource !== 'sakugabooru' || !scene.videoUrl) continue;
     const clipId = String(scene.videoClipId || scene.id || '');
     if (clipId && seenClips.has(clipId)) continue;
-    if (clipId) seenClips.add(clipId);
 
     const tags = new Set((Array.isArray(scene.videoTags) ? scene.videoTags : String(scene.videoTags || '').split(/\s+/))
       .map((tag) => String(tag).trim().toLowerCase()).filter(Boolean));
-    const visualCue = thumbnailVisualCue(tags);
-    // Sakugabooru tags are the only available visual evidence here: never fall back to a scenery-only clip.
+    const verifiedCue = scene.thumbnailVisionValidated === true && VERIFIED_VISUAL_CUES.has(scene.thumbnailVisionCue)
+      ? scene.thumbnailVisionCue : '';
+    const visualCue = requireVisualValidation
+      ? verifiedCue
+      : verifiedCue || thumbnailVisualCue(tags) || (allowVisualAnalysis && [...VISUAL_ANALYSIS_HINTS].some((tag) => tags.has(tag)) ? 'À valider visuellement' : '');
     if (!visualCue) continue;
+    if (clipId) seenClips.add(clipId);
 
     const text = normalize(`${scene.title || ''} ${scene.description || ''} ${scene.narration || ''} ${[...tags].join(' ')}`);
     const matchedWords = [...topicWords].filter((word) => text.includes(word));

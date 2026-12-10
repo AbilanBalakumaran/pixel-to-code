@@ -1,0 +1,131 @@
+import { json } from './_lib.js';
+
+const MAX_CANDIDATES = 12;
+const MAX_IMAGE_BYTES = 1024 * 1024;
+const MAX_CONCURRENT = 3;
+const PREVIEW_PATH = /^\/data\/preview\/[a-f0-9]{32}\.jpg$/i;
+const MIME_TYPE = 'image/jpeg';
+const PROMPT = `Inspect only the actual pixels in this anime preview image; ignore the filename and metadata. Decide whether the frame clearly shows either (A) a close-up of an anime character's face, with the face large and recognizable in the frame, or (B) a wide/distant shot with at least two visible characters clearly interacting with each other (for example speaking face-to-face, fighting each other, embracing, or handing something to each other). A landscape, scenery, effects-only frame, object-only image, tiny isolated character, or a single full-body character without an interaction does NOT qualify. Be conservative: if uncertain, reject. Return JSON only with this exact shape: {"characterVisible":false,"closeUpFace":false,"distantInteraction":false,"sceneryOnly":false,"confidence":0.0}. Set confidence to a number from 0 to 1. Only report closeUpFace or distantInteraction when visually certain.`;
+
+function safePreviewUrl(value) {
+  try {
+    const url = new URL(String(value || ''));
+    if (url.protocol !== 'https:' || url.hostname !== 'www.sakugabooru.com' || url.username || url.password || url.port || url.search || url.hash || !PREVIEW_PATH.test(url.pathname)) return null;
+    return url;
+  } catch { return null; }
+}
+
+function base64(bytes) {
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
+  }
+  return btoa(binary);
+}
+
+async function readLimitedImage(response) {
+  const reader = response.body?.getReader();
+  if (!reader) return null;
+  const chunks = [];
+  let length = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    length += value.byteLength;
+    if (length > MAX_IMAGE_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+async function analyzePreview(previewUrl, env, fetchImpl) {
+  const url = safePreviewUrl(previewUrl);
+  if (!url) return null;
+  const imageResponse = await fetchImpl(url.href, {
+    redirect: 'manual',
+    headers: { Accept: 'image/jpeg,image/png,image/webp', 'User-Agent': 'ForumForge thumbnail verifier' },
+    signal: AbortSignal.timeout(7000),
+  });
+  if (!imageResponse.ok || (imageResponse.status >= 300 && imageResponse.status < 400)) return null;
+  const mimeType = (imageResponse.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (mimeType !== MIME_TYPE) return null;
+  const declaredLength = Number(imageResponse.headers.get('content-length'));
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_IMAGE_BYTES) return null;
+  const bytes = await readLimitedImage(imageResponse);
+  if (!bytes || bytes.length < 3 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) return null;
+
+  const supportedModels = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
+  const configuredModel = String(env.GEMINI_MODEL || '').trim().replace(/^models\//, '');
+  const preferredModel = supportedModels.includes(configuredModel) ? configuredModel : 'gemini-3.6-flash';
+  const models = [preferredModel, ...supportedModels.filter((model) => model !== preferredModel)];
+  const payloadBody = JSON.stringify({
+    contents: [{ parts: [{ text: PROMPT }, { inlineData: { mimeType, data: base64(bytes) } }] }],
+    generationConfig: { temperature: 0, maxOutputTokens: 120, responseMimeType: 'application/json' },
+  });
+  let response;
+  for (const model of models) {
+    response = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+      body: payloadBody,
+      signal: AbortSignal.timeout(12000),
+    });
+    if (response.ok || ![400, 404, 429].includes(response.status)) break;
+  }
+  if (!response?.ok) throw new Error(`Gemini Vision ${response?.status || 503}`);
+  const payload = await response.json();
+  const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('') || '';
+  let verdict;
+  try { verdict = JSON.parse(text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()); } catch { return null; }
+  const confidence = Number(verdict.confidence);
+  if (verdict.characterVisible !== true || verdict.sceneryOnly === true || !Number.isFinite(confidence) || confidence < 0.9 || confidence > 1) return null;
+  if (verdict.closeUpFace === true) return 'Gros plan visage';
+  if (verdict.distantInteraction === true) return 'Interaction en plan éloigné';
+  return null;
+}
+
+export async function onRequestPost({ request, env = {} }) {
+  let body;
+  try { body = await request.json(); }
+  catch { return json({ error: 'Corps de requête JSON invalide.' }, 400); }
+  if (!env.GEMINI_API_KEY) return json({ error: 'La validation visuelle est indisponible : Gemini n’est pas configuré.' }, 503);
+  if (!Array.isArray(body?.candidates) || body.candidates.length > MAX_CANDIDATES) {
+    return json({ error: `Envoyez au maximum ${MAX_CANDIDATES} aperçus à valider.` }, 400);
+  }
+
+  const candidates = [];
+  const seen = new Set();
+  for (const candidate of body.candidates) {
+    const id = String(candidate?.id || '').slice(0, 64);
+    if (!/^\d+$/.test(id) || !safePreviewUrl(candidate?.previewUrl) || seen.has(id)) continue;
+    seen.add(id);
+    candidates.push({ id, previewUrl: candidate.previewUrl });
+  }
+  const fetchImpl = env.fetch || fetch;
+  const eligible = [];
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < candidates.length) {
+      const candidate = candidates[cursor++];
+      try {
+        const visualCue = await analyzePreview(candidate.previewUrl, env, fetchImpl);
+        if (visualCue) eligible.push({ id: candidate.id, visualCue });
+      } catch (error) {
+        console.warn('[thumbnail-visuals]', String(error?.message || error).slice(0, 180));
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENT, candidates.length) }, worker));
+  const originalOrder = new Map(candidates.map((candidate, index) => [candidate.id, index]));
+  eligible.sort((left, right) => originalOrder.get(left.id) - originalOrder.get(right.id));
+  return json({ eligible, checked: candidates.length }, 200);
+}

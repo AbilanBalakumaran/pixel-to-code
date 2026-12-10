@@ -50,6 +50,19 @@ test('thumbnail eligibility accepts a face portrait or a distant multi-character
   ]);
 });
 
+test('thumbnail candidates with human tags are only shown after visual validation', () => {
+  const unverified = scene(11, ['character_acting', 'fighting']);
+  assert.deepEqual(rankSakugabooruThumbnailScenes([unverified], 'A fight'), []);
+
+  const preselected = rankSakugabooruThumbnailScenes([unverified], 'A fight', 12, { allowVisualAnalysis: true });
+  assert.equal(preselected.length, 1);
+  assert.equal(preselected[0].visualCue, 'À valider visuellement');
+  assert.deepEqual(rankSakugabooruThumbnailScenes(preselected.map(({ scene: item }) => item), 'A fight', 12, { requireVisualValidation: true }), []);
+
+  const verified = { ...unverified, thumbnailVisionValidated: true, thumbnailVisionCue: 'Interaction en plan éloigné' };
+  assert.equal(rankSakugabooruThumbnailScenes([verified], 'A fight', 12, { requireVisualValidation: true })[0].visualCue, 'Interaction en plan éloigné');
+});
+
 test('thumbnail ranking puts a theme-matched character portrait ahead of a generic background', () => {
   const candidates = rankSakugabooruThumbnailScenes([
     scene(1, ['sky', 'landscape', 'nature', 'background_animation'], 'A quiet sky behind the character.'),

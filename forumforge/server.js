@@ -12,6 +12,7 @@ import { onRequestGet as animeClipMediaRequest } from './functions/api/anime-cli
 import { onRequestGet as animeClipPreviewRequest } from './functions/api/anime-clip-preview.js';
 import { onRequestPost as videoClipsAnalyzeRequest } from './functions/api/video-clips/analyze.js';
 import { onRequestPost as videoClipSearchRequest } from './functions/api/video-clip-search.js';
+import { onRequestPost as thumbnailVisualsRequest } from './functions/api/thumbnail-visuals.js';
 import { searchAnimeArticles } from './functions/api/_lib.js';
 import { downloadYoutubeClip } from './lib/local-video-clip.js';
 import { verifyYoutubeCreativeCommons } from './lib/video-clip-search.js';
@@ -231,6 +232,7 @@ app.post('/api/voice', forwardGeneration(voiceRequest));
 app.post('/api/article-images', forwardGeneration(articleImagesRequest));
 app.post('/api/video-clips/analyze', forwardGeneration(videoClipsAnalyzeRequest));
 app.post('/api/video-clip-search', forwardGeneration(videoClipSearchRequest));
+app.post('/api/thumbnail-visuals', forwardGeneration(thumbnailVisualsRequest));
 
 app.post('/api/video-clips/download', async (req, res) => {
   try {

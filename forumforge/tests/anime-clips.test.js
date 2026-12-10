@@ -90,6 +90,13 @@ test('thumbnail catalogue search includes safe action clips outside the calm pha
   assert.ok(calls.every((call) => call.url.searchParams.get('tags') === 'order:score'));
 });
 
+test('thumbnail refresh requests a randomized batch of candidates', async () => {
+  const { fetchImpl, calls } = mockFetch([post()]);
+  await searchThumbnailClips(fetchImpl, { refresh: true });
+  assert.equal(calls.length, 10);
+  assert.ok(calls.every((call) => call.url.searchParams.get('tags') === 'order:random'));
+});
+
 test('mixed mode is available through the anime-clips route without an anime parameter', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => Response.json([post()]));
   const response = await onRequestGet({ request: new Request('https://forumforge.test/api/anime-clips?mode=mixed') });
@@ -107,6 +114,13 @@ test('thumbnail mode is available through the anime-clips route without an anime
   assert.equal(response.status, 200);
   assert.equal(body.mode, 'thumbnail');
   assert.equal(body.clips[0].id, '77');
+});
+
+test('thumbnail refresh route disables shared caching', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json([post({ id: 77, tags: 'one_piece animated fighting portrait close_up' })]));
+  const response = await onRequestGet({ request: new Request('https://forumforge.test/api/anime-clips?mode=thumbnail&refresh=42') });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
 });
 
 test('search filters non-video, explicit, low-resolution, non-landscape, oversized, action and non-chill candidates', async () => {

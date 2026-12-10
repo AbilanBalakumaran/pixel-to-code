@@ -214,8 +214,9 @@ export async function searchMixedAnimeClips(fetchImpl = fetch, { exhaustive = fa
   };
 }
 
-export async function searchThumbnailClips(fetchImpl = fetch) {
-  const pages = await Promise.all(EXTENDED_RESULT_PAGES.map((page) => api('/post.json', { tags: 'order:score', limit: 100, page }, fetchImpl)));
+export async function searchThumbnailClips(fetchImpl = fetch, { refresh = false } = {}) {
+  const order = refresh ? 'order:random' : 'order:score';
+  const pages = await Promise.all(EXTENDED_RESULT_PAGES.map((page) => api('/post.json', { tags: order, limit: 100, page }, fetchImpl)));
   const seenIds = new Set();
   const clips = [];
   for (const posts of pages) {
@@ -245,11 +246,13 @@ export async function onRequestGet({ request }) {
   try {
     const mode = url.searchParams.get('mode');
     const result = mode === 'thumbnail'
-      ? await searchThumbnailClips(fetch)
+      ? await searchThumbnailClips(fetch, { refresh: Boolean(url.searchParams.get('refresh')) })
       : mode === 'mixed'
         ? await searchMixedAnimeClips(fetch, { exhaustive: url.searchParams.get('all') === '1', refresh: Boolean(url.searchParams.get('refresh')) })
         : await searchAnimeClips(url.searchParams.get('anime'));
-    return json(result.body, result.status);
+    const response = json(result.body, result.status);
+    if (mode === 'thumbnail' && url.searchParams.has('refresh')) response.headers.set('Cache-Control', 'no-store');
+    return response;
   } catch (error) {
     console.error('[anime-clips]', String(error?.message || error).slice(0, 220));
     return json({ error: 'La recherche Sakugabooru a échoué. Réessayez dans un instant.' }, 502);
