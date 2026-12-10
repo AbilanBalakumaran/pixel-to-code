@@ -1287,7 +1287,8 @@ function App() {
   }
 
   function returnToHistory() {
-    resetRestoredProject();
+    setHistoryProjectOpen(false);
+    setHistoryReadOnly(false);
     setToast('');
     setView('history');
   }
@@ -1295,18 +1296,16 @@ function App() {
   function navigateTo(nextView) {
     if (nextView === 'settings') setSettingsSection('');
     if (nextView === 'history') setToast('');
-    if (historyProjectOpen || historyReadOnly) resetRestoredProject();
-    if (historyRestoreId || (nextView === 'history' && historyProjectOpen)) {
+    if (historyRestoreId) {
       historyRestoreRequest.current += 1;
       imageEpoch.current += 1;
       setHistoryRestoreId('');
     }
-    if (nextView === 'history' && historyProjectOpen) {
+    if (historyProjectOpen || historyReadOnly) {
       setHistoryProjectOpen(false);
       setHistoryReadOnly(false);
     }
     setView(nextView);
-    if (nextView !== 'history' && historyProjectOpen) resetRestoredProject();
   }
 
   function scenesForApi() {
