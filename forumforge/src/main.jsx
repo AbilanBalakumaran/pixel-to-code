@@ -303,7 +303,7 @@ function YoutubePublishKit({ kit, videoTitle, onChooseTitle, onCopy, onRetry, th
     <div className="publish-block"><div className="publish-block-heading"><b>Tags YouTube <small>· {kit.tags.length} tags · {kit.tags.join(', ').length}/500 caractères</small></b><button type="button" className="publish-copy-button" onClick={() => void copyAndShowBadge('all-tags', () => onCopy(kit.tags.join(', '), 'Tags'))} disabled={!kit.tags.length}>{copiedItem === 'all-tags' ? 'Copié' : 'Tout copier'}</button></div>{kit.tags.length ? <div className="publish-tag-list">{kit.tags.map((tag, index) => <button type="button" className="publish-tag" key={`${tag}-${index}`} onClick={() => void copyAndShowBadge(`tag-${index}`, () => onCopy(tag, 'Tag'))} title="Cliquer pour copier ce tag">{tag}{copiedItem === `tag-${index}` && <span className="publish-copied-badge" role="status">Copié</span>}</button>)}</div> : <p className="publish-placeholder">Les tags apparaîtront ici après la génération de la fiche.</p>}</div>
     {!hideThumbnail && <div className={`publish-block publish-thumbnail-block ${readOnly ? 'history-thumbnail-stable' : ''}`}>
       {!readOnly && <div className="publish-block-heading"><b>Miniature YouTube · style cinématique</b><small>Image choisie parmi les clips Sakugabooru associés aux scènes les plus proches du thème.</small></div>}
-      {thumbnailUrl ? <img className="publish-thumbnail-preview" loading={readOnly ? 'lazy' : undefined} decoding="async" src={thumbnailUrl} alt={`Miniature YouTube : ${videoTitle}`} /> : <div className="publish-thumbnail-placeholder">{readOnly ? 'Miniature non disponible dans cette archive.' : thumbnailBusy ? 'Recherche d’une image Sakugabooru représentative…' : thumbnailImages.length ? 'Préparation de l’aperçu…' : 'Les images Sakugabooru sont en cours d’extraction…'}</div>}
+      {thumbnailUrl ? <img className="publish-thumbnail-preview" loading={readOnly ? 'lazy' : undefined} decoding="async" src={thumbnailUrl} alt={`Miniature YouTube : ${videoTitle}`} /> : <div className="publish-thumbnail-placeholder">{readOnly ? 'Miniature non disponible dans cette archive.' : thumbnailBusy ? 'Recherche d’une image Sakugabooru représentative…' : thumbnailImages.length ? 'Préparation de l’aperçu…' : 'Aucune image de miniature prête.'}</div>}
       {!readOnly && thumbnailImages.length > 0 && <div className="publish-frame-choices" aria-label="Choisir l’image Sakugabooru de la miniature">{thumbnailImages.map((frame, index) => {
         const source = thumbnailSources?.[index];
         return <button type="button" key={source?.sceneId || index} className={thumbnailFrameIndex === index ? 'is-selected' : ''} onClick={() => onChooseFrame(index)} aria-label={`Choisir l’image ${index + 1} : ${source?.sceneTitle || 'scène Sakugabooru'}`} aria-pressed={thumbnailFrameIndex === index}><img src={frame} alt="" /><span>{source?.sceneTitle || `Image ${index + 1}`}</span></button>;
@@ -926,12 +926,12 @@ function App() {
           const result = await fetch(`/api/render/jobs/${encodeURIComponent(saved.id)}/result?token=${encodeURIComponent(saved.token)}`);
           if (result.ok && !stopped) {
             const blob = await result.blob();
-            setRenderedVideo(blob);
+            const renderedVideoUrl = setRenderedVideo(blob);
             if (activeGenerationId.current === saved.generationId) {
               setWizardStep('done');
               setStage('montage');
             }
-            if (saved.generationId) { try { await saveVideoArchive(saved.versionId || `${saved.generationId}:github:legacy`, blob); } catch {} updateGenerationRender(saved.generationId, saved.versionId, { status: 'completed', renderedAt: new Date().toISOString(), videoSize: blob.size }); setHistoryVideoUrls((current) => ({ ...current, [saved.versionId || saved.generationId]: URL.createObjectURL(blob) })); } addTaskLog('Rendu serveur · terminé', 'completed', { jobId: saved.id }, saved.versionId); try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} finished = true; window.clearInterval(timer); notify('Vidéo serveur prête · FFmpeg a terminé le rendu.');
+            if (saved.generationId) { try { await saveVideoArchive(saved.versionId || `${saved.generationId}:github:legacy`, blob); } catch {} updateGenerationRender(saved.generationId, saved.versionId, { status: 'completed', renderedAt: new Date().toISOString(), videoSize: blob.size }); setHistoryVideoUrls((current) => ({ ...current, [saved.versionId || saved.generationId]: renderedVideoUrl })); } addTaskLog('Rendu serveur · terminé', 'completed', { jobId: saved.id }, saved.versionId); try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} finished = true; window.clearInterval(timer); notify('Vidéo serveur prête · FFmpeg a terminé le rendu.');
           }
         } else if (status.status === 'failed') { addTaskLog('Rendu serveur · échec', 'error', { jobId: saved.id }, saved.versionId); if (saved.generationId) updateGenerationRender(saved.generationId, saved.versionId, { status: 'failed', error: status.error || 'Le rendu a échoué.' }); try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} finished = true; window.clearInterval(timer); notify('Le rendu serveur a échoué. Relancez-le depuis l’étape de rendu.'); }
       } catch { /* la prochaine session réessaiera le suivi */ }
@@ -982,10 +982,15 @@ function App() {
   function setRenderedVideo(blob, existingUrl = '') {
     const requestId = ++thumbnailRequestId.current;
     const objectUrl = existingUrl || URL.createObjectURL(blob);
+    if (videoUrl?.startsWith('blob:') && videoUrl !== objectUrl && !Object.values(historyVideoUrls).includes(videoUrl)) URL.revokeObjectURL(videoUrl);
     setVideoUrl(objectUrl);
     setThumbnailImages([]);
     setThumbnailSources([]);
     setThumbnailFrameIndex(0);
+    if (isIOSDevice && isHomeScreenApp) {
+      setThumbnailBusy(false);
+      return objectUrl;
+    }
     setThumbnailBusy(true);
     const personalTheme = findPersonalGrowthTheme(editorialTheme);
     const topic = [videoTitle, analysis.suggestedTitle, analysis.angle, personalTheme?.title, personalTheme?.description].filter(Boolean).join(' ');
@@ -1027,6 +1032,7 @@ function App() {
         }
       }
     })();
+    return objectUrl;
   }
 
   async function copyPublicationText(text, label) {
