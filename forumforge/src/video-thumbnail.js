@@ -38,22 +38,32 @@ export function chooseThumbnailTitleAreaFromPixels(data, width, height) {
   return bestArea.id;
 }
 
-export async function chooseYoutubeThumbnailTitleArea(frameDataUrl) {
-  if (typeof document === 'undefined' || typeof Image === 'undefined') return 'bottom-left';
-  const image = new Image();
-  image.src = String(frameDataUrl || '');
-  if (typeof image.decode === 'function') await image.decode();
-  else await new Promise((resolve, reject) => {
-    image.onload = resolve;
-    image.onerror = () => reject(new Error('Impossible d’analyser l’image de la miniature.'));
-  });
+export function chooseYoutubeThumbnailTitleAreaFromImage(image) {
+  if (typeof document === 'undefined' || !image) return 'bottom-left';
   const canvas = document.createElement('canvas');
   canvas.width = 160;
   canvas.height = 90;
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) return 'bottom-left';
-  context.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return chooseThumbnailTitleAreaFromPixels(context.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
+  try {
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return chooseThumbnailTitleAreaFromPixels(context.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
+  } catch {
+    return 'bottom-left';
+  }
+}
+
+export async function chooseYoutubeThumbnailTitleArea(frameDataUrl) {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return 'bottom-left';
+  const image = new Image();
+  const loaded = new Promise((resolve, reject) => {
+    image.onload = resolve;
+    image.onerror = () => reject(new Error('Impossible d’analyser l’image de la miniature.'));
+  });
+  image.src = String(frameDataUrl || '');
+  if (image.complete && image.naturalWidth > 0) await Promise.resolve();
+  else await loaded;
+  return chooseYoutubeThumbnailTitleAreaFromImage(image);
 }
 
 function hasBlackBars(data, width, height) {
@@ -117,6 +127,62 @@ export function buildYoutubeThumbnailSvg(frameDataUrl, { title = '', titleArea =
 <g filter="url(#shadow)">${titleMarkup}</g>
 <style>.headline{font-family:Georgia,'Times New Roman',serif;font-size:${fontSize}px;font-weight:700;fill:#fffdf8;letter-spacing:-1.2px;paint-order:stroke;stroke:#10131b;stroke-width:2px;stroke-opacity:.55}</style>
 </svg>`;
+}
+
+export function drawYoutubeThumbnailCanvas(context, image, { title = '', titleArea = 'bottom-left' } = {}) {
+  const width = 1280;
+  const height = 720;
+  const sourceWidth = Number(image?.naturalWidth || image?.width);
+  const sourceHeight = Number(image?.naturalHeight || image?.height);
+  if (!context || typeof context.drawImage !== 'function' || typeof context.fillText !== 'function') {
+    throw new TypeError('Canvas de miniature indisponible.');
+  }
+  if (!sourceWidth || !sourceHeight) throw new Error('L’image source de la miniature n’est pas chargée.');
+
+  const scale = Math.max(width / sourceWidth, height / sourceHeight);
+  const drawWidth = sourceWidth * scale;
+  const drawHeight = sourceHeight * scale;
+  const drawX = (width - drawWidth) / 2;
+  const drawY = (height - drawHeight) / 2;
+  context.fillStyle = '#090909';
+  context.fillRect(0, 0, width, height);
+  context.drawImage(image, drawX, drawY, drawWidth, drawHeight);
+
+  const area = TITLE_AREAS.find((item) => item.id === titleArea) || TITLE_AREAS[0];
+  const x = Math.round(area.x * width);
+  const y = Math.round(area.y * height);
+  const boxWidth = Math.round(area.width * width);
+  const boxHeight = Math.round(area.height * height);
+  context.fillStyle = 'rgba(8,16,26,0.48)';
+  context.fillRect(x, y, boxWidth, boxHeight);
+
+  const titleText = String(title || 'A story worth remembering').trim().slice(0, 100);
+  const lines = [];
+  let line = '';
+  for (const word of titleText.split(/\s+/).filter(Boolean)) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && next.length > 23) { lines.push(line); line = word; }
+    else line = next;
+  }
+  if (line) lines.push(line);
+  const displayLines = lines.slice(0, 5);
+  if (lines.length > displayLines.length) displayLines[displayLines.length - 1] = `${displayLines.at(-1).replace(/[.!?…]*$/, '')}…`;
+  const fontSize = Math.max(38, Math.min(58, Math.floor(520 / (Math.max(...displayLines.map((item) => item.length), 1) * 0.62)), Math.floor(230 / Math.max(displayLines.length, 1) / 1.08)));
+  const lineHeight = Math.round(fontSize * 1.08);
+  const textX = x + 28;
+  const firstBaseline = y + Math.max(fontSize + 18, Math.floor((boxHeight - lineHeight * displayLines.length) / 2) + fontSize);
+  context.font = `700 ${fontSize}px Georgia, 'Times New Roman', serif`;
+  context.textBaseline = 'alphabetic';
+  context.lineJoin = 'round';
+  context.lineWidth = 2;
+  context.strokeStyle = 'rgba(16,19,27,0.55)';
+  context.fillStyle = '#fffdf8';
+  displayLines.forEach((text, index) => {
+    const baseline = firstBaseline + index * lineHeight;
+    context.strokeText(text, textX, baseline);
+    context.fillText(text, textX, baseline);
+  });
+  return { width, height, titleArea: area.id };
 }
 
 export async function extractSakugabooruFrame(sourceUrl, { timeRatio = 0.42 } = {}) {

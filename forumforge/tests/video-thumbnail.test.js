@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildYoutubeThumbnailSvg, chooseThumbnailTitleAreaFromPixels, extractSakugabooruFrame, fetchSakugabooruPreviewImage, sakugabooruPreviewImageUrl } from '../src/video-thumbnail.js';
+import { buildYoutubeThumbnailSvg, chooseThumbnailTitleAreaFromPixels, drawYoutubeThumbnailCanvas, extractSakugabooruFrame, fetchSakugabooruPreviewImage, sakugabooruPreviewImageUrl } from '../src/video-thumbnail.js';
 
 const frame = 'data:image/jpeg;base64,aGVsbG8=';
 
@@ -13,6 +13,24 @@ test('YouTube thumbnail uses one clean image with a title overlay and no brand m
   assert.match(svg, /x="666" y="29"/);
   assert.doesNotMatch(svg, /SukiAMV|buildSukiWatermark|#E63946|<rect[^>]+y="696"/i);
   assert.equal((svg.match(/<image href=/g) || []).length, 1);
+});
+
+test('final thumbnail canvas draws the loaded source image before the title overlay', () => {
+  const operations = [];
+  const context = {
+    fillRect: (...args) => operations.push(['fillRect', ...args]),
+    drawImage: (image, ...args) => operations.push(['drawImage', image, ...args]),
+    strokeText: (text) => operations.push(['strokeText', text]),
+    fillText: (text) => operations.push(['fillText', text]),
+  };
+  const sourceImage = { naturalWidth: 640, naturalHeight: 480 };
+  const result = drawYoutubeThumbnailCanvas(context, sourceImage, { title: 'A Real Story', titleArea: 'top-right' });
+  const imageDrawIndex = operations.findIndex(([name]) => name === 'drawImage');
+  const textDrawIndex = operations.findIndex(([name]) => name === 'fillText');
+  assert.deepEqual(result, { width: 1280, height: 720, titleArea: 'top-right' });
+  assert.ok(imageDrawIndex >= 0 && textDrawIndex > imageDrawIndex);
+  assert.equal(operations[imageDrawIndex][1], sourceImage);
+  assert.throws(() => drawYoutubeThumbnailCanvas(context, { naturalWidth: 0, naturalHeight: 0 }, { title: 'Missing image' }), /source.*pas chargée/i);
 });
 
 test('thumbnail title area chooses the least detailed corner, away from the center', () => {
