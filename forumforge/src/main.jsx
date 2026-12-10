@@ -2981,7 +2981,7 @@ function App() {
                       {preview ? <img src={preview} loading="lazy" alt="" /> : <span>{String(clip.id).slice(-6)}</span>}
                     </button>;
                   })}
-                  <button type="button" className="scene-clip-refresh" aria-label={`Chercher de nouveaux rushes pour le plan ${scene.id}`} title="Chercher de nouveaux rushes (jusqu’à 3 propositions)" disabled={busy || renderingVideo || clipSearchBusy} onClick={() => { setExpandedSakugabooruScenes((current) => ({ ...current, [String(scene.id)]: true })); void sakugabooruRefreshRef.current?.refreshSceneSuggestions?.(scene); }}><Icon name="refresh" size={16}/></button>
+                  <button type="button" className="scene-clip-refresh" aria-busy={clipSearchBusy} aria-label={`Chercher de nouveaux rushes pour le plan ${scene.id}`} title="Chercher de nouveaux rushes (jusqu’à 3 propositions)" disabled={busy || renderingVideo || clipSearchBusy} onClick={() => { setExpandedSakugabooruScenes((current) => ({ ...current, [String(scene.id)]: true })); const refresh = sakugabooruRefreshRef.current?.refreshSceneSuggestions; if (typeof refresh !== 'function') { setToast('La recherche de rush n’est pas prête. Réessayez dans un instant.'); return; } void refresh(scene); }}><Icon name="refresh" size={16}/></button>
                   </div>
                   {scene.videoSource !== 'sakugabooru' && <small>{scene.videoUrl ? 'Clip importé' : 'Choisir un rush'}</small>}
                 </div>;

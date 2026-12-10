@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { firstSakugabooruSuggestionAssignments, sakugabooruMediaProxyUrl, stableSakugabooruClipOrder } from './sakugabooru-clips.js';
 import { duplicateSakugabooruSceneIds as getDuplicateSceneIds } from './scene-videos.js';
 import { createBackgroundJob, dispatchBackgroundJob, pollBackgroundJob, readBackgroundJobs, removeBackgroundJob } from './background-jobs.js';
@@ -83,6 +83,7 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
   const rankingRequestsRef = useRef(new Map());
   const rankingRequestIdRef = useRef(0);
   const suggestionsEpochRef = useRef(0);
+  const refreshSceneSuggestionsRef = useRef(null);
 
   useEffect(() => {
     const worker = new Worker(new URL('./sakugabooru-rank.worker.js', import.meta.url), { type: 'module' });
@@ -366,6 +367,8 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
     }
   }
 
+  refreshSceneSuggestionsRef.current = refreshSceneSuggestions;
+
   useEffect(() => {
     const animeKey = `${mode}:${String(anime || '').trim().toLowerCase()}`;
     if (!autoSearch || (mode !== 'mixed' && !String(anime || '').trim()) || autoSearchedAnime.current === animeKey) return;
@@ -405,11 +408,12 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
     };
   }, [scenes, clips, selectedClipIdsKey, rotatedClipIdsByScene]);
   useEffect(() => { onSuggestionsChange(suggestionsByScene); }, [onSuggestionsChange, suggestionsByScene]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!controllerRef) return undefined;
-    controllerRef.current = { refreshSceneSuggestions };
-    return () => { if (controllerRef.current?.refreshSceneSuggestions === refreshSceneSuggestions) controllerRef.current = null; };
-  }, [controllerRef, refreshSceneSuggestions]);
+    const controller = { refreshSceneSuggestions: (scene) => refreshSceneSuggestionsRef.current?.(scene) };
+    controllerRef.current = controller;
+    return () => { if (controllerRef.current === controller) controllerRef.current = null; };
+  }, [controllerRef]);
 
   function showMoreSuggestions(sceneId, currentCandidates) {
     setRotatedClipIdsByScene((current) => ({

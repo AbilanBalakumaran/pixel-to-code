@@ -779,6 +779,7 @@ body,
 .scene-clip-thumbnail.is-selected { border: 2px solid var(--suki-accent, var(--yellow)); box-shadow: 0 0 0 1px rgba(250,204,21,.2); }
 .scene-clip-thumbnail:disabled { cursor: default; }
 .scene-clip-refresh { width: 34px; height: 34px; min-width: 34px; min-height: 34px; margin-left: 2px; }
+.scene-clip-refresh[aria-busy="true"] svg { animation: sakuga-spin .8s linear infinite; }
 .publish-thumbnail-confirm {
   width: fit-content;
   min-height: 40px;
