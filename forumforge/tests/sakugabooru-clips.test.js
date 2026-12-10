@@ -1,6 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateUniqueSakugabooruSuggestions, firstSakugabooruSuggestionAssignments } from '../src/sakugabooru-clips.js';
+import { allocateUniqueSakugabooruSuggestions, firstSakugabooruSuggestionAssignments, stableSakugabooruClipOrder } from '../src/sakugabooru-clips.js';
+import { readSakugabooruSnapshot, saveSakugabooruSnapshot, sakugabooruSnapshotKey } from '../src/sakugabooru-search-storage.js';
+
+test('search snapshots restore the same catalog and proposals for a generation without replacing them with empty state', () => {
+  const values = new Map();
+  const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+  const key = sakugabooruSnapshotKey('generation-42', 'series', 'My Anime');
+  const snapshot = {
+    clips: [{ id: 'clip-1', videoUrl: 'https://example.test/1.mp4', randomOrder: 0.123 }],
+    suggestionsByScene: { '1': [{ id: 'clip-1', videoUrl: 'https://example.test/1.mp4', randomOrder: 0.123 }] },
+    rotatedClipIdsByScene: { '1': ['clip-old'] },
+    suggestionCycleByScene: { '1': 2 },
+    globalSearchCount: 1,
+  };
+
+  saveSakugabooruSnapshot(key, snapshot, storage);
+  assert.deepEqual(readSakugabooruSnapshot(key, storage), snapshot);
+  assert.notEqual(sakugabooruSnapshotKey('generation-43', 'series', 'My Anime'), key);
+});
+
+test('Sakugabooru clip tie-break values are stable across search recovery', () => {
+  const clip = { id: 'sakugabooru-123' };
+  assert.equal(stableSakugabooruClipOrder(clip), stableSakugabooruClipOrder({ ...clip }));
+  assert.equal(stableSakugabooruClipOrder(clip), stableSakugabooruClipOrder({ id: clip.id }));
+});
 
 test('the bulk action selects only the first distinct suggestion for each empty scene', () => {
   const scenes = [

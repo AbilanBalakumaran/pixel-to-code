@@ -8,6 +8,15 @@ const ACTION_GROUPS = [
 
 export const MIN_SAKUGABOORU_DURATION_SECONDS = 10;
 
+export function stableSakugabooruClipOrder(clip = {}) {
+  const key = String(clip.id ?? clip.videoUrl ?? '');
+  let hash = 2166136261;
+  for (let index = 0; index < key.length; index += 1) {
+    hash = Math.imul(hash ^ key.charCodeAt(index), 16777619);
+  }
+  return (hash >>> 0) / 0xffffffff;
+}
+
 const SCENE_THEMES = [
   { words: /\b(sport|sports|football|soccer|basketball|volleyball|baseball|tennis|match|team|teamwork|athlete|athletic|sportif|sportive|équipe|entraînement|entrainement|joueur|joueuse|terrain|course)\b/u, tags: ['sports', 'soccer', 'football', 'basketball', 'volleyball', 'baseball', 'tennis', 'swimming', 'track_and_field', 'athletics', 'sports_anime'] },
   { words: /\b(school|schoollife|school[- ]life|classroom|student|students|teacher|lesson|homework|campus|école|ecole|scolaire|lycée|lycee|collège|college|classe|classes|élève|eleve|élèves|eleves|étudiant|etudiant|étudiants|etudiants|professeur|professeurs|devoirs|cours)\b/u, tags: ['school', 'school_life', 'student', 'students', 'classroom', 'school_uniform', 'school_rooftop', 'desk', 'teacher'] },
