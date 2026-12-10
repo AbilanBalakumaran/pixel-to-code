@@ -300,13 +300,13 @@ function YoutubePublishKit({ kit, videoTitle, onChooseTitle, onCopy, onRetry, th
     <div className="publish-block"><div className="publish-block-heading"><b>Description orientée SEO</b><small>Cliquez dans le champ pour copier la description.</small></div>{kit.description ? <div className="publish-description-copy-area"><textarea className="publish-description" aria-label="Description SEO à copier" readOnly value={kit.description} onClick={() => void copyAndShowBadge('description', () => onCopy(kit.description, 'Description'))} />{copiedItem === 'description' && <span className="publish-copied-badge" role="status">Copié</span>}</div> : <p className="publish-placeholder">La description apparaîtra ici après la génération de la fiche.</p>}</div>
     <div className="publish-block"><div className="publish-block-heading"><b>Tags YouTube <small>· {kit.tags.length} tags · {kit.tags.join(', ').length}/500 caractères</small></b><button type="button" className="publish-copy-button" onClick={() => void copyAndShowBadge('all-tags', () => onCopy(kit.tags.join(', '), 'Tags'))} disabled={!kit.tags.length}>{copiedItem === 'all-tags' ? 'Copié' : 'Tout copier'}</button></div>{kit.tags.length ? <div className="publish-tag-list">{kit.tags.map((tag, index) => <button type="button" className="publish-tag" key={`${tag}-${index}`} onClick={() => void copyAndShowBadge(`tag-${index}`, () => onCopy(tag, 'Tag'))} title="Cliquer pour copier ce tag">{tag}{copiedItem === `tag-${index}` && <span className="publish-copied-badge" role="status">Copié</span>}</button>)}</div> : <p className="publish-placeholder">Les tags apparaîtront ici après la génération de la fiche.</p>}</div>
     {!hideThumbnail && <div className={`publish-block publish-thumbnail-block ${readOnly ? 'history-thumbnail-stable' : ''}`}>
-      {!readOnly && <div className="publish-block-heading"><b>Miniature YouTube · style cinématique</b><small>Touchez une image de phase : elle s’affichera ici. Créez ensuite le PNG à télécharger.</small></div>}
+      {!readOnly && <div className="publish-block-heading"><b>Miniature YouTube · style cinématique</b><small>Touchez une image de phase pour composer automatiquement la miniature.</small></div>}
       {thumbnailUrl ? <img className="publish-thumbnail-preview" loading={readOnly ? 'lazy' : undefined} decoding="async" src={thumbnailUrl} alt={`Miniature YouTube : ${videoTitle}`} /> : !readOnly && thumbnailImages[thumbnailFrameIndex] ? <img className="publish-thumbnail-preview" decoding="async" src={thumbnailImages[thumbnailFrameIndex]} alt={`Image choisie pour la miniature YouTube : ${thumbnailSources?.[thumbnailFrameIndex]?.sceneTitle || videoTitle}`} /> : <div className="publish-thumbnail-placeholder">{readOnly ? 'Miniature non disponible dans cette archive.' : thumbnailBusy ? 'Création de la miniature…' : 'Choisissez une image parmi les phases ci-dessous.'}</div>}
       {!readOnly && (thumbnailCandidates.length ? <div className="publish-frame-choices" aria-label="Images des phases pour la miniature">{thumbnailCandidates.map((candidate, index) => {
         const selected = thumbnailSources?.[0]?.sceneId === candidate.source.sceneId;
         return <button type="button" key={candidate.source.sceneId || index} className={selected ? 'is-selected' : ''} onClick={() => onChoosePhaseImage(candidate)} disabled={thumbnailBusy} aria-label={`Choisir l’image de ${candidate.source.sceneTitle}`} aria-pressed={selected}><img src={candidate.imageUrl} alt="" loading="lazy" decoding="async" /><span>{candidate.source.sceneTitle}</span></button>;
       })}</div> : <p className="publish-placeholder">Aucune image d’aperçu disponible pour les phases. Choisissez un clip Sakugabooru avec une image.</p>)}
-      {!readOnly && thumbnailImages.length > 0 && <button type="button" className="publish-thumbnail-confirm" onClick={onGenerateThumbnail} disabled={thumbnailBusy}>Valider l’image et créer la miniature</button>}
+      {!readOnly && thumbnailImages.length > 0 && <button type="button" className="publish-thumbnail-confirm" onClick={onGenerateThumbnail} disabled={thumbnailBusy}>{thumbnailBusy ? 'Composition en cours…' : thumbnailUrl ? 'Refaire la miniature PNG' : 'Créer la miniature PNG'}</button>}
       {!readOnly && thumbnailSources?.[0] && <div className="publish-thumbnail-source"><span>{thumbnailSources[0].sourceLabel || 'Sakugabooru'} · {thumbnailSources[0].tags?.slice(0, 6).join(', ') || 'tags non disponibles'}</span>{thumbnailSources[0].pageUrl && <a href={thumbnailSources[0].pageUrl} target="_blank" rel="noreferrer">Voir le clip Sakugabooru · droits à vérifier</a>}</div>}
       {!readOnly && <p className="publish-thumbnail-rights">Les images sont extraites des clips source Sakugabooru sélectionnés pour le script. Vérifiez les droits avant toute publication.</p>}
       {thumbnailUrl && <a className="publish-download-button" href={thumbnailUrl} download="forumforge-miniature-youtube.png">Télécharger la miniature PNG</a>}
@@ -697,11 +697,6 @@ function App() {
       setThumbnailBusy(false);
       return undefined;
     }
-    if (!videoTitle.trim()) {
-      setThumbnailFiles({ svgUrl: '', pngUrl: '' });
-      setThumbnailBusy(false);
-      return undefined;
-    }
     let cancelled = false;
     const objectUrls = [];
     setThumbnailBusy(true);
@@ -713,7 +708,7 @@ function App() {
         const selectedPreviewUrl = thumbnailSources[selectedIndex]?.previewUrl;
         const frameDataUrl = selectedPreviewUrl ? await fetchSakugabooruPreviewImage(selectedPreviewUrl) : selectedFrame;
         const titleArea = await chooseYoutubeThumbnailTitleArea(frameDataUrl);
-        const svg = buildYoutubeThumbnailSvg(frameDataUrl, { title: videoTitle, titleArea });
+        const svg = buildYoutubeThumbnailSvg(frameDataUrl, { title: videoTitle.trim() || fallbackVideoTitle(anime.title), titleArea });
         const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
         objectUrls.push(svgUrl);
         if (cancelled) return;
@@ -737,7 +732,10 @@ function App() {
         if (activeGenerationId.current) void saveVideoArchive(`thumbnail:${activeGenerationId.current}`, pngBlob).catch(() => {});
         if (!cancelled) setThumbnailFiles({ svgUrl, pngUrl });
       } catch (error) {
-        if (!cancelled) console.warn('[thumbnail]', error);
+        if (!cancelled) {
+          console.warn('[thumbnail]', error);
+          notify(`Impossible de composer la miniature : ${error.message || 'vérifiez l’image sélectionnée et réessayez.'}`);
+        }
       } finally {
         if (!cancelled) setThumbnailBusy(false);
       }
@@ -747,7 +745,7 @@ function App() {
       cancelled = true;
       objectUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [historyReadOnly, thumbnailFrameIndex, thumbnailGenerationRequest, thumbnailImages, thumbnailSources, videoTitle, videoUrl]);
+  }, [anime.title, historyReadOnly, thumbnailFrameIndex, thumbnailGenerationRequest, thumbnailImages, thumbnailSources, videoTitle, videoUrl]);
 
   useEffect(() => {
     if (!videoUrl) {
@@ -1017,7 +1015,7 @@ function App() {
     setThumbnailImages([candidate.imageUrl]);
     setThumbnailSources([candidate.source]);
     setThumbnailFrameIndex(0);
-    setThumbnailGenerationRequest(0);
+    setThumbnailGenerationRequest((value) => value + 1);
     setThumbnailFiles({ svgUrl: '', pngUrl: '' });
     setThumbnailBusy(false);
   }
