@@ -55,6 +55,18 @@
   background: #444;
   color: #fff;
 }
+
+/* Keep the voice step's heading and copy in the same plain text style as the
+   script-step introduction. */
+.workspace-shell #production-step-voice :is(.kicker, h2, .step-note, .voice-provider-picker, .voice-provider-picker select, .voice-player span) {
+  color: var(--text);
+  font-family: system-ui, sans-serif;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: normal;
+  letter-spacing: normal;
+  text-transform: none;
+}
 .prompt-duration-panel {
   display: grid;
   gap: 12px;
