@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
 import { duplicateSakugabooruSceneIds as getDuplicateSceneIds } from './scene-videos.js';
+import { createBackgroundJob, dispatchBackgroundJob, pollBackgroundJob, readBackgroundJobs, removeBackgroundJob } from './background-jobs.js';
 
 function probeClipDuration(clip, timeoutMs = 5000) {
   return new Promise((resolve) => {
@@ -50,7 +51,7 @@ async function probeClipDurations(clips, concurrency = 6) {
   return durations;
 }
 
-export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, onUseClip, onAutoSelectClips = () => {}, onClearDuplicateClips = () => {}, onSuggestionsChange = () => {}, onSearchRepeat = () => {}, controllerRef, autoSearch = false, disabled = false, onBusyChange = () => {} }) {
+export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, generationId = '', onUseClip, onAutoSelectClips = () => {}, onClearDuplicateClips = () => {}, onSuggestionsChange = () => {}, onSearchRepeat = () => {}, controllerRef, autoSearch = false, disabled = false, onBusyChange = () => {} }) {
   const [clips, setClips] = useState([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -113,6 +114,97 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
     });
   }
 
+  async function finishGlobalSearch(body, epoch, mixedMode, searchCount, jobId) {
+    if (epoch !== searchEpoch.current) return false;
+    if (!body || !Array.isArray(body.clips)) throw new Error(body?.error || 'La réponse Sakugabooru est invalide.');
+    const results = body.clips.map((clip) => ({ ...clip, randomOrder: Math.random() }));
+    const durationCandidates = await runRankingTask('allocate', { scenes, clips: results, options: { limit: 9, allowUnmeasuredDuration: true } });
+    if (epoch !== searchEpoch.current) return false;
+    const probeLimit = Math.min(results.length, Math.max(36, scenes.length * 9));
+    const candidatesByScene = scenes.map((scene) => durationCandidates[String(scene.id)] || []);
+    const candidatesToProbe = [];
+    const probedIds = new Set();
+    for (let rank = 0; candidatesToProbe.length < probeLimit; rank += 1) {
+      let addedInRound = false;
+      for (const sceneCandidates of candidatesByScene) {
+        const clip = sceneCandidates[rank];
+        if (!clip || probedIds.has(String(clip.id))) continue;
+        probedIds.add(String(clip.id));
+        candidatesToProbe.push(clip);
+        addedInRound = true;
+        if (candidatesToProbe.length >= probeLimit) break;
+      }
+      if (!addedInRound) break;
+    }
+    let measuredDurations = new Map();
+    if (candidatesToProbe.length) {
+      setMessage(`Mesure des durées réelles de ${candidatesToProbe.length} extraits pour les rapprocher des phrases…`);
+      measuredDurations = await probeClipDurations(candidatesToProbe);
+    }
+    if (epoch !== searchEpoch.current) return false;
+    const measuredResults = results.map((clip) => {
+      const durationSeconds = measuredDurations.get(String(clip.id));
+      return durationSeconds ? { ...clip, durationSeconds } : clip;
+    });
+    setClips((current) => {
+      const merged = new Map(current.map((clip) => [String(clip.id), clip]));
+      for (const clip of measuredResults) merged.set(String(clip.id), clip);
+      return [...merged.values()];
+    });
+    setRotatedClipIdsByScene((current) => {
+      const next = { ...current };
+      for (const scene of scenes) {
+        const key = String(scene.id);
+        next[key] = [...new Set([...(current[key] || []).map(String), ...(suggestionsByScene[key] || []).map((clip) => String(clip.id))])];
+      }
+      return next;
+    });
+    setSuggestionCycleByScene({});
+    setSuccessfulSearchEpoch(epoch);
+    const nextCount = Math.min(3, searchCount + 1);
+    setGlobalSearchCount(nextCount);
+    try { window.localStorage.setItem(`forumforge-sakugabooru-search-count:${generationId}`, String(nextCount)); } catch {}
+    if (searchCount === 0) firstGlobalSearchPending.current = true;
+    if (searchCount > 0) onSearchRepeat(scenes.map((scene) => String(scene.id)));
+    setMessage(measuredResults.length
+      ? mixedMode
+        ? `${measuredResults.length} extraits trouvés par recherche globale · seuls les clips mesurés d’au moins 10 s sont proposés, avec priorité au thème de chaque phrase · droits non vérifiés.`
+        : `${measuredResults.length} extraits de ${body.anime || anime} · seuls les clips mesurés d’au moins 10 s sont proposés, avec priorité au thème de chaque phrase · droits non vérifiés.`
+      : mixedMode
+        ? 'Aucun extrait mesuré d’au moins 10 s et correspondant au thème des phrases n’a été trouvé dans la recherche globale.'
+        : `Aucun extrait mesuré d’au moins 10 s et correspondant au thème des phrases n’a été trouvé pour ${body.anime || anime}.`);
+    if (jobId) removeBackgroundJob(jobId);
+    return true;
+  }
+
+  async function finishSceneSearch(body, scene, epoch, jobId) {
+    const sceneKey = String(scene.id);
+    if (sceneRefreshEpoch.current[sceneKey] !== epoch) return false;
+    if (!body || !Array.isArray(body.clips)) throw new Error(body?.error || 'La réponse Sakugabooru est invalide.');
+    const results = body.clips.map((clip) => ({ ...clip, randomOrder: Math.random() }));
+    const candidates = await runRankingTask('rank', { clips: results, scene, options: { limit: 36, allowNearDuplicates: true, allowUnmeasuredDuration: true } });
+    const measuredDurations = await probeClipDurations(candidates);
+    if (sceneRefreshEpoch.current[sceneKey] !== epoch) return false;
+    const measuredResults = results.map((clip) => {
+      const durationSeconds = measuredDurations.get(String(clip.id));
+      return durationSeconds ? { ...clip, durationSeconds } : clip;
+    });
+    setClips((current) => {
+      const merged = new Map(current.map((clip) => [String(clip.id), clip]));
+      for (const clip of measuredResults) merged.set(String(clip.id), clip);
+      return [...merged.values()];
+    });
+    setRotatedClipIdsByScene((current) => ({
+      ...current,
+      [sceneKey]: [...new Set([...(current[sceneKey] || []).map(String), ...(suggestionsByScene[sceneKey] || []).map((clip) => String(clip.id))])],
+    }));
+    setSuggestionCycleByScene((current) => ({ ...current, [sceneKey]: 0 }));
+    setSuccessfulSearchEpoch((current) => current + 1);
+    setMessage(candidates.length ? `Plan ${String(scene.id).padStart(2, '0')} actualisé · 3 propositions recalculées avec le catalogue Sakugabooru.` : `Aucun clip pertinent trouvé pour le plan ${String(scene.id).padStart(2, '0')}.`);
+    if (jobId) removeBackgroundJob(jobId);
+    return true;
+  }
+
   useEffect(() => {
     searchEpoch.current += 1;
     setClips([]);
@@ -123,16 +215,65 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
     setSuggestionCycleByScene({});
     setSceneRefreshing({});
     setSuccessfulSearchEpoch(0);
-    setGlobalSearchCount(0);
+    try { setGlobalSearchCount(Math.min(3, Math.max(0, Number(window.localStorage.getItem(`forumforge-sakugabooru-search-count:${generationId}`)) || 0))); } catch { setGlobalSearchCount(0); }
     sceneRefreshEpoch.current = {};
     autoAssignedSearchEpoch.current = 0;
     firstGlobalSearchPending.current = false;
     onBusyChange(false);
     return () => {
       searchEpoch.current += 1;
+      sceneRefreshEpoch.current = {};
       onBusyChange(false);
     };
-  }, [anime, mode, onBusyChange]);
+  }, [anime, generationId, mode, onBusyChange]);
+
+  useEffect(() => {
+    const pending = readBackgroundJobs().filter((job) => job.kind === 'rush-search' && job.metadata?.scope === generationId);
+    if (!pending.length) return undefined;
+    let cancelled = false;
+    const epoch = ++searchEpoch.current;
+    setBusy(true);
+    onBusyChange(true);
+    setMessage('Reprise de la recherche Sakugabooru en arrière-plan…');
+    const recover = async () => {
+      let currentJobId = '';
+      try {
+        for (const saved of pending) {
+          currentJobId = saved.id;
+          let job = saved;
+          if (['queued', 'dispatching'].includes(job.status)) job = await dispatchBackgroundJob(job);
+          const body = await pollBackgroundJob(job);
+          if (cancelled || epoch !== searchEpoch.current) return;
+          if (saved.metadata?.mode === 'scene') {
+            const scene = scenes.find((item) => String(item.id) === String(saved.metadata?.scene?.id));
+            if (!scene) { removeBackgroundJob(saved.id); continue; }
+            const sceneKey = String(scene.id);
+            const sceneEpoch = (sceneRefreshEpoch.current[sceneKey] || 0) + 1;
+            sceneRefreshEpoch.current[sceneKey] = sceneEpoch;
+            setSceneRefreshing((current) => ({ ...current, [sceneKey]: true }));
+            await finishSceneSearch(body, scene, sceneEpoch, saved.id);
+            setSceneRefreshing((current) => ({ ...current, [sceneKey]: false }));
+          } else {
+            const mixedMode = saved.metadata?.mode === 'mixed';
+            await finishGlobalSearch(body, epoch, mixedMode, Number(saved.metadata?.searchCount) || 0, saved.id);
+          }
+        }
+      } catch (searchError) {
+        if (!cancelled) {
+          if (searchError?.taskFailed && currentJobId) removeBackgroundJob(currentJobId);
+          setMessage('');
+          setError(searchError.message || 'La reprise de la recherche Sakugabooru a échoué.');
+        }
+      } finally {
+        if (!cancelled && epoch === searchEpoch.current) {
+          setBusy(false);
+          onBusyChange(false);
+        }
+      }
+    };
+    void recover();
+    return () => { cancelled = true; };
+  }, [generationId, mode, anime, onBusyChange]);
 
   async function search() {
     const mixedMode = mode === 'mixed';
@@ -146,68 +287,16 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
     onBusyChange(true);
     setError('');
     setMessage(mixedMode ? 'Recherche de clips calmes dans plusieurs séries d’anime…' : `Recherche de vidéos calmes de ${anime}…`);
+    let job;
     try {
       const params = new URLSearchParams(mixedMode ? { mode: 'mixed', all: '1', refresh: '1' } : { anime: String(anime || '').trim(), refresh: '1' });
-      const response = await fetch(`/api/anime-clips?${params}`);
-      const body = await response.json().catch(() => ({}));
+      job = await createBackgroundJob('rush-search', { query: Object.fromEntries(params.entries()) }, { scope: generationId, mode: mixedMode ? 'mixed' : 'series', searchCount: globalSearchCount });
+      const body = await pollBackgroundJob(job);
       if (epoch !== searchEpoch.current) return;
-      if (!response.ok) throw new Error(body.error || `Recherche impossible (${response.status}).`);
-      const results = (Array.isArray(body.clips) ? body.clips : []).map((clip) => ({ ...clip, randomOrder: Math.random() }));
-      const durationCandidates = await runRankingTask('allocate', { scenes, clips: results, options: { limit: 9, allowUnmeasuredDuration: true } });
-      if (epoch !== searchEpoch.current) return;
-      const probeLimit = Math.min(results.length, Math.max(36, scenes.length * 9));
-      const candidatesByScene = scenes.map((scene) => durationCandidates[String(scene.id)] || []);
-      const candidatesToProbe = [];
-      const probedIds = new Set();
-      for (let rank = 0; candidatesToProbe.length < probeLimit; rank += 1) {
-        let addedInRound = false;
-        for (const sceneCandidates of candidatesByScene) {
-          const clip = sceneCandidates[rank];
-          if (!clip || probedIds.has(String(clip.id))) continue;
-          probedIds.add(String(clip.id));
-          candidatesToProbe.push(clip);
-          addedInRound = true;
-          if (candidatesToProbe.length >= probeLimit) break;
-        }
-        if (!addedInRound) break;
-      }
-      let measuredDurations = new Map();
-      if (candidatesToProbe.length) {
-        setMessage(`Mesure des durées réelles de ${candidatesToProbe.length} extraits pour les rapprocher des phrases…`);
-        measuredDurations = await probeClipDurations(candidatesToProbe);
-      }
-      if (epoch !== searchEpoch.current) return;
-      const measuredResults = results.map((clip) => {
-        const durationSeconds = measuredDurations.get(String(clip.id));
-        return durationSeconds ? { ...clip, durationSeconds } : clip;
-      });
-      setClips((current) => {
-        const merged = new Map(current.map((clip) => [String(clip.id), clip]));
-        for (const clip of measuredResults) merged.set(String(clip.id), clip);
-        return [...merged.values()];
-      });
-      setRotatedClipIdsByScene((current) => {
-        const next = { ...current };
-        for (const scene of scenes) {
-          const key = String(scene.id);
-          next[key] = [...new Set([...(current[key] || []).map(String), ...(suggestionsByScene[key] || []).map((clip) => String(clip.id))])];
-        }
-        return next;
-      });
-      setSuggestionCycleByScene({});
-      setSuccessfulSearchEpoch(epoch);
-      setGlobalSearchCount((current) => Math.min(3, current + 1));
-      if (globalSearchCount === 0) firstGlobalSearchPending.current = true;
-      if (globalSearchCount > 0) onSearchRepeat(scenes.map((scene) => String(scene.id)));
-      setMessage(measuredResults.length
-        ? mixedMode
-          ? `${measuredResults.length} extraits trouvés par recherche globale · seuls les clips mesurés d’au moins 10 s sont proposés, avec priorité au thème de chaque phrase · droits non vérifiés.`
-          : `${measuredResults.length} extraits de ${body.anime || anime} · seuls les clips mesurés d’au moins 10 s sont proposés, avec priorité au thème de chaque phrase · droits non vérifiés.`
-        : mixedMode
-          ? 'Aucun extrait mesuré d’au moins 10 s et correspondant au thème des phrases n’a été trouvé dans la recherche globale.'
-          : `Aucun extrait mesuré d’au moins 10 s et correspondant au thème des phrases n’a été trouvé pour ${body.anime || anime}.`);
+      await finishGlobalSearch(body, epoch, mixedMode, globalSearchCount, job.id);
     } catch (searchError) {
       if (epoch !== searchEpoch.current) return;
+      if (searchError?.taskFailed && job?.id) removeBackgroundJob(job.id);
       setMessage('');
       setError(searchError.message || 'La recherche Sakugabooru a échoué.');
     } finally {
@@ -226,34 +315,22 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
     onBusyChange(true);
     setError('');
     setMessage(`Recherche de 3 nouvelles propositions pour le plan ${String(scene.id).padStart(2, '0')}…`);
+    let job;
     try {
       const params = new URLSearchParams({ mode: 'mixed', all: '1', refresh: sceneKey });
-      const response = await fetch(`/api/anime-clips?${params}`);
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || `Recherche impossible (${response.status}).`);
-      if (sceneRefreshEpoch.current[sceneKey] !== epoch) return;
-      const results = (Array.isArray(body.clips) ? body.clips : []).map((clip) => ({ ...clip, randomOrder: Math.random() }));
-      const candidates = await runRankingTask('rank', { clips: results, scene, options: { limit: 36, allowNearDuplicates: true, allowUnmeasuredDuration: true } });
-      const measuredDurations = await probeClipDurations(candidates);
-      if (sceneRefreshEpoch.current[sceneKey] !== epoch) return;
-      const measuredResults = results.map((clip) => {
-        const durationSeconds = measuredDurations.get(String(clip.id));
-        return durationSeconds ? { ...clip, durationSeconds } : clip;
+      job = await createBackgroundJob('rush-search', { query: Object.fromEntries(params.entries()) }, {
+        scope: generationId,
+        mode: 'scene',
+        scene: { id: scene.id, narration: scene.narration, title: scene.title, description: scene.description, tag: scene.tag },
       });
-      setClips((current) => {
-        const merged = new Map(current.map((clip) => [String(clip.id), clip]));
-        for (const clip of measuredResults) merged.set(String(clip.id), clip);
-        return [...merged.values()];
-      });
-      setRotatedClipIdsByScene((current) => ({
-        ...current,
-        [sceneKey]: [...new Set([...(current[sceneKey] || []).map(String), ...(suggestionsByScene[sceneKey] || []).map((clip) => String(clip.id))])],
-      }));
-      setSuggestionCycleByScene((current) => ({ ...current, [sceneKey]: 0 }));
-      setSuccessfulSearchEpoch((current) => current + 1);
-      setMessage(candidates.length ? `Plan ${String(scene.id).padStart(2, '0')} actualisé · 3 propositions recalculées avec le catalogue Sakugabooru.` : `Aucun clip pertinent trouvé pour le plan ${String(scene.id).padStart(2, '0')}.`);
+      const body = await pollBackgroundJob(job);
+      if (sceneRefreshEpoch.current[sceneKey] !== epoch) return;
+      await finishSceneSearch(body, scene, epoch, job.id);
     } catch (searchError) {
-      if (sceneRefreshEpoch.current[sceneKey] === epoch) setError(searchError.message || 'La recherche individuelle a échoué.');
+      if (sceneRefreshEpoch.current[sceneKey] === epoch) {
+        if (searchError?.taskFailed && job?.id) removeBackgroundJob(job.id);
+        setError(searchError.message || 'La recherche individuelle a échoué.');
+      }
     } finally {
       if (sceneRefreshEpoch.current[sceneKey] === epoch) {
         setSceneRefreshing((current) => ({ ...current, [sceneKey]: false }));

@@ -1,0 +1,85 @@
+name: ForumForge background generation
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: R2-backed task identifier
+        required: true
+        type: string
+jobs:
+  run-background-task:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      JOB_ID: ${{ inputs.job_id }}
+      APP_URL: ${{ secrets.FORUMFORGE_APP_URL }}
+      CALLBACK_SECRET: ${{ secrets.FORUMFORGE_CALLBACK_SECRET }}
+    steps:
+      - name: Load the private task from ForumForge
+        id: task
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$APP_URL" && test -n "$CALLBACK_SECRET" && test -n "$JOB_ID"
+          echo "::add-mask::$CALLBACK_SECRET"
+          APP_URL="${APP_URL%/}"
+          echo "APP_URL=$APP_URL" >> "$GITHUB_ENV"
+          curl --fail --silent --show-error --retry 3 \
+            -H "X-Render-Callback: $CALLBACK_SECRET" \
+            "$APP_URL/api/background-jobs/$JOB_ID/input" -o task.json
+          kind=$(jq -er '.kind | select(. == "script" or . == "rush-search")' task.json)
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+      - name: Run the requested task while the phone is offline
+        id: execute
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ steps.task.outputs.kind }}" in
+            script)
+              jq -ce '.payload.request' task.json > request.json
+              set +e
+              http_status=$(curl --silent --show-error --connect-timeout 15 --max-time 780 \
+                -H 'Content-Type: application/json' \
+                -X POST --data-binary @request.json \
+                -o response.json -w '%{http_code}' \
+                "$APP_URL/api/analyze")
+              curl_exit=$?
+              set -e
+              ;;
+            rush-search)
+              query=$(jq -er '.payload.query | to_entries | map("\(.key)=\(.value|tostring|@uri)") | join("&")' task.json)
+              set +e
+              http_status=$(curl --silent --show-error --connect-timeout 15 --max-time 780 \
+                -o response.json -w '%{http_code}' \
+                "$APP_URL/api/anime-clips?$query")
+              curl_exit=$?
+              set -e
+              ;;
+          esac
+          if [ "$curl_exit" -eq 0 ] && [[ "$http_status" =~ ^2[0-9][0-9]$ ]] && jq -e . response.json >/dev/null 2>&1; then
+            jq -n --slurpfile result response.json '{status:"completed",result:$result[0]}' > callback.json
+          else
+            api_error=$(jq -r '.error // .detail // empty' response.json 2>/dev/null || true)
+            if [ -z "$api_error" ]; then api_error="La tâche a échoué (HTTP ${http_status:-000}, curl ${curl_exit:-1})."; fi
+            jq -n --arg error "$api_error" '{status:"failed",error:$error}' > callback.json
+          fi
+          curl --fail --silent --show-error --retry 3 -X POST \
+            -H "X-Render-Callback: $CALLBACK_SECRET" \
+            -H 'Content-Type: application/json' \
+            --data-binary @callback.json \
+            "$APP_URL/api/background-jobs/$JOB_ID/result"
+      - name: Mark the task failed if the runner stops unexpectedly
+        if: failure()
+        shell: bash
+        run: |
+          if [ -n "${APP_URL:-}" ] && [ -n "${CALLBACK_SECRET:-}" ] && [ -n "${JOB_ID:-}" ]; then
+            echo "::add-mask::$CALLBACK_SECRET"
+            jq -n '{status:"failed",error:"Le runner gratuit s’est interrompu avant la fin de la tâche."}' > callback-failed.json
+            curl --silent --show-error --max-time 15 -X POST \
+              -H "X-Render-Callback: $CALLBACK_SECRET" \
+              -H 'Content-Type: application/json' \
+              --data-binary @callback-failed.json \
+              "${APP_URL%/}/api/background-jobs/$JOB_ID/result" || true
+          fi

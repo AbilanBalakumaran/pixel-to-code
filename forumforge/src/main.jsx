@@ -27,6 +27,7 @@ import { effectiveMusicVolume, effectiveVoiceProvider, isPhilosophyProject, PHIL
 import { prepareBackgroundMusic } from './background-music.js';
 import { createLocalRenderClock } from './local-render-visibility.js';
 import { disableProjectPush, enableProjectPush, readPushSettings, updateProjectPushPreferences } from './push-notifications.js';
+import { createBackgroundJob, dispatchBackgroundJob, pollBackgroundJob, readBackgroundJobs, removeBackgroundJob } from './background-jobs.js';
 
 const VIDEO_DURATION_OPTIONS = [20, 30, 45, 60, 90, 120, 180, 240, 300];
 const VOICE_PROVIDER_OPTIONS = [
@@ -825,6 +826,70 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (!hydrated) return undefined;
+    const pending = readBackgroundJobs().filter((job) => job.kind === 'script');
+    if (!pending.length) return undefined;
+    let cancelled = false;
+    setBusy(true, 'Reprise de la génération');
+    const recover = async () => {
+      let currentJobId = '';
+      try {
+        for (const saved of pending) {
+          currentJobId = saved.id;
+          let job = saved;
+          if (['queued', 'dispatching'].includes(job.status)) job = await dispatchBackgroundJob(job);
+          const result = await pollBackgroundJob(job);
+          if (cancelled) return;
+          const generatedScript = cleanNarration(result?.analysis?.script || '');
+          if (!generatedScript) {
+            removeBackgroundJob(saved.id);
+            throw new Error('Le runner a terminé sans renvoyer de narration exploitable.');
+          }
+          const expectedParent = String(saved.metadata?.parentGenerationId || '');
+          const projectIsCurrent = (expectedParent && activeGenerationId.current === expectedParent) || (!expectedParent && !activeGenerationId.current);
+          if (saved.metadata?.flow === 'source-analysis') {
+            if (projectIsCurrent) {
+              setAnalysis(result.analysis || DEMO_ANALYSIS);
+              editScript(generatedScript);
+              updateProviderState(result);
+              setTab('analysis');
+              setStage('analyze');
+              notify('Analyse éditoriale terminée en arrière-plan · résultat récupéré.');
+            }
+          } else {
+            const entry = { ...(saved.metadata?.entry || {}), angle: result.analysis?.angle || '', script: generatedScript, suggestedTitle: result.analysis?.suggestedTitle || saved.metadata?.entry?.suggestedTitle || 'ForumForge' };
+            setGenerationHistory((current) => [entry, ...current.filter((item) => item.id !== entry.id)].slice(0, 15));
+            if (projectIsCurrent) {
+              activeGenerationId.current = entry.id;
+              setAnalysis(result.analysis || DEMO_ANALYSIS);
+              editScript(generatedScript);
+              setScriptReady(true);
+              setSelectedIds(new Set(saved.metadata?.selectedIds || []));
+              setArticleContext(saved.metadata?.articleContext || '');
+              setArticleImages([]);
+              setEditorialTheme(saved.metadata?.editorialTheme || '');
+              setContentMode(saved.metadata?.contentMode || 'general');
+              setTargetDurationSeconds(Number(entry.durationSeconds) || 60);
+              setSourceSearchStarted(true);
+            }
+            notify('Script terminé en arrière-plan · résultat récupéré dans le projet.');
+          }
+          removeBackgroundJob(saved.id);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          if (error?.taskFailed && currentJobId) removeBackgroundJob(currentJobId);
+          notify(`Reprise de la génération impossible : ${error.message || 'réessayez.'}`);
+        }
+      } finally {
+        if (!cancelled) setBusy(false);
+      }
+    };
+    void recover();
+    return () => { cancelled = true; };
+  }, [hydrated]);
+
+  useEffect(() => {
     const saved = asyncRenderJob;
     if (!saved?.id || !saved?.token) return undefined;
     let stopped = false;
@@ -1419,6 +1484,15 @@ function App() {
     if (data?.mode === 'gemini') setProviders((current) => ({ ...current, gemini: true }));
   }
 
+  async function runBackgroundScript(requestBody, metadata = {}) {
+    const job = await createBackgroundJob('script', { request: requestBody }, {
+      ...metadata,
+      parentGenerationId: activeGenerationId.current || '',
+    });
+    const result = await pollBackgroundJob(job);
+    return { job, result };
+  }
+
   async function collectSources() {
     setBusy(true, 'Recherche des sources');
     notify('Collecte en cours · lecture des articles en ligne');
@@ -1447,12 +1521,13 @@ function App() {
 
   async function analyzeSources() {
     if (!selectedSources.length) return notify('Sélectionnez au moins une source pour raisonner');
+    const epoch = imageEpoch.current;
     setBusy(true, 'Analyse des sources');
     notify('Analyse éditoriale · extraction des tensions et raisonnements');
     try {
-      const response = await fetch('/api/analyze', { method: 'POST', signal: AbortSignal.timeout(200_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: selectedSources, anime: anime.title.trim(), durationSeconds: targetDurationSeconds }) });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error([data.error, data.detail].filter(Boolean).join(' — ') || `Erreur d’analyse (${response.status}).`);
+      const { job, result: data } = await runBackgroundScript({ sources: selectedSources, anime: anime.title.trim(), durationSeconds: targetDurationSeconds }, { flow: 'source-analysis' });
+      if (epoch !== imageEpoch.current) return;
+      removeBackgroundJob(job.id);
       setAnalysis(data.analysis || DEMO_ANALYSIS);
       editScript(cleanNarration(data.analysis?.script || DEMO_ANALYSIS.script));
       updateProviderState(data);
@@ -2565,35 +2640,37 @@ function App() {
     if (!source) return notify('Choisissez une réflexion pour générer le script.');
     setEditorialTheme('');
     setBusy(true, 'Génération du script');
+    const generatedAnime = 'Anime mixte';
+    const entryBase = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      createdAt: new Date().toISOString(),
+      anime: generatedAnime,
+      contentMode: 'general',
+      editorialTheme: '',
+      query,
+      sourceTitle: source.title,
+      sourceUrl: source.url,
+      suggestedTitle: fallbackVideoTitle(generatedAnime),
+      durationSeconds,
+    };
     try {
-      const analysisResponse = await fetch('/api/analyze', { method: 'POST', signal: AbortSignal.timeout(200_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: [source], prompt: promptText, anime: '', contentMode: 'general', durationSeconds }) });
-      if (!analysisResponse.ok) {
-        const failure = await analysisResponse.json().catch(() => ({}));
-        throw new Error(failure.detail ? `${failure.error || 'Analyse de l’article impossible'} (${failure.detail})` : (failure.error || 'Analyse de l’article impossible'));
-      }
-      const result = await analysisResponse.json();
+      const { job, result } = await runBackgroundScript({ sources: [source], prompt: promptText, anime: '', contentMode: 'general', durationSeconds }, {
+        flow: 'script', entry: entryBase, selectedIds: [source.id], articleContext: `${source.title || ''}\n${source.excerpt || ''}`.trim(),
+      });
       if (epoch !== imageEpoch.current) return;
+      removeBackgroundJob(job.id);
       setSelectedIds(new Set([source.id]));
       setAnalysis(result.analysis || DEMO_ANALYSIS);
       const generatedScript = cleanNarration(result.analysis?.script || DEMO_ANALYSIS.script);
       editScript(generatedScript);
-      const generatedAnime = 'Anime mixte';
       setArticleImages([]);
       setArticleContext(`${source.title || ''}\n${source.excerpt || ''}`.trim());
       setScriptReady(true);
       const entry = {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        createdAt: new Date().toISOString(),
-        anime: generatedAnime,
-        contentMode: 'general',
-        editorialTheme: '',
-        query,
-        sourceTitle: source.title,
-        sourceUrl: source.url,
+        ...entryBase,
         angle: result.analysis?.angle || '',
         script: generatedScript,
         suggestedTitle: result.analysis?.suggestedTitle || fallbackVideoTitle(generatedAnime),
-        durationSeconds,
       };
       activeGenerationId.current = entry.id;
       setGenerationHistory((current) => [entry, ...current].slice(0, 15));
@@ -2617,15 +2694,26 @@ function App() {
     setArticleContext('');
     setBusy(true, 'Génération du script');
     notify('Génération d’une réflexion originale · constat, cause, principe, méthode, limites et défi final');
+    const generatedAnime = isGeneralMode ? 'Anime mixte' : anime.title.trim();
+    const entryBase = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      createdAt: new Date().toISOString(),
+      anime: generatedAnime,
+      contentMode,
+      query: `${generatedAnime} — ${selectedTheme.title}`,
+      sourceTitle: '',
+      sourceUrl: '',
+      editorialTheme: selectedTheme.id,
+      editorialThemeTitle: selectedTheme.title,
+      suggestedTitle: fallbackVideoTitle(isGeneralMode ? 'anime' : anime.title),
+      durationSeconds,
+    };
     try {
-      const response = await fetch('/api/analyze', {
-        method: 'POST', signal: AbortSignal.timeout(200_000),
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sources: [], prompt: promptText, anime: isGeneralMode ? '' : anime.title.trim(), contentMode, editorialTheme: selectedTheme.id, durationSeconds }),
+      const { job, result } = await runBackgroundScript({ sources: [], prompt: promptText, anime: isGeneralMode ? '' : anime.title.trim(), contentMode, editorialTheme: selectedTheme.id, durationSeconds }, {
+        flow: 'script', entry: entryBase, selectedIds: [], articleContext: '', editorialTheme: selectedTheme.id, contentMode,
       });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error([result.error, result.detail].filter(Boolean).join(' — ') || `Erreur de génération (${response.status}).`);
       if (epoch !== imageEpoch.current) return;
+      removeBackgroundJob(job.id);
       const generatedScript = cleanNarration(result.analysis?.script || '');
       if (!generatedScript) throw new Error('Le fournisseur IA n’a pas renvoyé de narration exploitable.');
       setSelectedIds(new Set());
@@ -2634,19 +2722,10 @@ function App() {
       setScriptReady(true);
       setSourceSearchStarted(true);
       const entry = {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        createdAt: new Date().toISOString(),
-        anime: isGeneralMode ? 'Anime mixte' : anime.title.trim(),
-        contentMode,
-        query: `${isGeneralMode ? 'Anime mixte' : anime.title.trim()} — ${selectedTheme.title}`,
-        sourceTitle: '',
-        sourceUrl: '',
-        editorialTheme: selectedTheme.id,
-        editorialThemeTitle: selectedTheme.title,
+        ...entryBase,
         angle: result.analysis?.angle || '',
         script: generatedScript,
         suggestedTitle: result.analysis?.suggestedTitle || fallbackVideoTitle(isGeneralMode ? 'anime' : anime.title),
-        durationSeconds,
       };
       activeGenerationId.current = entry.id;
       setGenerationHistory((current) => [entry, ...current].slice(0, 15));
@@ -2668,35 +2747,36 @@ function App() {
     setArticleImages([]);
     setArticleContext('');
     setBusy(true, 'Génération du script');
+    const generatedAnime = 'Anime mixte';
+    const entryBase = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      createdAt: new Date().toISOString(),
+      anime: generatedAnime,
+      contentMode: 'general',
+      editorialTheme: '',
+      query: `${generatedAnime} — ${String(promptText).trim().slice(0, 120)}`,
+      sourceTitle: String(promptText).trim().slice(0, 160),
+      sourceUrl: '',
+      suggestedTitle: fallbackVideoTitle(generatedAnime),
+      durationSeconds,
+    };
     try {
-      const response = await fetch('/api/analyze', {
-        method: 'POST', signal: AbortSignal.timeout(200_000),
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sources: [], prompt: promptText, anime: '', contentMode: 'general', durationSeconds }),
+      const { job, result } = await runBackgroundScript({ sources: [], prompt: promptText, anime: '', contentMode: 'general', durationSeconds }, {
+        flow: 'script', entry: entryBase, selectedIds: [], articleContext: '', editorialTheme: '', contentMode: 'general',
       });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error([result.error, result.detail].filter(Boolean).join(' — ') || `Erreur de génération (${response.status}).`);
       if (epoch !== imageEpoch.current) return;
+      removeBackgroundJob(job.id);
       const generatedScript = cleanNarration(result.analysis?.script || '');
       if (!generatedScript) throw new Error('Le fournisseur IA n’a pas renvoyé de narration exploitable.');
       setAnalysis(result.analysis);
       editScript(generatedScript);
       setScriptReady(true);
       setSourceSearchStarted(true);
-      const generatedAnime = 'Anime mixte';
       const entry = {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        createdAt: new Date().toISOString(),
-        anime: generatedAnime,
-        contentMode: 'general',
-        editorialTheme: '',
-        query: `${generatedAnime} — ${String(promptText).trim().slice(0, 120)}`,
-        sourceTitle: String(promptText).trim().slice(0, 160),
-        sourceUrl: '',
+        ...entryBase,
         angle: result.analysis?.angle || '',
         script: generatedScript,
         suggestedTitle: result.analysis?.suggestedTitle || fallbackVideoTitle(generatedAnime),
-        durationSeconds,
       };
       activeGenerationId.current = entry.id;
       setGenerationHistory((current) => [entry, ...current].slice(0, 15));
@@ -2865,7 +2945,7 @@ function App() {
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>
           <span className="kicker">EXTRAITS VIDÉO</span><h2>Un clip muet par phrase</h2>
           <div className="image-search-bar video-only-status" role="status"><span>{scenes.filter((scene) => scene.videoUrl).length}/{scenes.length} clips vidéo prêts · aucun rendu image</span></div>
-          <SakugabooruClipSearch key={`${contentMode}:${anime.title}`} anime={isGeneralMode ? '' : anime.title} mode={isGeneralMode ? 'mixed' : 'series'} scenes={scenes} onUseClip={useSakugabooruClip} onAutoSelectClips={autoSelectSakugabooruClips} onClearDuplicateClips={clearRepeatedSakugabooruClips} onSuggestionsChange={updateSakugabooruSuggestions} onSearchRepeat={(sceneIds) => setExpandedSakugabooruScenes((current) => ({ ...current, ...Object.fromEntries(sceneIds.map((sceneId) => [sceneId, true])) }))} controllerRef={sakugabooruRefreshRef} autoSearch={false} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
+          <SakugabooruClipSearch key={`${contentMode}:${anime.title}:${activeGenerationId.current}`} generationId={activeGenerationId.current} anime={isGeneralMode ? '' : anime.title} mode={isGeneralMode ? 'mixed' : 'series'} scenes={scenes} onUseClip={useSakugabooruClip} onAutoSelectClips={autoSelectSakugabooruClips} onClearDuplicateClips={clearRepeatedSakugabooruClips} onSuggestionsChange={updateSakugabooruSuggestions} onSearchRepeat={(sceneIds) => setExpandedSakugabooruScenes((current) => ({ ...current, ...Object.fromEntries(sceneIds.map((sceneId) => [sceneId, true])) }))} controllerRef={sakugabooruRefreshRef} autoSearch={false} disabled={busy || renderingVideo} onBusyChange={setClipSearchBusy} />
           <div className="visual-grid">{scenes.map((scene) => {
             const loading = false;
             const sceneTitle = String(scene.title || '').replace(/^\s*(?:phase|phrase)\s+\d+\s*[:—–-]?\s*/iu, '').trim();
