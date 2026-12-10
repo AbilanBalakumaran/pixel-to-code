@@ -992,19 +992,24 @@ function App() {
     const candidates = rankSakugabooruThumbnailScenes(scenes, topic, 5);
     void (async () => {
       try {
-        const results = await Promise.allSettled(candidates.map(async ({ scene, matchedTags }) => ({
-          frame: await extractSakugabooruFrame(scene.videoUrl),
-          source: {
-            sceneId: String(scene.id),
-            sceneTitle: String(scene.title || scene.narration || `Scène ${scene.id}`).slice(0, 70),
-            pageUrl: String(scene.videoPageUrl || ''),
-            sourceLabel: 'Sakugabooru',
-            tags: matchedTags.length ? matchedTags : (scene.videoTags || []).slice(0, 6),
-          },
-        })));
-        let images = results.filter((result) => result.status === 'fulfilled').map((result) => result.value);
+        let images = [];
+        for (const { scene, matchedTags } of candidates.slice(0, 2)) {
+          try {
+            const frame = await extractSakugabooruFrame(scene.videoUrl);
+            images.push({
+              frame,
+              source: {
+                sceneId: String(scene.id),
+                sceneTitle: String(scene.title || scene.narration || `Scène ${scene.id}`).slice(0, 70),
+                pageUrl: String(scene.videoPageUrl || ''),
+                sourceLabel: 'Sakugabooru',
+                tags: matchedTags.length ? matchedTags : (scene.videoTags || []).slice(0, 6),
+              },
+            });
+          } catch { /* Une frame indisponible ne bloque pas l’affichage du rendu. */ }
+        }
         if (!images.length) {
-          const fallbackFrames = await extractVideoFrames(blob);
+          const fallbackFrames = await extractVideoFrames(blob, { count: 1 });
           images = fallbackFrames.map((frame, index) => ({
             frame,
             source: { sceneId: `render-${index}`, sceneTitle: `Image ${index + 1} du rendu final`, sourceLabel: 'Rendu final · repli', pageUrl: '', tags: [] },
