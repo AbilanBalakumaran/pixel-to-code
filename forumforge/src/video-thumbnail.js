@@ -92,7 +92,7 @@ function hasBlackBars(data, width, height) {
 }
 
 function thumbnailTitleLayout(title, measure = (text, fontSize) => text.length * fontSize * 0.54) {
-  const titleText = String(title || 'Your Moment Is Here').trim().slice(0, 200) || 'Your Moment Is Here';
+  const titleText = (String(title || 'Your Moment Is Here').trim().slice(0, 200) || 'Your Moment Is Here').toLowerCase();
   const words = titleText.split(/\s+/).filter(Boolean);
   if (words.length > 4) throw new RangeError('L’accroche de miniature doit être reformulée en quatre mots maximum.');
   for (let fontSize = 88; fontSize >= 46; fontSize -= 2) {

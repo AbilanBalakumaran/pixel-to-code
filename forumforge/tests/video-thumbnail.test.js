@@ -9,7 +9,8 @@ test('YouTube thumbnail uses a full-bleed image and centered white serif title o
   assert.match(svg, /width="1280" height="720"/);
   assert.match(svg, /preserveAspectRatio="xMidYMid slice"/);
   assert.match(svg, /Georgia/);
-  assert.match(svg, /Your Moment Is Here/);
+  assert.match(svg, /your moment is here/);
+  assert.doesNotMatch(svg, /Your Moment Is Here/);
   assert.match(svg, /x="640" y="360"/);
   assert.match(svg, /font-weight:400/);
   assert.match(svg, /text-anchor:middle/);
@@ -30,10 +31,11 @@ test('final thumbnail canvas draws the loaded image before a centered title, wit
   const result = drawYoutubeThumbnailCanvas(context, sourceImage, { title: 'A Real Story' });
   const imageDrawIndex = operations.findIndex(([name]) => name === 'drawImage');
   const textDrawIndex = operations.findIndex(([name]) => name === 'fillText');
-  assert.deepEqual(result, { width: 1280, height: 720, titleAlignment: 'center', fontSize: 88, lines: ['A Real Story'] });
+  assert.deepEqual(result, { width: 1280, height: 720, titleAlignment: 'center', fontSize: 88, lines: ['a real story'] });
   assert.ok(imageDrawIndex >= 0 && textDrawIndex > imageDrawIndex);
   assert.equal(operations[imageDrawIndex][1], sourceImage);
   assert.equal(operations.filter(([name]) => name === 'fillRect').length, 1, 'only the pre-image canvas clear/background fill is drawn');
+  assert.equal(operations[textDrawIndex][1], 'a real story', 'all visible title letters are lowercase');
   assert.equal(operations[textDrawIndex][2], 640, 'title is centered horizontally');
   assert.equal(operations[textDrawIndex][3], 360, 'single-line title is centered vertically');
   assert.throws(() => drawYoutubeThumbnailCanvas(context, { naturalWidth: 0, naturalHeight: 0 }, { title: 'Missing image' }), /source.*pas chargée/i);
