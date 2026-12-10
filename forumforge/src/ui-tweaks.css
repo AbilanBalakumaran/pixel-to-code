@@ -843,24 +843,6 @@ body,
   white-space: nowrap;
 }
 #root .voice-player audio { display: none; }
-#root .render-completion-notice {
-  position: fixed;
-  z-index: 80;
-  top: calc(env(safe-area-inset-top, 0px) + 12px);
-  left: 50%;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  max-width: calc(100vw - 24px);
-  padding: 10px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--app-radius);
-  background: var(--panel, #171717);
-  color: var(--text);
-  box-shadow: 0 8px 30px #0005;
-  transform: translateX(-50%);
-}
-#root .render-completion-notice button { white-space: nowrap; }
 #root .settings-info-steps { display: grid; gap: 14px; padding-left: 24px; }
 #root .settings-info-steps li { padding-left: 4px; color: var(--text); }
 #root .settings-info-steps li strong,

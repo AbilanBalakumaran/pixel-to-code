@@ -179,9 +179,8 @@ function Icon({ name, size = 18 }) {
   return <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name] || paths.plus}</svg>;
 }
 
-function AppNavigation({ view, onNavigate, renderNotice = null }) {
+function AppNavigation({ view, onNavigate }) {
   return <>
-    {renderNotice}
     <aside className="app-sidebar" aria-label="Navigation principale">
       <button type="button" className="app-brand" onClick={() => onNavigate('studio')} aria-label="FormPage, aller au studio">
         <img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><span className="app-brand-name">FormPage</span>
@@ -2823,19 +2822,17 @@ function App() {
     return void makeThematicScript(pendingPrompt.theme, promptDraft, durationSeconds);
   }
   const currentGeneration = generationHistory.find((entry) => entry.id === activeGenerationId.current);
-  const hasCompletedRender = Boolean(videoUrl && imagesValidated);
-  const renderCompletionNotice = view !== 'studio' && hasCompletedRender ? <div className="render-completion-notice" role="status"><span>Votre vidéo est prête.</span><button type="button" onClick={() => { setHistoryProjectOpen(false); setHistoryReadOnly(false); setView('studio'); setWizardStep('done'); }}>Afficher la vidéo</button></div> : null;
   const currentRenderIds = new Set((currentGeneration?.renderVersions || []).map((version) => version.id));
   const currentRenderTasks = taskLogs.filter((task) => task.label.includes('Rendu') && currentRenderIds.has(task.id)).slice(0, 4);
 
   if (view === 'crm') return <div className="wizard-shell workspace-shell">
-    <AppNavigation view={view} onNavigate={navigateTo} renderNotice={renderCompletionNotice}/><SplashScreen visible={showSplash}/>
+    <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><button type="button" className="back-link" onClick={() => navigateTo('studio')}>← Accueil</button></header>
     <ArticleSuggestions sources={orderedSources} sourceStatus={sourceStatus} sourceRefreshing={sourceRefreshing} sourceProviderMode={sourceProviderMode} busy={busy} onRefresh={() => void refreshArticleList({ background: true })} onSelectPrompt={selectSuggestionPrompt}/>
     {toast && <div className="toast toast-error" role="alert">{toast}</div>}
   </div>;
   if (view === 'settings') return <div className="wizard-shell workspace-shell">
-    <AppNavigation view={view} onNavigate={navigateTo} renderNotice={renderCompletionNotice}/><SplashScreen visible={showSplash}/>
+    <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions"><button type="button" className="back-link" onClick={() => navigateTo('studio')}><Icon name="arrow" size={15}/> Accueil</button></div></header>
     <main className={`settings-page ${settingsSection ? 'settings-page-detail' : ''}`}>
       {settingsSection && <button type="button" className="settings-submenu-back" onClick={() => setSettingsSection('')}>&lt; Retour</button>}
@@ -2905,7 +2902,7 @@ function App() {
     {toast && <div className="toast toast-error" role="alert">{toast}</div>}
   </div>;
   if (view === 'history' && !historyProjectOpen) return <div className="wizard-shell workspace-shell">
-    <AppNavigation view={view} onNavigate={navigateTo} renderNotice={renderCompletionNotice}/><SplashScreen visible={showSplash}/>
+    <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><button type="button" className="back-link" onClick={() => navigateTo('studio')}>← Accueil</button></header>
     <main className="history-page">
       <div className="history-page-heading"><p>Tes générations précédentes, gardées dans ce navigateur (pas besoin de tout stocker sur ton téléphone).</p></div>
@@ -2946,7 +2943,7 @@ function App() {
   }
 
   return <div className={`wizard-shell workspace-shell ${historyProjectOpen ? 'history-project-workspace' : ''}`}>
-    <AppNavigation view={view} onNavigate={navigateTo} renderNotice={renderCompletionNotice}/><SplashScreen visible={showSplash}/>
+    <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions">{!historyProjectOpen && <><button type="button" className="back-link" onClick={() => setView('crm')}><Icon name="arrow" size={15}/> Suggestions</button><button type="button" className="back-link" onClick={() => navigateTo('history')}><Icon name="clock" size={15}/> Historique <span>{archivedHistory.length}</span></button><button type="button" className="back-link" onClick={() => navigateTo('settings')}><Icon name="gear" size={15}/> Paramètres</button></>}<span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
     <main className="wizard-main">
       {historyProjectOpen && <button type="button" className="history-project-return" onClick={returnToHistory}>&lt; Retour</button>}
