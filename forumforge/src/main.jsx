@@ -7,7 +7,7 @@ import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImag
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
 import { attachSceneVideo, attachSakugabooruClip, attachYoutubeClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_SHOT_SECONDS, preloadSceneVideos, safeSceneVideo, SCENE_CUT_LEAD_FRAMES, SCENE_VIDEO_FPS, serverRenderVideoUrl, shouldDrawSceneVideoFrame, shouldUseStoryboardSceneVideos, validateSceneVideoFile } from './scene-videos.js';
-import { sakugabooruMediaProxyUrl } from './sakugabooru-clips.js';
+import { sakugabooruMediaProxyUrl, uniqueSakugabooruClipOptions } from './sakugabooru-clips.js';
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
 import { selectAnimeSources } from '../lib/source-selection.js';
 import { containsGeminiRateLimit } from '../lib/gemini-rate-limit.js';
@@ -611,7 +611,11 @@ function App() {
   }
 
   const selectedSources = useMemo(() => sources.filter((source) => selectedIds.has(source.id)), [sources, selectedIds]);
-  const updateSakugabooruSuggestions = useCallback((suggestions) => setSakugabooruSuggestions(suggestions || {}), []);
+  const updateSakugabooruSuggestions = useCallback((suggestions) => {
+    const next = suggestions && typeof suggestions === 'object' ? suggestions : {};
+    setSakugabooruSuggestions(next);
+    if (Object.keys(next).length) setSakugabooruAlternates(next);
+  }, []);
   const orderedSources = useMemo(() => sortArticleResults(sources), [sources]);
   const animeChoices = useMemo(() => [...new Set(sources.map((source) => source.anime).filter(Boolean))], [sources]);
   const visibleSources = useMemo(() => {
@@ -2959,9 +2963,13 @@ function App() {
               {(() => {
                 const currentClip = clipFromScene(scene);
                 const otherSelectedIds = scenes.filter((item) => String(item.id) !== String(scene.id)).map((item) => String(item.videoClipId || '')).filter(Boolean);
-                const availableClipOptions = [currentClip, ...(sakugabooruAlternates[String(scene.id)] || []), ...(sakugabooruSuggestions[String(scene.id)] || [])]
-                  .filter((clip, index, all) => clip && !otherSelectedIds.includes(String(clip.id)) && all.findIndex((item) => String(item?.id) === String(clip.id)) === index)
-                  .slice(0, 3);
+                const availableClipOptions = uniqueSakugabooruClipOptions(
+                  currentClip,
+                  sakugabooruSuggestions[String(scene.id)] || [],
+                  sakugabooruAlternates[String(scene.id)] || [],
+                  otherSelectedIds,
+                  3,
+                );
                 const clipOptions = expandedSakugabooruScenes[String(scene.id)]
                   ? availableClipOptions
                   : currentClip ? [currentClip] : availableClipOptions.slice(0, 1);

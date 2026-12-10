@@ -182,6 +182,20 @@ export function allocateUniqueSakugabooruSuggestions(scenes = [], clips = [], { 
   return allocations;
 }
 
+export function uniqueSakugabooruClipOptions(currentClip, latestSuggestions = [], savedAlternates = [], excludedClipIds = [], limit = 3) {
+  const excluded = new Set(excludedClipIds.map(String));
+  const seen = new Set();
+  return [currentClip, ...latestSuggestions, ...savedAlternates]
+    .filter((clip) => {
+      if (!clip || clip.id == null) return false;
+      const id = String(clip.id);
+      if (excluded.has(id) || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    })
+    .slice(0, Math.max(0, Number(limit) || 0));
+}
+
 export function firstSakugabooruSuggestionAssignments(scenes = [], suggestionsByScene = {}, { includeAutomatic = false, includeExisting = false, rotationByScene = {} } = {}) {
   return scenes
     .filter((scene) => {

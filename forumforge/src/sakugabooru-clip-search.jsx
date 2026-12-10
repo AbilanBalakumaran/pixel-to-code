@@ -335,6 +335,7 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
     const sceneKey = String(scene.id);
     const epoch = (sceneRefreshEpoch.current[sceneKey] || 0) + 1;
     sceneRefreshEpoch.current[sceneKey] = epoch;
+    showMoreSuggestions(sceneKey, suggestionsByScene[sceneKey] || []);
     setSceneRefreshing((current) => ({ ...current, [sceneKey]: true }));
     setProgress(3);
     onBusyChange(true);

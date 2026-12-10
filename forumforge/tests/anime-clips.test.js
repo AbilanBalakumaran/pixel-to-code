@@ -68,6 +68,15 @@ test('mixed anime search uses calm categories without a unique copyright tag and
   assert.match(result.body.rightsNotice, /licence de réutilisation n’est pas vérifiée/i);
 });
 
+test('exhaustive phase refresh requests a fresh randomized catalogue', async () => {
+  const { fetchImpl, calls } = mockFetch([post()]);
+  const result = await searchMixedAnimeClips(fetchImpl, { exhaustive: true, refresh: true });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.refreshed, true);
+  assert.equal(calls.length, 10);
+  assert.ok(calls.every((call) => call.url.searchParams.get('tags').endsWith('order:random')));
+});
+
 test('mixed mode is available through the anime-clips route without an anime parameter', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => Response.json([post()]));
   const response = await onRequestGet({ request: new Request('https://forumforge.test/api/anime-clips?mode=mixed') });

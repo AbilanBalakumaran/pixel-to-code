@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateUniqueSakugabooruSuggestions, firstSakugabooruSuggestionAssignments, stableSakugabooruClipOrder } from '../src/sakugabooru-clips.js';
+import { allocateUniqueSakugabooruSuggestions, firstSakugabooruSuggestionAssignments, stableSakugabooruClipOrder, uniqueSakugabooruClipOptions } from '../src/sakugabooru-clips.js';
 import { readSakugabooruSnapshot, saveSakugabooruSnapshot, sakugabooruSnapshotKey } from '../src/sakugabooru-search-storage.js';
 
 test('search snapshots restore the same catalog and proposals for a generation without replacing them with empty state', () => {
@@ -24,6 +24,17 @@ test('Sakugabooru clip tie-break values are stable across search recovery', () =
   const clip = { id: 'sakugabooru-123' };
   assert.equal(stableSakugabooruClipOrder(clip), stableSakugabooruClipOrder({ ...clip }));
   assert.equal(stableSakugabooruClipOrder(clip), stableSakugabooruClipOrder({ id: clip.id }));
+});
+
+test('new phase suggestions stay visible ahead of stale saved alternatives', () => {
+  const visible = uniqueSakugabooruClipOptions(
+    { id: 'selected' },
+    [{ id: 'new-1' }, { id: 'new-2' }, { id: 'new-3' }],
+    [{ id: 'old-1' }, { id: 'old-2' }],
+    ['selected-elsewhere'],
+    3,
+  );
+  assert.deepEqual(visible.map((clip) => clip.id), ['selected', 'new-1', 'new-2']);
 });
 
 test('the bulk action selects only the first distinct suggestion for each empty scene', () => {
