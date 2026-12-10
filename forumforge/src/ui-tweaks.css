@@ -792,6 +792,7 @@ body,
   cursor: pointer;
 }
 .publish-thumbnail-confirm:disabled { opacity: .6; cursor: wait; }
+.publish-thumbnail-block .publish-download-button { width: 100%; }
 .toast.toast-error {
   border: 1px solid rgba(239,70,88,.65);
   border-left: 3px solid #ef4658;

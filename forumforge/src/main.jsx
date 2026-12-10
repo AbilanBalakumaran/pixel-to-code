@@ -313,7 +313,7 @@ function YoutubePublishKit({ kit, videoTitle, onChooseTitle, onCopy, onRetry, th
       {!readOnly && !thumbnailUrl && thumbnailImages.length > 0 && <button type="button" className="publish-thumbnail-confirm" onClick={onGenerateThumbnail} disabled={thumbnailBusy}>{thumbnailBusy ? 'Composition en cours…' : 'Créer la miniature PNG'}</button>}
       {!readOnly && thumbnailSources?.[0] && <div className="publish-thumbnail-source"><span>{thumbnailSources[0].sourceLabel || 'Sakugabooru'} · {thumbnailSources[0].tags?.slice(0, 6).join(', ') || 'tags non disponibles'}</span>{thumbnailSources[0].pageUrl && <a href={thumbnailSources[0].pageUrl} target="_blank" rel="noreferrer">Voir le clip Sakugabooru · droits à vérifier</a>}</div>}
       {!readOnly && <p className="publish-thumbnail-rights">Les images viennent des clips Sakugabooru des phases ou de la recherche globale. Sur iPhone, « Enregistrer la miniature PNG » ouvre le partage natif : choisissez « Enregistrer l’image ».</p>}
-      {thumbnailUrl && <button type="button" className="publish-download-button" onClick={() => void onDownloadFile(thumbnailUrl, 'forumforge-miniature-youtube.png')}>Enregistrer la miniature PNG</button>}
+      {thumbnailUrl && <button type="button" className="publish-download-button secondary-action" onClick={() => void onDownloadFile(thumbnailUrl, 'forumforge-miniature-youtube.png')}>Enregistrer la miniature PNG</button>}
     </div>}
   </section>;
 }
