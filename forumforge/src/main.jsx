@@ -19,7 +19,7 @@ import { assembleSentenceAudio, encodeMonoWav, shotAtTime } from './audio-timeli
 import { buildNarrationScenes, avoidAdjacentDuplicates } from './narration-scenes.js';
 import { imageMotionRect, motionForShot } from './image-motion.js';
 import { fallbackVideoTitle } from './thumbnail.js';
-import { buildYoutubeThumbnailSvg, chooseYoutubeThumbnailTitleArea, extractSakugabooruFrame, extractVideoFrames, fetchSakugabooruPreviewImage, sakugabooruPreviewImageUrl } from './video-thumbnail.js';
+import { buildYoutubeThumbnailSvg, chooseYoutubeThumbnailTitleArea, fetchSakugabooruPreviewImage, sakugabooruPreviewImageUrl } from './video-thumbnail.js';
 import { rankSakugabooruThumbnailScenes } from './sakugabooru-thumbnail.js';
 import { sortArticleResults } from './article-results.js';
 import { findPersonalGrowthTheme, PERSONAL_GROWTH_THEMES } from '../lib/personal-growth-themes.js';
@@ -457,7 +457,6 @@ function App() {
   const [youtubeKit, setYoutubeKit] = useState({ status: 'idle', titles: [], description: '', tags: [], error: '' });
   const [publicationRetry, setPublicationRetry] = useState(0);
   const thumbnailRequestId = useRef(0);
-  const renderedVideoBlobRef = useRef(null);
   const [renderingVideo, setRenderingVideo] = useState(false);
   const [renderingKind, setRenderingKind] = useState('');
   const [asyncRenderJob, setAsyncRenderJob] = useState(() => {
@@ -651,7 +650,6 @@ function App() {
   useEffect(() => {
     if (videoUrl) return;
     thumbnailRequestId.current += 1;
-    renderedVideoBlobRef.current = null;
     setThumbnailBusy(false);
   }, [videoUrl]);
 
@@ -989,29 +987,26 @@ function App() {
 
   function notify(message) {
     const text = String(message || '');
-    const isFailure = /(impossible|indisponible|échec|erreur|échoué|bloqué|invalide|invalid|manquant)/i.test(text);
+    const isFailure = /(impossible|indisponible|échec|erreur|échoué|bloqué|invalide|invalid|manquant|aucun|aucune)/i.test(text);
     setToast(isFailure ? text : '');
   }
 
-  async function extractThumbnailSuggestions(blob, requestId, { notifyOnError = false } = {}) {
+  async function extractThumbnailSuggestions(requestId, { notifyOnError = false } = {}) {
     const personalTheme = findPersonalGrowthTheme(editorialTheme);
     const topic = [videoTitle, analysis.suggestedTitle, analysis.angle, personalTheme?.title, personalTheme?.description].filter(Boolean).join(' ');
     const candidates = rankSakugabooruThumbnailScenes(scenes, topic, 5);
     try {
       let images = [];
-      const useStaticPreviews = isIOSDevice;
       for (const { scene, matchedTags } of candidates.slice(0, 2)) {
         try {
-          const frame = useStaticPreviews
-            ? sakugabooruPreviewImageUrl(scene.videoPreviewUrl)
-            : await extractSakugabooruFrame(scene.videoUrl);
+          const frame = sakugabooruPreviewImageUrl(scene.videoPreviewUrl);
           images.push({
             frame,
             source: {
               sceneId: String(scene.id),
               sceneTitle: String(scene.title || scene.narration || `Scène ${scene.id}`).slice(0, 70),
               pageUrl: String(scene.videoPageUrl || ''),
-              previewUrl: useStaticPreviews ? String(scene.videoPreviewUrl || '') : '',
+              previewUrl: String(scene.videoPreviewUrl || ''),
               sourceLabel: 'Sakugabooru',
               tags: matchedTags.length ? matchedTags : (scene.videoTags || []).slice(0, 6),
             },
@@ -1019,12 +1014,7 @@ function App() {
         } catch { /* Une frame indisponible ne bloque pas l’affichage du rendu. */ }
       }
       if (!images.length) {
-        if (useStaticPreviews) throw new Error('Aucun aperçu d’image disponible pour les clips sélectionnés. Choisissez des clips Sakugabooru avec une image d’aperçu.');
-        const fallbackFrames = await extractVideoFrames(blob, { count: 1 });
-        images = fallbackFrames.map((frame, index) => ({
-          frame,
-          source: { sceneId: `render-${index}`, sceneTitle: `Image ${index + 1} du rendu final`, sourceLabel: 'Rendu final · repli', pageUrl: '', tags: [] },
-        }));
+        throw new Error('Aucun aperçu d’image disponible pour les clips sélectionnés. Choisissez des clips Sakugabooru avec une image d’aperçu.');
       }
       if (thumbnailRequestId.current === requestId) {
         setThumbnailImages(images.map((image) => image.frame));
@@ -1043,21 +1033,17 @@ function App() {
 
   async function requestThumbnailSuggestions() {
     if (thumbnailBusy) return;
-    const useStaticPreviews = isIOSDevice;
-    const blob = useStaticPreviews ? null : renderedVideoBlobRef.current;
-    if (!useStaticPreviews && !blob?.size) return notify('Impossible de retrouver la vidéo pour proposer des images.');
     const requestId = ++thumbnailRequestId.current;
     setThumbnailGenerationRequest(0);
     setThumbnailImages([]);
     setThumbnailSources([]);
     setThumbnailFiles({ svgUrl: '', pngUrl: '' });
     setThumbnailBusy(true);
-    await extractThumbnailSuggestions(blob, requestId, { notifyOnError: true });
+    await extractThumbnailSuggestions(requestId, { notifyOnError: true });
   }
 
   function setRenderedVideo(blob, existingUrl = '') {
-    const requestId = ++thumbnailRequestId.current;
-    renderedVideoBlobRef.current = blob;
+    thumbnailRequestId.current += 1;
     const objectUrl = existingUrl || URL.createObjectURL(blob);
     if (videoUrl?.startsWith('blob:') && videoUrl !== objectUrl && !Object.values(historyVideoUrls).includes(videoUrl)) URL.revokeObjectURL(videoUrl);
     setVideoUrl(objectUrl);
@@ -1065,12 +1051,7 @@ function App() {
     setThumbnailSources([]);
     setThumbnailFrameIndex(0);
     setThumbnailGenerationRequest(0);
-    if (isIOSDevice) {
-      setThumbnailBusy(false);
-      return objectUrl;
-    }
-    setThumbnailBusy(true);
-    void extractThumbnailSuggestions(blob, requestId);
+    setThumbnailBusy(false);
     return objectUrl;
   }
 
