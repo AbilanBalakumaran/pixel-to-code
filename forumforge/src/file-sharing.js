@@ -5,6 +5,25 @@ const MIME_BY_EXTENSION = {
   webm: 'video/webm',
 };
 
+const EXTENSION_BY_MIME = {
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+  'video/x-m4v': 'm4v',
+  'video/ogg': 'ogv',
+};
+
+export function filenameForMime(filename, mimeType) {
+  const normalizedMimeType = String(mimeType || '').split(';', 1)[0].trim().toLowerCase();
+  const extension = EXTENSION_BY_MIME[normalizedMimeType];
+  const currentName = String(filename || 'download');
+  if (!extension) return currentName;
+  const baseName = /\.[^./\\]+$/.test(currentName)
+    ? currentName.replace(/\.[^./\\]+$/, '')
+    : currentName;
+  return `${baseName}.${extension}`;
+}
+
 function isAppleMobile(navigatorRef = {}) {
   const userAgent = String(navigatorRef.userAgent || '');
   const platform = String(navigatorRef.platform || '');
@@ -41,12 +60,14 @@ export async function shareOrDownloadFile(source, filename, {
       if (!response.ok) throw new Error('Le fichier n’a pas pu être récupéré.');
       blob = await response.blob();
     }
-    const file = new FileRef([blob], filename, { type: mimeTypeFor(filename, blob) });
+    const fileMimeType = mimeTypeFor(filename, blob);
+    const fileName = filenameForMime(filename, fileMimeType);
+    const file = new FileRef([blob], fileName, { type: fileMimeType });
     let canShareFile = false;
     try { canShareFile = Boolean(navigatorRef.canShare({ files: [file] })); } catch {}
     if (canShareFile) {
       try {
-        await navigatorRef.share({ files: [file], title });
+        await navigatorRef.share({ files: [file], title: title === filename ? fileName : title });
         return 'shared';
       } catch (error) {
         if (error?.name === 'AbortError') return 'cancelled';
@@ -67,7 +88,7 @@ export async function shareOrDownloadFile(source, filename, {
 
   const anchor = documentRef.createElement('a');
   anchor.href = href;
-  anchor.download = filename;
+  anchor.download = sourceIsBlob ? filenameForMime(filename, mimeTypeFor(filename, source)) : filename;
   anchor.hidden = true;
   documentRef.body?.appendChild(anchor);
   anchor.click();

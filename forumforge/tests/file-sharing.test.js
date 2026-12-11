@@ -105,3 +105,34 @@ test('a JSON blob keeps its file name and MIME type through the native share she
   assert.equal(sharedFile.name, 'production-pack.json');
   assert.equal(sharedFile.type, 'application/json');
 });
+
+
+test('video file extensions follow the actual MIME type in native sharing', async () => {
+  let sharedFile;
+  let sharedTitle;
+  const result = await shareOrDownloadFile(new Blob(['movie'], { type: 'video/mp4' }), 'film.webm', {
+    navigatorRef: appleNavigator({
+      canShare: ({ files }) => files[0]?.type === 'video/mp4',
+      share: async ({ files, title }) => { [sharedFile] = files; sharedTitle = title; },
+    }),
+    documentRef: fakeDocument().documentRef,
+    FileRef: FakeFile,
+  });
+
+  assert.equal(result, 'shared');
+  assert.equal(sharedFile.name, 'film.mp4');
+  assert.equal(sharedFile.type, 'video/mp4');
+  assert.equal(sharedTitle, 'film.mp4');
+});
+
+test('video file extensions follow the actual MIME type in a regular Blob download', async () => {
+  const { documentRef, clicks } = fakeDocument();
+  const result = await shareOrDownloadFile(new Blob(['movie'], { type: 'video/mp4' }), 'film.webm', {
+    navigatorRef: { userAgent: 'Desktop browser', platform: 'Linux x86_64', maxTouchPoints: 0 },
+    documentRef,
+    URLRef: { createObjectURL: () => 'blob:download-url', revokeObjectURL() {} },
+  });
+
+  assert.equal(result, 'downloaded');
+  assert.equal(clicks[0].download, 'film.mp4');
+});

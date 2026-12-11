@@ -22,7 +22,7 @@ import { fallbackVideoTitle } from './thumbnail.js';
 import { drawYoutubeThumbnailCanvas, fetchSakugabooruPreviewImage, fetchYoutubeThumbnailHook, sakugabooruPreviewImageUrl, THUMBNAIL_COLOR_GRADE_VERSION, thumbnailColorGradeStorageKey } from './video-thumbnail.js';
 import { drawSukiWatermark } from './suki-watermark.js';
 import { rankSakugabooruThumbnailScenes } from './sakugabooru-thumbnail.js';
-import { shareOrDownloadFile } from './file-sharing.js';
+import { filenameForMime, shareOrDownloadFile } from './file-sharing.js';
 import { sortArticleResults } from './article-results.js';
 import { findPersonalGrowthTheme, PERSONAL_GROWTH_THEMES } from '../lib/personal-growth-themes.js';
 import { effectiveMusicVolume, effectiveVoiceProvider, isPhilosophyProject, PHILOSOPHY_VOICE_PROFILE, requiresPhilosophyMediaRefresh } from '../lib/production-policy.js';
@@ -321,6 +321,8 @@ function YoutubePublishKit({ kit, videoTitle, onChooseTitle, onCopy, onRetry, th
 
 function HistoryRenderView({ entry, videoUrl, videoTitle, youtubeKit, thumbnailImages, thumbnailSources, thumbnailFrameIndex, thumbnailUrl, thumbnailBusy, onCopy, onBack, onNavigate, onDownloadFile, toast }) {
   const date = entry?.createdAt ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.createdAt)) : 'Date inconnue';
+  const archivedRenderKind = entry?.renderVersions?.find((version) => version.status === 'completed')?.kind;
+  const archivedMimeType = archivedRenderKind === 'local' ? 'video/webm' : 'video/mp4';
   return <div className="wizard-shell workspace-shell history-readonly-workspace">
     <AppNavigation view="history" onNavigate={onNavigate}/><SplashScreen visible={false}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><button type="button" className="back-link" onClick={() => onNavigate('studio')}>← Accueil</button></header>
@@ -328,7 +330,7 @@ function HistoryRenderView({ entry, videoUrl, videoTitle, youtubeKit, thumbnailI
       <button type="button" className="settings-submenu-back" onClick={onBack}>&lt; Retour</button>
       <div className="history-render-heading"><span className="kicker">RENDU ARCHIVÉ · {date}</span><h1>{entry?.editorialThemeTitle || entry?.sourceTitle || videoTitle || 'Projet vidéo'}</h1><p>{videoTitle || entry?.suggestedTitle || 'Rendu vidéo'} · fiche en lecture seule</p></div>
       {!videoUrl ? <section className="history-render-empty"><h2>Rendu MP4 indisponible</h2><p>Ce projet historique ne contient pas de fichier vidéo récupérable dans ce navigateur.</p></section> : <>
-        <section className="history-render-video-block" aria-label="Vidéo MP4 archivée"><video className="final-video" controls playsInline src={videoUrl}/><button type="button" className="main-action" title="Sur iPhone, choisissez Enregistrer la vidéo dans le partage natif." onClick={() => void onDownloadFile(videoUrl, `forumforge-${entry?.id || 'rendu'}.mp4`)}><Icon name="download"/> Enregistrer le MP4</button></section>
+        <section className="history-render-video-block" aria-label="Vidéo archivée"><video className="final-video" controls playsInline src={videoUrl}/><button type="button" className="main-action" title="Sur iPhone, choisissez Enregistrer la vidéo dans le partage natif." onClick={() => void onDownloadFile(videoUrl, filenameForMime(`forumforge-${entry?.id || 'rendu'}.mp4`, archivedMimeType), archivedMimeType)}><Icon name="download"/> Enregistrer la vidéo</button></section>
         <YoutubePublishKit kit={youtubeKit} videoTitle={videoTitle} onChooseTitle={(title) => onCopy(title, 'Titre')} onCopy={onCopy} onRetry={() => {}} thumbnailImages={thumbnailImages} thumbnailFrameIndex={thumbnailFrameIndex} thumbnailSources={thumbnailSources} onChooseFrame={() => {}} thumbnailUrl={thumbnailUrl} thumbnailBusy={thumbnailBusy} onDownloadFile={onDownloadFile} readOnly />
       </>}
     </main>
@@ -451,6 +453,7 @@ function App() {
   const [voiceValidated, setVoiceValidated] = useState(false);
   const [imagesValidated, setImagesValidated] = useState(false);
   const [videoUrl, setVideoUrl] = useState('');
+  const [videoMimeType, setVideoMimeType] = useState('');
   const [targetDurationSeconds, setTargetDurationSeconds] = useState(60);
   const [videoTitle, setVideoTitle] = useState('');
   const [thumbnailImages, setThumbnailImages] = useState([]);
@@ -1085,9 +1088,20 @@ function App() {
     setToast(isFailure ? text : '');
   }
 
-  async function downloadFile(source, filename) {
+  async function downloadFile(source, filename, mimeType = '') {
     try {
-      const result = await shareOrDownloadFile(source, filename);
+      let resolvedMimeType = mimeType;
+      if (!resolvedMimeType && source === videoUrl) resolvedMimeType = videoMimeType;
+      if (!resolvedMimeType) {
+        const versionId = Object.entries(historyVideoUrls).find(([, url]) => url === source)?.[0];
+        const version = versionId
+          ? generationHistory.flatMap((entry) => entry.renderVersions || []).find((item) => item.id === versionId)
+          : null;
+        if (version?.kind === 'local') resolvedMimeType = 'video/webm';
+        else if (version?.kind === 'github') resolvedMimeType = 'video/mp4';
+      }
+      const resolvedFilename = filenameForMime(filename, resolvedMimeType);
+      const result = await shareOrDownloadFile(source, resolvedFilename);
       if (result === 'unsupported') notify('Le partage de fichiers n’est pas disponible dans ce navigateur iPhone. Ouvrez l’application dans Safari pour enregistrer l’image ou la vidéo dans Photos.');
     } catch (error) {
       notify(`Téléchargement impossible : ${error?.message || 'le fichier ne peut pas être préparé.'}`);
@@ -1183,6 +1197,7 @@ function App() {
     const objectUrl = existingUrl || URL.createObjectURL(blob);
     if (videoUrl?.startsWith('blob:') && videoUrl !== objectUrl && !Object.values(historyVideoUrls).includes(videoUrl)) URL.revokeObjectURL(videoUrl);
     setVideoUrl(objectUrl);
+    setVideoMimeType(String(blob?.type || ''));
     setThumbnailImages([]);
     setThumbnailSources([]);
     setThumbnailFrameIndex(0);
