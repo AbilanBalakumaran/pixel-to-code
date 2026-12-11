@@ -7,6 +7,6 @@
       <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
   </defs>
-  <rect x="31" y="30" width="178" height="53" rx="14" fill="#E63946" filter="url(#shadow)"/>
+  <rect x="31" y="30" width="178" height="53" rx="14" fill="#E51B2D" filter="url(#shadow)"/>
   <text x="52" y="66" fill="#FFFFFF" font-family="DejaVu Sans, Arial, sans-serif" font-size="25" font-weight="700">SukiAMV</text>
 </svg>
