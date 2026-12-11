@@ -7,9 +7,18 @@ const MAX_SCENE_VIDEO_BYTES = 100 * 1024 * 1024;
 const DEFAULT_MAX_JOBS_PER_DAY = 20;
 const DEFAULT_MAX_STORAGE_BYTES = 8 * 1024 * 1024 * 1024;
 const ALLOWED_SCENE_MOTIONS = new Set(['zoom-in', 'zoom-out', 'pan-left', 'pan-right', 'drift-up', 'drift-down']);
+const AUDIO_EXTENSIONS = Object.freeze({
+  'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/wave': 'wav',
+  'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/ogg': 'ogg',
+  'audio/webm': 'webm', 'audio/mp4': 'm4a', 'audio/aac': 'aac',
+});
 
 export function jobKey(id) { return `${JOB_PREFIX}${id}/job.json`; }
-export function audioKey(id) { return `${JOB_PREFIX}${id}/input.wav`; }
+export function audioKey(id, contentType = 'audio/wav') {
+  const type = String(contentType || 'audio/wav').toLowerCase().split(';')[0];
+  const extension = AUDIO_EXTENSIONS[type] || 'wav';
+  return `${JOB_PREFIX}${id}/input.${extension}`;
+}
 export function resultKey(id) { return `${JOB_PREFIX}${id}/result.webm`; }
 export function compatibleResultKey(id) { return `${JOB_PREFIX}${id}/result-compatible.mp4`; }
 export function legacyResultKey(id) { return `${JOB_PREFIX}${id}/result.mp4`; }
@@ -40,12 +49,14 @@ export function constantTimeEqual(left, right) {
   return result === 0;
 }
 
-function dataUrlBytes(value) {
-  const match = String(value || '').match(/^data:audio\/[^;]+;base64,([A-Za-z0-9+/=]+)$/);
+function dataUrlAudio(value) {
+  const match = String(value || '').match(/^data:(audio\/[a-z0-9.+-]+)(?:;[^,]*)?;base64,([A-Za-z0-9+/=]+)$/i);
   if (!match) return null;
-  const raw = atob(match[1]);
+  const contentType = match[1].toLowerCase();
+  if (!AUDIO_EXTENSIONS[contentType]) throw new Error(`Type audio non pris en charge pour le rendu : ${contentType}.`);
+  const raw = atob(match[2]);
   if (raw.length > MAX_AUDIO_BYTES) throw new Error('La piste audio dépasse 25 Mo.');
-  return Uint8Array.from(raw, (character) => character.charCodeAt(0));
+  return { bytes: Uint8Array.from(raw, (character) => character.charCodeAt(0)), contentType };
 }
 
 function publicUrl(value) {
@@ -64,6 +75,7 @@ function mediaExtension(kind, contentType) {
 }
 
 export function normalizeManifest(body, request, id, token) {
+  const audio = dataUrlAudio(body?.audioDataUrl);
   const scenes = Array.isArray(body?.scenes) ? body.scenes.slice(0, 300) : [];
   if (!scenes.length) throw new Error('Au moins une scène est requise.');
   const requestedMusicVolume = Number(body?.musicVolume ?? 0.08);
@@ -97,7 +109,8 @@ export function normalizeManifest(body, request, id, token) {
     project: 'ForumForge',
     id,
     inputUrl: inputUrl(request, id, token),
-    audioKey: audioKey(id),
+    audioContentType: audio?.contentType || 'audio/wav',
+    audioKey: audioKey(id, audio?.contentType),
     frameRate: RENDER_FPS,
     frameCount,
     scenes: renderedScenes,
@@ -108,7 +121,7 @@ export function normalizeManifest(body, request, id, token) {
   };
   const bytes = new TextEncoder().encode(JSON.stringify(manifest));
   if (bytes.byteLength > MAX_MANIFEST_BYTES) throw new Error('Le manifeste de rendu est trop volumineux.');
-  return { manifest, audio: dataUrlBytes(body?.audioDataUrl), uploads };
+  return { manifest, audio: audio?.bytes || null, uploads };
 }
 
 export async function readJob(env, id) {

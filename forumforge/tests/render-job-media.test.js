@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compatibleResultKey, legacyResultKey, normalizeManifest, resultKey, safeMediaId, sceneMediaKey } from '../functions/api/render-job-lib.js';
+import { audioKey, compatibleResultKey, legacyResultKey, normalizeManifest, resultKey, safeMediaId, sceneMediaKey } from '../functions/api/render-job-lib.js';
 import { onRequestGet, onRequestPut } from '../functions/api/render/jobs/[id]/media/[mediaId].js';
 import { onRequestGet as getJob } from '../functions/api/render/jobs/[id].js';
+import { onRequestGet as getAudioInput } from '../functions/api/render/jobs/[id]/input.js';
 import { onRequestGet as getRenderResult, onRequestPost as saveRenderResult } from '../functions/api/render/jobs/[id]/result.js';
 import { onRequestGet as getCompatibleResult, onRequestPost as saveCompatibleResult } from '../functions/api/render/jobs/[id]/compat.js';
 
@@ -49,6 +50,45 @@ test('normalizeManifest turns a local imported clip into a token-protected HTTPS
   assert.equal(new URL(manifest.scenes[0].videoUrl).searchParams.get('token'), TOKEN);
   assert.equal(manifest.scenes[0].videoUrl.includes('blob:'), false);
   assert.equal(sceneMediaKey(JOB_ID, MEDIA_ID), `render-jobs/${JOB_ID}/media/${MEDIA_ID}`);
+});
+
+test('normalizeManifest preserves the audio MIME and chooses a matching R2 filename', () => {
+  const { manifest, audio } = normalizeManifest({
+    audioDataUrl: 'data:audio/mpeg;base64,SUQz',
+    scenes: [{ videoUrl: 'https://media.example.test/clip.mp4' }],
+  }, new Request('https://forumforge.pages.dev/api/render/jobs'), JOB_ID, TOKEN);
+
+  assert.equal(manifest.audioContentType, 'audio/mpeg');
+  assert.equal(manifest.audioKey, `render-jobs/${JOB_ID}/input.mp3`);
+  assert.equal(audioKey(JOB_ID, 'audio/x-wav'), `render-jobs/${JOB_ID}/input.wav`);
+  assert.deepEqual([...audio], [0x49, 0x44, 0x33]);
+});
+
+test('normalizeManifest rejects unsupported audio MIME types instead of mislabelling them as WAV', () => {
+  assert.throws(() => normalizeManifest({
+    audioDataUrl: 'data:audio/flac;base64,AAAA',
+    scenes: [{ videoUrl: 'https://media.example.test/clip.mp4' }],
+  }, new Request('https://forumforge.pages.dev/api/render/jobs'), JOB_ID, TOKEN), /Type audio non pris en charge/);
+});
+
+test('audio input endpoint serves the matching MIME while historical jobs default to WAV', async () => {
+  const bucket = makeBucket();
+  const mp3Job = { id: JOB_ID, token: TOKEN, manifest: { audioContentType: 'audio/mpeg' } };
+  await storeJob(bucket, mp3Job);
+  const mp3Bytes = new Uint8Array([0x49, 0x44, 0x33]);
+  await bucket.put(audioKey(JOB_ID, 'audio/mpeg'), mp3Bytes);
+  const env = { RENDER_BUCKET: bucket };
+  const params = { id: JOB_ID };
+
+  const response = await getAudioInput({ request: new Request(`https://forumforge.pages.dev/api/render/jobs/${JOB_ID}/input?token=${TOKEN}`), env, params });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'audio/mpeg');
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), mp3Bytes);
+
+  await storeJob(bucket, { id: JOB_ID, token: TOKEN, manifest: {} });
+  await bucket.put(audioKey(JOB_ID), new Uint8Array([0x52, 0x49, 0x46, 0x46]));
+  const legacy = await getAudioInput({ request: new Request(`https://forumforge.pages.dev/api/render/jobs/${JOB_ID}/input?token=${TOKEN}`), env, params });
+  assert.equal(legacy.headers.get('content-type'), 'audio/wav');
 });
 
 test('normalizeManifest preserves supported camera motion and replaces arbitrary motion values', () => {

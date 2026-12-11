@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildSukiWatermarkSvg, getSukiWatermarkLayout, SUKI_GLYPH_PATH, SUKI_RED } from '../src/suki-watermark.js';
+import { assertRedWithinTolerance } from '../scripts/watermark-red-assertions.js';
 
 const workflowPath = fileURLToPath(new URL('../../.github/workflows/forumforge-render.yml', import.meta.url));
 const workflow = readFileSync(workflowPath, 'utf8');
@@ -45,15 +46,32 @@ test('vector watermark reuses traced glyph contours, the measured WebP layout, a
   assert.match(watermarkScript, /buildSukiWatermarkSvg\(width, height\)/);
 });
 
+test('decoded watermark RGB allows one quantization level without loosening exact vector red', () => {
+  assert.doesNotThrow(() => assertRedWithinTolerance([0xE5, 0x39, 0x45], 'frame décodée', 1));
+  assert.throws(() => assertRedWithinTolerance([0xE5, 0x39, 0x45], 'frame décodée', 0), /écart 1/);
+  assert.doesNotThrow(() => assertRedWithinTolerance([0xE6, 0x39, 0x46], 'SVG vectoriel', 0));
+  assert.match(rasterCheck, /assertRedWithinTolerance\(pixel\(vector, width, 1710, 80\).*?, 0\)/);
+  assert.match(rasterCheck, /assertRedWithinTolerance\(pixel\(decodedVideo, 1280, 1070, 65\).*?, 1\)/);
+});
+
 test('local video export uses the same high-resolution watermark master with high-quality image smoothing', () => {
   assert.match(app, /import \{ drawSukiWatermark \} from '\.\/suki-watermark\.js'/);
   assert.match(app, /imageSmoothingQuality = 'high'/);
   assert.match(app, /drawSukiWatermark\(context, canvas\.width, canvas\.height\)/);
   assert.doesNotMatch(app, /watermarkImage\.src/);
   assert.match(app, /'video\/mp4;codecs=avc1,mp4a',\s*'video\/mp4',\s*'video\/webm;codecs=vp9,opus'/);
+  assert.match(app, /new MediaStream\(\[\.\.\.canvasStream\.getVideoTracks\(\), \.\.\.audioDestination\.stream\.getAudioTracks\(\)\]\)/);
   assert.match(app, /mimeType: blob\.type \|\| mimeType/);
   assert.match(app, /resolvedMimeType = version\.mimeType \|\| 'video\/webm'/);
   assert.match(workflow, /node forumforge\/scripts\/build-watermark-svg\.js > "\$WATERMARK_SVG"/);
+});
+
+test('server downloads prefer the compatible MP4 while keeping the original WebM explicitly available', () => {
+  assert.match(app, /setRenderedVideo\(blob, '', 'github', saved\.versionId \|\| ''\)/);
+  assert.match(app, /const compatibleMp4Ready = videoRenderKind === 'github'/);
+  assert.match(app, /compatibleMp4Ready \? void downloadCompatibleMp4\(\)/);
+  assert.match(app, /Enregistrer le WebM master original/);
+  assert.match(app, /Ce navigateur a exporté le rendu local en WebM\/Opus/);
 });
 
 test('GitHub render plays each video source once, pads its last frame, and writes exact CFR frame counts', () => {
@@ -101,6 +119,8 @@ test('GitHub render plays each video source once, pads its last frame, and write
   assert.match(renderStep, /-t "\$OUTPUT_DURATION" -frames:v "\$TOTAL_FRAME_COUNT" render\.webm/);
   assert.match(workflow, /Content-Type: video\/webm.*--data-binary @render\.webm/);
   assert.match(renderStep, /aresample=48000,apad,atrim=duration=\$OUTPUT_DURATION/);
+  assert.match(renderStep, /-i "\$AUDIO_INPUT_FILE"/);
+  assert.match(workflow, /audio\/mpeg\|audio\/mp3\) audio_extension=mp3/);
   assert.match(renderStep, /scene_frame_count=\$\(ffprobe .*nb_read_frames/);
 });
 
@@ -114,6 +134,8 @@ test('GitHub render refuses an incomplete or non-CFR encoded output before uploa
   assert.match(rasterCheck, /meanCoverageError/);
   assert.match(rasterCheck, /glyphIou/);
   assert.match(rasterCheck, /--video/);
+  assert.match(verifyStep, /webm_audio_codec.*opus/);
+  assert.match(verifyStep, /compat_audio_codec.*aac/);
 });
 
 test('compatible MP4 is independently encoded from the shared filter graph and never replaces the WebM master', () => {

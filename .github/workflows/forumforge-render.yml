@@ -27,7 +27,19 @@ jobs:
           set -euo pipefail
           test -n "$APP_URL" && test -n "$CALLBACK_SECRET"
           curl --fail --retry 3 -H "X-Render-Callback: $CALLBACK_SECRET" "$APP_URL/api/render/jobs/$JOB_ID" -o job.json
-          curl --fail --retry 3 -H "X-Render-Callback: $CALLBACK_SECRET" "$APP_URL/api/render/jobs/$JOB_ID/input" -o audio.wav
+          audio_content_type=$(jq -r '.manifest.audioContentType // "audio/wav"' job.json | tr '[:upper:]' '[:lower:]')
+          case "$audio_content_type" in
+            audio/wav|audio/x-wav|audio/wave) audio_extension=wav;;
+            audio/mpeg|audio/mp3) audio_extension=mp3;;
+            audio/ogg) audio_extension=ogg;;
+            audio/webm) audio_extension=webm;;
+            audio/mp4) audio_extension=m4a;;
+            audio/aac) audio_extension=aac;;
+            *) echo "Type audio non pris en charge : $audio_content_type" >&2; exit 1;;
+          esac
+          AUDIO_INPUT_FILE="audio.$audio_extension"
+          echo "AUDIO_INPUT_FILE=$AUDIO_INPUT_FILE" >> "$GITHUB_ENV"
+          curl --fail --retry 3 -H "X-Render-Callback: $CALLBACK_SECRET" "$APP_URL/api/render/jobs/$JOB_ID/input" -o "$AUDIO_INPUT_FILE"
           jq -e '.manifest as $manifest | ($manifest.scenes | length > 0) and ($manifest.frameRate == 30) and ($manifest.frameCount > 0) and (([$manifest.scenes[].frameCount] | add) == $manifest.frameCount)' job.json >/dev/null
           music_volume=$(jq -r '.manifest.musicVolume // 0' job.json)
           echo "MUSIC_VOLUME=$music_volume" >> "$GITHUB_ENV"
@@ -120,9 +132,9 @@ jobs:
           done < scenes.tsv
           post_progress 85
           if awk -v volume="$MUSIC_VOLUME" 'BEGIN { exit !(volume > 0) }'; then
-            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -stream_loop -1 -i ambient.mp3 -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[voice];[2:a]aresample=48000,volume=$MUSIC_VOLUME,atrim=duration=$OUTPUT_DURATION,afade=t=in:st=0:d=0.65,afade=t=out:st=$fade_out_start:d=$fade_out_duration[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.98[aout];[0:v]format=yuv444p[base];[3:v]scale=1280:720:flags=lanczos,format=rgba[wm];[base][wm]overlay=0:0:format=auto,split=2[vwebm][vmp4];[aout]asplit=2[awebm][amp4]" -map "[vwebm]" -map "[awebm]" "${VIDEO_OUTPUT_ARGS[@]}" -fps_mode cfr -avoid_negative_ts make_zero "${AUDIO_OUTPUT_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.webm -map "[vmp4]" -map "[amp4]" "${COMPAT_VIDEO_ARGS[@]}" -fps_mode cfr -r "$SCENE_VIDEO_FPS" -avoid_negative_ts make_zero "${COMPAT_AUDIO_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" compatible.mp4 || { echo "::warning::L’encodage H.264 a échoué; le WebM maître reste prioritaire."; rm -f compatible.mp4; }
+            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i "$AUDIO_INPUT_FILE" -stream_loop -1 -i ambient.mp3 -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[voice];[2:a]aresample=48000,volume=$MUSIC_VOLUME,atrim=duration=$OUTPUT_DURATION,afade=t=in:st=0:d=0.65,afade=t=out:st=$fade_out_start:d=$fade_out_duration[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.98[aout];[0:v]format=yuv444p[base];[3:v]scale=1280:720:flags=lanczos,format=rgba[wm];[base][wm]overlay=0:0:format=auto,split=2[vwebm][vmp4];[aout]asplit=2[awebm][amp4]" -map "[vwebm]" -map "[awebm]" "${VIDEO_OUTPUT_ARGS[@]}" -fps_mode cfr -avoid_negative_ts make_zero "${AUDIO_OUTPUT_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.webm -map "[vmp4]" -map "[amp4]" "${COMPAT_VIDEO_ARGS[@]}" -fps_mode cfr -r "$SCENE_VIDEO_FPS" -avoid_negative_ts make_zero "${COMPAT_AUDIO_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" compatible.mp4 || { echo "::warning::L’encodage H.264 a échoué; le WebM maître reste prioritaire."; rm -f compatible.mp4; }
           else
-            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[aout];[0:v]format=yuv444p[base];[2:v]scale=1280:720:flags=lanczos,format=rgba[wm];[base][wm]overlay=0:0:format=auto,split=2[vwebm][vmp4];[aout]asplit=2[awebm][amp4]" -map "[vwebm]" -map "[awebm]" "${VIDEO_OUTPUT_ARGS[@]}" -fps_mode cfr -avoid_negative_ts make_zero "${AUDIO_OUTPUT_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.webm -map "[vmp4]" -map "[amp4]" "${COMPAT_VIDEO_ARGS[@]}" -fps_mode cfr -r "$SCENE_VIDEO_FPS" -avoid_negative_ts make_zero "${COMPAT_AUDIO_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" compatible.mp4 || { echo "::warning::L’encodage H.264 a échoué; le WebM maître reste prioritaire."; rm -f compatible.mp4; }
+            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i "$AUDIO_INPUT_FILE" -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[aout];[0:v]format=yuv444p[base];[2:v]scale=1280:720:flags=lanczos,format=rgba[wm];[base][wm]overlay=0:0:format=auto,split=2[vwebm][vmp4];[aout]asplit=2[awebm][amp4]" -map "[vwebm]" -map "[awebm]" "${VIDEO_OUTPUT_ARGS[@]}" -fps_mode cfr -avoid_negative_ts make_zero "${AUDIO_OUTPUT_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.webm -map "[vmp4]" -map "[amp4]" "${COMPAT_VIDEO_ARGS[@]}" -fps_mode cfr -r "$SCENE_VIDEO_FPS" -avoid_negative_ts make_zero "${COMPAT_AUDIO_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" compatible.mp4 || { echo "::warning::L’encodage H.264 a échoué; le WebM maître reste prioritaire."; rm -f compatible.mp4; }
           fi
           post_progress 95
       - name: Verify exact output frame count
@@ -138,11 +150,17 @@ jobs:
           fi
           echo "Contrôle image réussi : $actual_frames image(s), cadence CFR $actual_fps."
           node forumforge/scripts/verify-watermark-render.js --video render.webm
+          webm_audio_codec=$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 render.webm 2>/dev/null || true)
+          if [ "$webm_audio_codec" != "opus" ]; then
+            echo "Piste audio WebM manquante ou inattendue : $webm_audio_codec (Opus attendu)." >&2
+            exit 1
+          fi
           if [ -s compatible.mp4 ]; then
             compat_frames=$(ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=nb_read_frames -of default=noprint_wrappers=1:nokey=1 compatible.mp4 2>/dev/null || true)
             compat_codec=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,pix_fmt -of csv=p=0 compatible.mp4 2>/dev/null || true)
-            if [ "$compat_frames" != "$expected_frames" ] || [ "$compat_codec" != "h264,yuv420p" ]; then
-              echo "::warning::Copie MP4 invalide : $compat_frames image(s), codec $compat_codec. Le WebM maître sera tout de même conservé."
+            compat_audio_codec=$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 compatible.mp4 2>/dev/null || true)
+            if [ "$compat_frames" != "$expected_frames" ] || [ "$compat_codec" != "h264,yuv420p" ] || [ "$compat_audio_codec" != "aac" ]; then
+              echo "::warning::Copie MP4 invalide : $compat_frames image(s), vidéo $compat_codec, audio $compat_audio_codec. Le WebM maître sera tout de même conservé."
               rm -f compatible.mp4
             fi
           fi

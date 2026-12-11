@@ -454,6 +454,8 @@ function App() {
   const [imagesValidated, setImagesValidated] = useState(false);
   const [videoUrl, setVideoUrl] = useState('');
   const [videoMimeType, setVideoMimeType] = useState('');
+  const [videoRenderKind, setVideoRenderKind] = useState('');
+  const [videoRenderVersionId, setVideoRenderVersionId] = useState('');
   const [targetDurationSeconds, setTargetDurationSeconds] = useState(60);
   const [videoTitle, setVideoTitle] = useState('');
   const [thumbnailImages, setThumbnailImages] = useState([]);
@@ -480,6 +482,10 @@ function App() {
   });
   const [compatibilityDownloading, setCompatibilityDownloading] = useState(false);
   const asyncRenderActive = Boolean(asyncRenderJob?.id && !['completed', 'failed'].includes(asyncRenderJob.status));
+  const compatibleMp4Ready = videoRenderKind === 'github'
+    && asyncRenderJob?.status === 'completed'
+    && asyncRenderJob.generationId === activeGenerationId.current
+    && asyncRenderJob.versionId === videoRenderVersionId;
   const [providers, setProviders] = useState({ tavily: false, gemini: false, groq: false, openai: false, voice: false });
   const [hydrated, setHydrated] = useState(false);
   const [generationHistory, setGenerationHistory] = useState([]);
@@ -1036,7 +1042,7 @@ function App() {
           const result = await fetch(`/api/render/jobs/${encodeURIComponent(saved.id)}/result?token=${encodeURIComponent(saved.token)}`);
           if (result.ok && !stopped) {
             const blob = await result.blob();
-            const renderedVideoUrl = setRenderedVideo(blob);
+            const renderedVideoUrl = setRenderedVideo(blob, '', 'github', saved.versionId || '');
             if (activeGenerationId.current === saved.generationId) {
               setWizardStep('done');
               setStage('montage');
@@ -1212,12 +1218,14 @@ function App() {
     setThumbnailBusy(false);
   }
 
-  function setRenderedVideo(blob, existingUrl = '') {
+  function setRenderedVideo(blob, existingUrl = '', renderKind = 'local', renderVersionId = '') {
     thumbnailRequestId.current += 1;
     const objectUrl = existingUrl || URL.createObjectURL(blob);
     if (videoUrl?.startsWith('blob:') && videoUrl !== objectUrl && !Object.values(historyVideoUrls).includes(videoUrl)) URL.revokeObjectURL(videoUrl);
     setVideoUrl(objectUrl);
     setVideoMimeType(String(blob?.type || ''));
+    setVideoRenderKind(renderKind);
+    setVideoRenderVersionId(renderVersionId);
     setThumbnailImages([]);
     setThumbnailSources([]);
     setThumbnailFrameIndex(0);
@@ -1345,11 +1353,14 @@ function App() {
     addTaskLog('Rendu serveur · préparation', 'running', { message: 'Demande de rendu envoyée au serveur…' }, versionId);
     try {
       const audioResponse = await fetch(voiceAudioUrl);
+      if (!audioResponse.ok) throw new Error('Impossible de lire la voix off pour le rendu serveur.');
+      const audioContentType = String(audioResponse.headers.get('content-type') || 'audio/wav').split(';')[0].trim().toLowerCase();
+      if (!audioContentType.startsWith('audio/')) throw new Error('Le fichier de voix off n’est pas reconnu comme une piste audio.');
       const audioBytes = new Uint8Array(await audioResponse.arrayBuffer());
       let binary = '';
       for (let index = 0; index < audioBytes.length; index += 0x8000) binary += String.fromCharCode(...audioBytes.subarray(index, index + 0x8000));
       const title = videoTitle || analysis.suggestedTitle || fallbackVideoTitle(anime.title);
-      const response = await fetch('/api/render/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, audioDataUrl: `data:audio/wav;base64,${btoa(binary)}`, scenes: renderScenes, musicVolume: renderMusicVolume, notificationSubscriptionId: pushSettings.enabled ? pushSettings.subscriptionId : '' }) });
+      const response = await fetch('/api/render/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, audioDataUrl: `data:${audioContentType};base64,${btoa(binary)}`, scenes: renderScenes, musicVolume: renderMusicVolume, notificationSubscriptionId: pushSettings.enabled ? pushSettings.subscriptionId : '' }) });
       const created = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error([created.error || 'Création du job de rendu impossible.', created.detail].filter(Boolean).join(' '));
       const job = { id: created.jobId, token: created.token, generationId: activeGenerationId.current, versionId, status: created.status, progress: 0 };
@@ -2545,7 +2556,7 @@ function App() {
       const blob = await Promise.race([videoReady, renderWatchdog]);
       if (watchdogTimer) { window.clearTimeout(watchdogTimer); watchdogTimer = null; }
       if (videoUrl) URL.revokeObjectURL(videoUrl);
-      setRenderedVideo(blob);
+      setRenderedVideo(blob, '', 'local', localVersionId);
       const renderedTitle = String(analysis.suggestedTitle || '').trim() || fallbackVideoTitle(anime.title);
       setVideoTitle(renderedTitle);
       const archiveId = activeGenerationId.current;
@@ -2722,7 +2733,7 @@ function App() {
     const restoredVideoUrl = videoBlob?.size ? URL.createObjectURL(videoBlob) : '';
     const restoredVersionUrls = primarySavedVersion && restoredVideoUrl ? { [primarySavedVersion.id]: restoredVideoUrl } : {};
     setHistoryVideoUrls(restoredVersionUrls);
-    if (videoBlob?.size) setRenderedVideo(videoBlob, restoredVideoUrl); else setVideoUrl('');
+    if (videoBlob?.size) setRenderedVideo(videoBlob, restoredVideoUrl, primarySavedVersion?.kind || 'local', primarySavedVersion?.id || ''); else { setVideoUrl(''); setVideoRenderKind(''); setVideoRenderVersionId(''); }
     const restoredTitle = snapshot.videoTitle || entry.videoTitle || entry.suggestedTitle || fallbackVideoTitle(animeTitle);
     setVideoTitle(restoredTitle);
     setYoutubeKit(snapshot.youtubeKit || { status: 'idle', titles: [], description: '', tags: [], error: '' });
@@ -3198,7 +3209,7 @@ function App() {
           <span className="kicker">RENDU FINAL</span><h2>{videoUrl ? 'Votre vidéo est prête' : 'Rendu final'}</h2>
           <label className="music-control">Niveau de la musique de fond <span>{Math.round(renderMusicVolume * 100)} %</span><input type="range" min="0" max="20" step="1" value={Math.round(renderMusicVolume * 100)} onChange={(event) => setMusicVolume(Number(event.target.value) / 100)} aria-label="Volume de la musique de fond" /></label>
           {!videoUrl && <><button className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} aria-busy={renderingVideo || asyncRenderActive}>{renderingVideo ? (renderingKind === 'server' ? 'Préparation du rendu serveur…' : 'Rendu local en cours…') : asyncRenderActive ? `Rendu serveur ${asyncRenderJob.status === 'uploading' ? '· envoi des médias' : '· en cours'}${asyncRenderJob?.progress ? ` · ${asyncRenderJob.progress}%` : ''}` : 'Rendu serveur'} <Icon name="play"/></button><button className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} title="Gardez l’application ouverte jusqu’à la fin du rendu local.">Rendu local</button></>}
-          {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(renderMusicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><YoutubePublishKit kit={youtubeKit} videoTitle={videoTitle} onChooseTitle={chooseVideoTitle} onCopy={copyPublicationText} onRetry={() => setPublicationRetry((value) => value + 1)} thumbnailImages={thumbnailImages} thumbnailFrameIndex={thumbnailFrameIndex} onChooseFrame={setThumbnailFrameIndex} thumbnailCandidates={thumbnailCandidates} onChoosePhaseImage={choosePhaseThumbnail} onSearchThumbnailImages={searchThumbnailSakugabooru} thumbnailSearchBusy={thumbnailSearchBusy} thumbnailSearchHasResults={thumbnailSearchClips.length > 0} thumbnailSearchMessage={thumbnailSearchMessage} thumbnailSearchError={thumbnailSearchError} onGenerateThumbnail={() => setThumbnailGenerationRequest((value) => value + 1)} onDownloadFile={downloadFile} thumbnailSources={thumbnailSources} thumbnailUrl={thumbnailFiles.pngUrl} thumbnailBusy={thumbnailBusy}/><div className="render-versions" aria-label="Versions des rendus"><b>Versions comparables</b>{(generationHistory.find((entry) => entry.id === activeGenerationId.current)?.renderVersions || []).map((version, index) => <div className="render-version" key={version.id}><span>{version.kind === 'github' ? 'GitHub' : 'Local'} · v{index + 1}</span><small>{version.status === 'completed' ? 'Terminée' : version.status === 'running' ? 'En cours…' : 'Échec'}</small>{historyVideoUrls[version.id] ? <><video controls src={historyVideoUrls[version.id]} /><button type="button" className="version-download" title="Sur iPhone, choisissez Enregistrer la vidéo dans le partage natif." onClick={() => void downloadFile(historyVideoUrls[version.id], `forumforge-${version.kind}-version-${index + 1}.mp4`)}>Enregistrer cette version</button></> : version.status === 'completed' && <button type="button" className="secondary-action" onClick={() => void loadHistoryRenderVersion(version.id)}>Charger cette version</button>}</div>)}</div><button type="button" className="main-action" title={videoMimeType?.startsWith('video/mp4') ? 'MP4 H.264/AAC; sur iPhone, choisissez Enregistrer dans Fichiers.' : 'WebM master inchangé; sur iPhone, choisissez Enregistrer dans Fichiers.'} onClick={() => void downloadFile(videoUrl, videoMimeType?.startsWith('video/mp4') ? 'forumforge-video.mp4' : 'forumforge-video.webm')}><Icon name="download"/> Enregistrer le {videoMimeType?.startsWith('video/mp4') ? 'MP4 compatible' : 'WebM original'}</button>{asyncRenderJob?.status === 'completed' && <><button type="button" className="secondary-action" onClick={() => void downloadCompatibleMp4()} disabled={compatibilityDownloading}>{compatibilityDownloading ? 'Préparation du MP4…' : 'Enregistrer le MP4 compatible (H.264)'}</button><p className="step-note">Le WebM original reste intact. Le MP4 H.264/AAC est une copie de compatibilité; son encodage 4:2:0 peut légèrement lisser les couleurs sur les détails fins.</p></>}<div className="render-actions"><button type="button" className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} aria-busy={renderingVideo || asyncRenderActive}>{renderingVideo ? 'Préparation du rendu GitHub…' : asyncRenderActive ? 'Rendu GitHub en cours…' : 'Refaire le rendu · GitHub Actions'} <Icon name="refresh"/></button><button type="button" className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} title="Gardez l’application ouverte jusqu’à la fin du rendu local.">{renderingVideo ? 'Rendu local en cours…' : 'Refaire le rendu local'} <Icon name="refresh"/></button></div><p className="step-note">Vous pouvez modifier ou remplacer les extraits, ajuster la musique, puis relancer l’un ou l’autre rendu.</p>
+          {videoUrl ? <>{renderedMusicVolume !== null && Math.round(renderedMusicVolume * 100) !== Math.round(renderMusicVolume * 100) && <p className="step-note">Le volume a changé depuis ce rendu. Relancez le rendu ci-dessous pour l’appliquer.</p>}<video className="final-video" controls src={videoUrl}/><YoutubePublishKit kit={youtubeKit} videoTitle={videoTitle} onChooseTitle={chooseVideoTitle} onCopy={copyPublicationText} onRetry={() => setPublicationRetry((value) => value + 1)} thumbnailImages={thumbnailImages} thumbnailFrameIndex={thumbnailFrameIndex} onChooseFrame={setThumbnailFrameIndex} thumbnailCandidates={thumbnailCandidates} onChoosePhaseImage={choosePhaseThumbnail} onSearchThumbnailImages={searchThumbnailSakugabooru} thumbnailSearchBusy={thumbnailSearchBusy} thumbnailSearchHasResults={thumbnailSearchClips.length > 0} thumbnailSearchMessage={thumbnailSearchMessage} thumbnailSearchError={thumbnailSearchError} onGenerateThumbnail={() => setThumbnailGenerationRequest((value) => value + 1)} onDownloadFile={downloadFile} thumbnailSources={thumbnailSources} thumbnailUrl={thumbnailFiles.pngUrl} thumbnailBusy={thumbnailBusy}/><div className="render-versions" aria-label="Versions des rendus"><b>Versions comparables</b>{(generationHistory.find((entry) => entry.id === activeGenerationId.current)?.renderVersions || []).map((version, index) => <div className="render-version" key={version.id}><span>{version.kind === 'github' ? 'GitHub' : 'Local'} · v{index + 1}</span><small>{version.status === 'completed' ? 'Terminée' : version.status === 'running' ? 'En cours…' : 'Échec'}</small>{historyVideoUrls[version.id] ? <><video controls src={historyVideoUrls[version.id]} /><button type="button" className="version-download" title="Sur iPhone, choisissez Enregistrer la vidéo dans le partage natif." onClick={() => void downloadFile(historyVideoUrls[version.id], `forumforge-${version.kind}-version-${index + 1}.mp4`)}>Enregistrer cette version</button></> : version.status === 'completed' && <button type="button" className="secondary-action" onClick={() => void loadHistoryRenderVersion(version.id)}>Charger cette version</button>}</div>)}</div><button type="button" className="main-action" title={videoRenderKind === 'github' ? 'MP4 H.264/AAC compatible PC. Le WebM master original reste disponible séparément.' : videoMimeType?.startsWith('video/mp4') ? 'MP4; sur iPhone, choisissez Enregistrer dans Fichiers.' : 'WebM/Opus original; pour une lecture avec son sur certains PC, utilisez le MP4 du rendu serveur.'} onClick={() => compatibleMp4Ready ? void downloadCompatibleMp4() : void downloadFile(videoUrl, videoMimeType?.startsWith('video/mp4') ? 'forumforge-video.mp4' : 'forumforge-video.webm')} disabled={compatibleMp4Ready && compatibilityDownloading}><Icon name="download"/> Enregistrer le {compatibleMp4Ready ? 'MP4 compatible (H.264 + AAC)' : videoMimeType?.startsWith('video/mp4') ? 'MP4 compatible' : 'WebM original'}</button>{compatibleMp4Ready && <><button type="button" className="secondary-action" onClick={() => void downloadFile(videoUrl, 'forumforge-video-master.webm', 'video/webm')}>Enregistrer le WebM master original</button><p className="step-note">Le WebM original reste intact et garde la meilleure fidélité des couleurs. Le MP4 H.264/AAC est une copie de compatibilité PC; son encodage 4:2:0 peut légèrement lisser les couleurs sur les détails fins.</p></>}{videoRenderKind === 'local' && !videoMimeType?.startsWith('video/mp4') && <p className="step-note">Ce navigateur a exporté le rendu local en WebM/Opus. Certains lecteurs Windows n’y lisent pas l’audio; pour un MP4 H.264/AAC, lancez le rendu serveur.</p>}<div className="render-actions"><button type="button" className="main-action" onClick={startAsyncRender} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} aria-busy={renderingVideo || asyncRenderActive}>{renderingVideo ? 'Préparation du rendu GitHub…' : asyncRenderActive ? 'Rendu GitHub en cours…' : 'Refaire le rendu · GitHub Actions'} <Icon name="refresh"/></button><button type="button" className="secondary-action" onClick={generateVideo} disabled={!voiceReady || renderingVideo || asyncRenderActive || clipSearchBusy || !videosReady} title="Gardez l’application ouverte jusqu’à la fin du rendu local.">{renderingVideo ? 'Rendu local en cours…' : 'Refaire le rendu local'} <Icon name="refresh"/></button></div><p className="step-note">Vous pouvez modifier ou remplacer les extraits, ajuster la musique, puis relancer l’un ou l’autre rendu.</p>
           </> : <p className="step-note">La vidéo finale s’affichera ici après le rendu.</p>}
         </section>}
       </div>}

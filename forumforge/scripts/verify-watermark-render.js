@@ -5,13 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildSukiWatermarkSvg, SUKI_RED } from '../src/suki-watermark.js';
+import { assertRedWithinTolerance } from './watermark-red-assertions.js';
 
 const width = 2048;
 const height = 1152;
 const sourceWebp = fileURLToPath(new URL('../public/branding/framewatermarksukiamv.webp', import.meta.url));
 const temporaryDirectory = mkdtempSync(join(tmpdir(), 'suki-watermark-check-'));
 const vectorSvg = join(temporaryDirectory, 'watermark.svg');
-const expectedRed = [0xE6, 0x39, 0x46];
 
 function decodeRgb(input, frameWidth, frameHeight) {
   const result = spawnSync('ffmpeg', [
@@ -30,14 +30,6 @@ function decodeRgb(input, frameWidth, frameHeight) {
 function pixel(frame, frameWidth, x, y) {
   const offset = (y * frameWidth + x) * 3;
   return [frame[offset], frame[offset + 1], frame[offset + 2]];
-}
-
-function closeToSourceRed(actual, location, tolerance) {
-  const maximumDifference = Math.max(...actual.map((channel, index) => Math.abs(channel - expectedRed[index])));
-  assert.ok(
-    maximumDifference <= tolerance,
-    `${location}: rouge décodé ${actual.map((value) => value.toString(16).padStart(2, '0')).join('')}, attendu #${SUKI_RED.slice(1)} ±${tolerance} (écart ${maximumDifference}).`,
-  );
 }
 
 try {
@@ -72,18 +64,18 @@ try {
   assert.ok(meanCoverageError <= 0.07, `Écart moyen de couverture des glyphes trop élevé : ${meanCoverageError.toFixed(4)}.`);
   assert.ok(glyphIou >= 0.86, `Contours des glyphes trop différents du WebP : IoU=${glyphIou.toFixed(4)}.`);
 
-  closeToSourceRed(pixel(vector, width, 1710, 80), 'Aplat rouge du badge rasterisé', 0);
-  closeToSourceRed(pixel(vector, width, 1000, 1110), 'Aplat rouge du bandeau rasterisé', 0);
+  assertRedWithinTolerance(pixel(vector, width, 1710, 80), 'Aplat rouge du badge rasterisé', 0);
+  assertRedWithinTolerance(pixel(vector, width, 1000, 1110), 'Aplat rouge du bandeau rasterisé', 0);
   console.log(`Watermark vectoriel comparé au WebP : erreur moyenne ${meanCoverageError.toFixed(4)}, IoU ${glyphIou.toFixed(4)}, badge et bandeau #${SUKI_RED.slice(1)}.`);
 
   const videoPath = process.argv[2] === '--video' ? process.argv[3] : null;
   if (videoPath) {
     const decodedVideo = decodeRgb(videoPath, 1280, 720);
-    // VP9 4:4:4 avoids chroma subsampling; CRF 18 keeps the logo's flat
-    // brand-red pixels exactly stable after decoding and downloading.
-    closeToSourceRed(pixel(decodedVideo, 1280, 1070, 65), 'Badge WebM décodé', 0);
-    closeToSourceRed(pixel(decodedVideo, 1280, 640, 705), 'Bandeau WebM décodé', 0);
-    console.log('Contrôle WebM VP9 4:4:4 décodé réussi : badge et bandeau sont exactement #E63946.');
+    // VP9 4:4:4 avoids chroma subsampling. Lossy decoding may shift one RGB
+    // level; the vector master above remains checked against the exact source.
+    assertRedWithinTolerance(pixel(decodedVideo, 1280, 1070, 65), 'Badge WebM décodé', 1);
+    assertRedWithinTolerance(pixel(decodedVideo, 1280, 640, 705), 'Bandeau WebM décodé', 1);
+    console.log(`Contrôle WebM VP9 4:4:4 décodé réussi : badge et bandeau sont à ±1 niveau RGB de ${SUKI_RED}.`);
   }
 } finally {
   rmSync(temporaryDirectory, { recursive: true, force: true });

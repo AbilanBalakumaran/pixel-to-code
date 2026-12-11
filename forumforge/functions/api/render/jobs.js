@@ -15,8 +15,8 @@ export async function onRequestPost({ request, env }) {
   try {
     await enforceQuota(env);
     const { manifest, audio, uploads } = normalizeManifest(body, request, id, token);
-    if (!audio) return json({ error: 'La piste audio WAV est requise pour un rendu serveur.' }, 400);
-    await env.RENDER_BUCKET.put(audioKey(id), audio, { httpMetadata: { contentType: 'audio/wav' } });
+    if (!audio) return json({ error: 'Une piste audio valide est requise pour un rendu serveur.' }, 400);
+    await env.RENDER_BUCKET.put(audioKey(id, manifest.audioContentType), audio, { httpMetadata: { contentType: manifest.audioContentType } });
     const job = { id, token, status: uploads.length ? 'uploading' : 'queued', progress: 0, manifest, mediaUploads: uploads, notificationSubscriptionId, createdAt: manifest.createdAt, updatedAt: manifest.createdAt };
     await writeJob(env, job);
     if (uploads.length) {
