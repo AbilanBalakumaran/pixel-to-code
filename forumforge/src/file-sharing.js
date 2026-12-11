@@ -37,6 +37,17 @@ function mimeTypeFor(filename, blob) {
   return MIME_BY_EXTENSION[extension] || 'application/octet-stream';
 }
 
+function savePickerOptionsFor(filename) {
+  const mimeType = mimeTypeFor(filename, null);
+  const extension = String(filename || '').match(/\.[a-z0-9]+$/i)?.[0];
+  const options = { suggestedName: filename || 'download' };
+  if (extension && mimeType !== 'application/octet-stream') {
+    const description = mimeType.startsWith('video/') ? 'Vidéo' : mimeType.startsWith('image/') ? 'Image' : 'Fichier';
+    options.types = [{ description: `${description} ${extension}`, accept: { [mimeType]: [extension] } }];
+  }
+  return options;
+}
+
 export async function shareOrDownloadFile(source, filename, {
   title = filename,
   navigatorRef = globalThis.navigator,
@@ -44,6 +55,7 @@ export async function shareOrDownloadFile(source, filename, {
   fetchRef = globalThis.fetch,
   FileRef = globalThis.File,
   URLRef = globalThis.URL,
+  saveFilePickerRef = typeof globalThis.showSaveFilePicker === 'function' ? globalThis.showSaveFilePicker.bind(globalThis) : null,
 } = {}) {
   const appleMobile = isAppleMobile(navigatorRef);
   const sourceIsBlob = typeof Blob !== 'undefined' && source instanceof Blob;
@@ -52,6 +64,26 @@ export async function shareOrDownloadFile(source, filename, {
     && typeof FileRef === 'function';
 
   if (appleMobile && !fileShareApiAvailable) return 'unsupported';
+
+  if (!appleMobile && typeof saveFilePickerRef === 'function') {
+    const suggestedName = sourceIsBlob ? filenameForMime(filename, mimeTypeFor(filename, source)) : filename;
+    try {
+      const handle = await saveFilePickerRef(savePickerOptionsFor(suggestedName));
+      let blob = sourceIsBlob ? source : null;
+      if (!blob) {
+        const response = await fetchRef(String(source));
+        if (!response.ok) throw new Error('Le fichier n’a pas pu être récupéré.');
+        blob = await response.blob();
+      }
+      const writable = await handle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+      return 'saved';
+    } catch (error) {
+      if (error?.name === 'AbortError') return 'cancelled';
+      throw error;
+    }
+  }
 
   let blob = sourceIsBlob ? source : null;
   if (fileShareApiAvailable) {

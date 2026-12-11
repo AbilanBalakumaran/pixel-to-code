@@ -75,6 +75,39 @@ test('desktop falls back to a regular download when native file sharing is unava
   assert.equal(clicks[0].download, 'film.mp4');
 });
 
+test('desktop opens the native Save As picker and writes the WebM under its matching extension', async () => {
+  const blob = new Blob(['movie'], { type: 'video/webm' });
+  let pickerOptions;
+  let savedBlob;
+  let closed = false;
+  const result = await shareOrDownloadFile(blob, 'film.mp4', {
+    navigatorRef: { userAgent: 'Desktop browser', platform: 'Win32', maxTouchPoints: 0 },
+    documentRef: fakeDocument().documentRef,
+    saveFilePickerRef: async (options) => {
+      pickerOptions = options;
+      return { createWritable: async () => ({ write: async (value) => { savedBlob = value; }, close: async () => { closed = true; } }) };
+    },
+  });
+
+  assert.equal(result, 'saved');
+  assert.equal(pickerOptions.suggestedName, 'film.webm');
+  assert.deepEqual(pickerOptions.types[0].accept, { 'video/webm': ['.webm'] });
+  assert.equal(savedBlob, blob);
+  assert.equal(closed, true);
+});
+
+test('cancelling the desktop Save As picker does not start a second download', async () => {
+  const { documentRef, clicks } = fakeDocument();
+  const result = await shareOrDownloadFile(new Blob(['movie'], { type: 'video/webm' }), 'film.webm', {
+    navigatorRef: { userAgent: 'Desktop browser', platform: 'Win32', maxTouchPoints: 0 },
+    documentRef,
+    saveFilePickerRef: async () => { throw Object.assign(new Error('User cancelled'), { name: 'AbortError' }); },
+  });
+
+  assert.equal(result, 'cancelled');
+  assert.equal(clicks.length, 0);
+});
+
 test('cancelling the native share sheet does not trigger a second download or open the file', async () => {
   const { documentRef, clicks } = fakeDocument();
   const result = await shareOrDownloadFile(new Blob(['movie'], { type: 'video/mp4' }), 'film.mp4', {
