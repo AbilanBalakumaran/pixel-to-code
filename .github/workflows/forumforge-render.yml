@@ -18,13 +18,10 @@ jobs:
       CALLBACK_SECRET: ${{ secrets.FORUMFORGE_CALLBACK_SECRET }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install FFmpeg, fontconfig and jq
+      - name: Install FFmpeg and jq
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fontconfig jq
-          mkdir -p "$HOME/.local/share/fonts"
-          cp forumforge/public/fonts/ObelixProB-cyr-fr.ttf "$HOME/.local/share/fonts/"
-          fc-cache -f "$HOME/.local/share/fonts"
+          sudo apt-get install -y -qq ffmpeg jq
       - name: Download job manifest and audio
         run: |
           set -euo pipefail
@@ -136,6 +133,7 @@ jobs:
             exit 1
           fi
           echo "Contrôle image réussi : $actual_frames image(s), cadence CFR $actual_fps."
+          node forumforge/scripts/verify-watermark-render.js --video render.mp4
           curl --fail --silent --show-error --retry 2 -X PATCH -H "X-Render-Callback: $CALLBACK_SECRET" -H "Content-Type: application/json" --data '{"status":"running","progress":98}' "$APP_URL/api/render/jobs/$JOB_ID" >/dev/null || echo "::warning::Impossible de transmettre le jalon de validation."
       - name: Upload result and mark complete
         run: |

@@ -2268,7 +2268,6 @@ function App() {
         candidate.src = url;
         candidate.load();
       });
-      if (document.fonts?.load) await document.fonts.load('700 23px "Obelix Pro"', 'SukiAMV');
       loadedVisuals = await preloadSceneVideos(scenes, loadVideo, 4);
       const audioBuffer = await audioContext.decodeAudioData(await (await fetch(voiceAudioUrl)).arrayBuffer());
       // The narration duration is measured from the generated voice, but the
