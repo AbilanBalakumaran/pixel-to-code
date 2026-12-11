@@ -158,6 +158,22 @@ test('video file extensions follow the actual MIME type in native sharing', asyn
   assert.equal(sharedTitle, 'film.mp4');
 });
 
+test('iPhone sharing normalizes MediaRecorder MP4 codec MIME parameters to video/mp4', async () => {
+  let sharedFile;
+  const result = await shareOrDownloadFile(new Blob(['movie'], { type: 'video/mp4;codecs=avc1,mp4a' }), 'film.webm', {
+    navigatorRef: appleNavigator({
+      canShare: ({ files }) => files[0]?.type === 'video/mp4',
+      share: async ({ files }) => { [sharedFile] = files; },
+    }),
+    documentRef: fakeDocument().documentRef,
+    FileRef: FakeFile,
+  });
+
+  assert.equal(result, 'shared');
+  assert.equal(sharedFile.name, 'film.mp4');
+  assert.equal(sharedFile.type, 'video/mp4');
+});
+
 test('video file extensions follow the actual MIME type in a regular Blob download', async () => {
   const { documentRef, clicks } = fakeDocument();
   const result = await shareOrDownloadFile(new Blob(['movie'], { type: 'video/mp4' }), 'film.webm', {

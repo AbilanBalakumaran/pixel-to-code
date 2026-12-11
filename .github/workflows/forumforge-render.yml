@@ -53,6 +53,8 @@ jobs:
           VIDEO_QUALITY_CRF=18
           VIDEO_OUTPUT_ARGS=(-c:v libvpx-vp9 -deadline good -cpu-used 4 -row-mt 1 -crf "$VIDEO_QUALITY_CRF" -b:v 0 -pix_fmt yuv444p)
           AUDIO_OUTPUT_ARGS=(-c:a libopus -b:a 160k)
+          COMPAT_VIDEO_ARGS=(-c:v libx264 -profile:v baseline -level:v 3.1 -preset medium -b:v 4M -maxrate 5M -bufsize 8M -pix_fmt yuv420p -color_range tv -color_primaries bt709 -color_trc bt709 -colorspace bt709)
+          COMPAT_AUDIO_ARGS=(-c:a aac -b:a 128k -ar 48000 -ac 2 -movflags +faststart)
           WATERMARK_SVG="$RUNNER_TEMP/framewatermarksukiamv.svg"
           OVERLAY_FILE="$RUNNER_TEMP/framewatermarksukiamv.png"
           node forumforge/scripts/build-watermark-svg.js > "$WATERMARK_SVG"
@@ -118,9 +120,9 @@ jobs:
           done < scenes.tsv
           post_progress 85
           if awk -v volume="$MUSIC_VOLUME" 'BEGIN { exit !(volume > 0) }'; then
-            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -stream_loop -1 -i ambient.mp3 -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[voice];[2:a]aresample=48000,volume=$MUSIC_VOLUME,atrim=duration=$OUTPUT_DURATION,afade=t=in:st=0:d=0.65,afade=t=out:st=$fade_out_start:d=$fade_out_duration[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.98[aout];[0:v]format=yuv444p[base];[3:v]scale=1280:720:flags=lanczos,format=rgba[wm];[base][wm]overlay=0:0:format=auto[vout]" -map "[vout]" -map "[aout]" "${VIDEO_OUTPUT_ARGS[@]}" -fps_mode cfr -avoid_negative_ts make_zero "${AUDIO_OUTPUT_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.webm
+            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -stream_loop -1 -i ambient.mp3 -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[voice];[2:a]aresample=48000,volume=$MUSIC_VOLUME,atrim=duration=$OUTPUT_DURATION,afade=t=in:st=0:d=0.65,afade=t=out:st=$fade_out_start:d=$fade_out_duration[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.98[aout];[0:v]format=yuv444p[base];[3:v]scale=1280:720:flags=lanczos,format=rgba[wm];[base][wm]overlay=0:0:format=auto,split=2[vwebm][vmp4];[aout]asplit=2[awebm][amp4]" -map "[vwebm]" -map "[awebm]" "${VIDEO_OUTPUT_ARGS[@]}" -fps_mode cfr -avoid_negative_ts make_zero "${AUDIO_OUTPUT_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.webm -map "[vmp4]" -map "[amp4]" "${COMPAT_VIDEO_ARGS[@]}" -fps_mode cfr -r "$SCENE_VIDEO_FPS" -avoid_negative_ts make_zero "${COMPAT_AUDIO_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" compatible.mp4 || { echo "::warning::L’encodage H.264 a échoué; le WebM maître reste prioritaire."; rm -f compatible.mp4; }
           else
-            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[aout];[0:v]format=yuv444p[base];[2:v]scale=1280:720:flags=lanczos,format=rgba[wm];[base][wm]overlay=0:0:format=auto[vout]" -map "[vout]" -map "[aout]" "${VIDEO_OUTPUT_ARGS[@]}" -fps_mode cfr -avoid_negative_ts make_zero "${AUDIO_OUTPUT_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.webm
+            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[aout];[0:v]format=yuv444p[base];[2:v]scale=1280:720:flags=lanczos,format=rgba[wm];[base][wm]overlay=0:0:format=auto,split=2[vwebm][vmp4];[aout]asplit=2[awebm][amp4]" -map "[vwebm]" -map "[awebm]" "${VIDEO_OUTPUT_ARGS[@]}" -fps_mode cfr -avoid_negative_ts make_zero "${AUDIO_OUTPUT_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.webm -map "[vmp4]" -map "[amp4]" "${COMPAT_VIDEO_ARGS[@]}" -fps_mode cfr -r "$SCENE_VIDEO_FPS" -avoid_negative_ts make_zero "${COMPAT_AUDIO_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" compatible.mp4 || { echo "::warning::L’encodage H.264 a échoué; le WebM maître reste prioritaire."; rm -f compatible.mp4; }
           fi
           post_progress 95
       - name: Verify exact output frame count
@@ -136,18 +138,15 @@ jobs:
           fi
           echo "Contrôle image réussi : $actual_frames image(s), cadence CFR $actual_fps."
           node forumforge/scripts/verify-watermark-render.js --video render.webm
+          if [ -s compatible.mp4 ]; then
+            compat_frames=$(ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=nb_read_frames -of default=noprint_wrappers=1:nokey=1 compatible.mp4 2>/dev/null || true)
+            compat_codec=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,pix_fmt -of csv=p=0 compatible.mp4 2>/dev/null || true)
+            if [ "$compat_frames" != "$expected_frames" ] || [ "$compat_codec" != "h264,yuv420p" ]; then
+              echo "::warning::Copie MP4 invalide : $compat_frames image(s), codec $compat_codec. Le WebM maître sera tout de même conservé."
+              rm -f compatible.mp4
+            fi
+          fi
           curl --fail --silent --show-error --retry 2 -X PATCH -H "X-Render-Callback: $CALLBACK_SECRET" -H "Content-Type: application/json" --data '{"status":"running","progress":98}' "$APP_URL/api/render/jobs/$JOB_ID" >/dev/null || echo "::warning::Impossible de transmettre le jalon de validation."
-      - name: Create color-managed H.264 compatibility copy
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          ffmpeg -nostdin -y -loglevel error -i render.webm -map 0:v:0 -map '0:a:0?' \
-            -c:v libx264 -preset medium -crf 16 -pix_fmt yuv420p \
-            -color_range tv -color_primaries bt709 -color_trc bt709 -colorspace bt709 \
-            -c:a aac -b:a 192k -movflags +faststart compatible.mp4
-          test -s compatible.mp4
-          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,pix_fmt \
-            -of csv=p=0 compatible.mp4 | grep -qx 'h264,yuv420p'
       - name: Upload result and mark complete
         run: |
           set -euo pipefail

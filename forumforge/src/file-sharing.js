@@ -32,7 +32,7 @@ function isAppleMobile(navigatorRef = {}) {
 }
 
 function mimeTypeFor(filename, blob, fallbackMimeType = '') {
-  if (blob?.type && blob.type !== 'application/octet-stream') return blob.type;
+  if (blob?.type && blob.type !== 'application/octet-stream') return String(blob.type).split(';', 1)[0].trim().toLowerCase();
   if (fallbackMimeType) return String(fallbackMimeType).split(';', 1)[0].trim().toLowerCase();
   const extension = String(filename || '').split('.').pop().toLowerCase();
   return MIME_BY_EXTENSION[extension] || 'application/octet-stream';
