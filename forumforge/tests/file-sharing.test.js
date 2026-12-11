@@ -169,3 +169,23 @@ test('video file extensions follow the actual MIME type in a regular Blob downlo
   assert.equal(result, 'downloaded');
   assert.equal(clicks[0].download, 'film.mp4');
 });
+
+test('iPhone sharing preserves every WebM byte and applies the known video MIME type', async () => {
+  const originalBytes = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x00, 0xff, 0x10]);
+  let sharedFile;
+  const result = await shareOrDownloadFile('https://example.test/render.webm', 'film.webm', {
+    mimeType: 'video/webm;codecs=vp9,opus',
+    navigatorRef: appleNavigator({
+      canShare: ({ files }) => files[0]?.type === 'video/webm',
+      share: async ({ files }) => { [sharedFile] = files; },
+    }),
+    fetchRef: async () => ({ ok: true, blob: async () => new Blob([originalBytes], { type: 'application/octet-stream' }) }),
+    documentRef: fakeDocument().documentRef,
+    FileRef: FakeFile,
+  });
+
+  assert.equal(result, 'shared');
+  assert.equal(sharedFile.name, 'film.webm');
+  assert.equal(sharedFile.type, 'video/webm');
+  assert.deepEqual(new Uint8Array(await sharedFile.parts[0].arrayBuffer()), originalBytes);
+});

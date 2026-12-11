@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { legacyResultKey, normalizeManifest, resultKey, safeMediaId, sceneMediaKey } from '../functions/api/render-job-lib.js';
+import { compatibleResultKey, legacyResultKey, normalizeManifest, resultKey, safeMediaId, sceneMediaKey } from '../functions/api/render-job-lib.js';
 import { onRequestGet, onRequestPut } from '../functions/api/render/jobs/[id]/media/[mediaId].js';
 import { onRequestGet as getJob } from '../functions/api/render/jobs/[id].js';
 import { onRequestGet as getRenderResult, onRequestPost as saveRenderResult } from '../functions/api/render/jobs/[id]/result.js';
+import { onRequestGet as getCompatibleResult, onRequestPost as saveCompatibleResult } from '../functions/api/render/jobs/[id]/compat.js';
 
 const JOB_ID = 'render-job-1234567890';
 const TOKEN = 'a'.repeat(64);
@@ -208,4 +209,36 @@ test('historical MP4 results remain readable but new result uploads require WebM
   const fallbackRoute = await getJob({ request: new Request(`${url}?token=${TOKEN}`), env, params });
   assert.equal(fallbackRoute.headers.get('content-type'), 'video/mp4');
   assert.match(fallbackRoute.headers.get('content-disposition'), /\.mp4/);
+});
+
+test('compatible MP4 is stored separately and callback-protected without changing the WebM master', async () => {
+  const bucket = makeBucket();
+  await storeJob(bucket, { id: JOB_ID, token: TOKEN, status: 'completed' });
+  const env = { RENDER_BUCKET: bucket, RENDER_CALLBACK_SECRET: 'callback-secret' };
+  const params = { id: JOB_ID };
+  const mp4Bytes = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 109, 112, 52, 50]);
+  const webmBytes = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3]);
+  await bucket.put(resultKey(JOB_ID), webmBytes, { httpMetadata: { contentType: 'video/webm' } });
+
+  const unauthorizedWrite = await saveCompatibleResult({
+    request: new Request(`https://forumforge.pages.dev/api/render/jobs/${JOB_ID}/compat?token=${TOKEN}`, { method: 'POST', headers: { 'Content-Type': 'video/mp4' }, body: mp4Bytes }),
+    env,
+    params,
+  });
+  assert.equal(unauthorizedWrite.status, 404);
+
+  const saved = await saveCompatibleResult({
+    request: new Request(`https://forumforge.pages.dev/api/render/jobs/${JOB_ID}/compat`, { method: 'POST', headers: { 'Content-Type': 'video/mp4', 'X-Render-Callback': 'callback-secret' }, body: mp4Bytes }),
+    env,
+    params,
+  });
+  assert.equal(saved.status, 200);
+  assert.equal(bucket.objects.get(compatibleResultKey(JOB_ID)).options.httpMetadata.contentType, 'video/mp4');
+
+  const fetched = await getCompatibleResult({ request: new Request(`https://forumforge.pages.dev/api/render/jobs/${JOB_ID}/compat?token=${TOKEN}`), env, params });
+  assert.equal(fetched.status, 200);
+  assert.equal(fetched.headers.get('content-type'), 'video/mp4');
+  assert.match(fetched.headers.get('content-disposition'), /compatible\.mp4/);
+  assert.deepEqual(new Uint8Array(await fetched.arrayBuffer()), mp4Bytes);
+  assert.deepEqual(new Uint8Array(await bucket.get(resultKey(JOB_ID)).then((item) => item.body)), webmBytes);
 });

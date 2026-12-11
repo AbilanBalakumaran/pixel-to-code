@@ -137,9 +137,25 @@ jobs:
           echo "Contrôle image réussi : $actual_frames image(s), cadence CFR $actual_fps."
           node forumforge/scripts/verify-watermark-render.js --video render.webm
           curl --fail --silent --show-error --retry 2 -X PATCH -H "X-Render-Callback: $CALLBACK_SECRET" -H "Content-Type: application/json" --data '{"status":"running","progress":98}' "$APP_URL/api/render/jobs/$JOB_ID" >/dev/null || echo "::warning::Impossible de transmettre le jalon de validation."
+      - name: Create color-managed H.264 compatibility copy
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          ffmpeg -nostdin -y -loglevel error -i render.webm -map 0:v:0 -map '0:a:0?' \
+            -c:v libx264 -preset medium -crf 16 -pix_fmt yuv420p \
+            -color_range tv -color_primaries bt709 -color_trc bt709 -colorspace bt709 \
+            -c:a aac -b:a 192k -movflags +faststart compatible.mp4
+          test -s compatible.mp4
+          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,pix_fmt \
+            -of csv=p=0 compatible.mp4 | grep -qx 'h264,yuv420p'
       - name: Upload result and mark complete
         run: |
           set -euo pipefail
+          if [ -s compatible.mp4 ]; then
+            curl --fail --retry 2 -X POST -H "X-Render-Callback: $CALLBACK_SECRET" -H "Content-Type: video/mp4" --data-binary @compatible.mp4 "$APP_URL/api/render/jobs/$JOB_ID/compat" || echo "::warning::Le MP4 compatible n'a pas pu être téléversé; le WebM maître est disponible."
+          else
+            echo "::warning::Conversion MP4 indisponible; le WebM maître est disponible."
+          fi
           curl --fail --retry 3 -X POST -H "X-Render-Callback: $CALLBACK_SECRET" -H "Content-Type: video/webm" --data-binary @render.webm "$APP_URL/api/render/jobs/$JOB_ID/result"
       - name: Mark failed when a step fails
         if: failure()

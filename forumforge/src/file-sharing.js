@@ -31,8 +31,9 @@ function isAppleMobile(navigatorRef = {}) {
     || (platform === 'MacIntel' && Number(navigatorRef.maxTouchPoints) > 1);
 }
 
-function mimeTypeFor(filename, blob) {
-  if (blob?.type) return blob.type;
+function mimeTypeFor(filename, blob, fallbackMimeType = '') {
+  if (blob?.type && blob.type !== 'application/octet-stream') return blob.type;
+  if (fallbackMimeType) return String(fallbackMimeType).split(';', 1)[0].trim().toLowerCase();
   const extension = String(filename || '').split('.').pop().toLowerCase();
   return MIME_BY_EXTENSION[extension] || 'application/octet-stream';
 }
@@ -56,6 +57,7 @@ export async function shareOrDownloadFile(source, filename, {
   FileRef = globalThis.File,
   URLRef = globalThis.URL,
   saveFilePickerRef = typeof globalThis.showSaveFilePicker === 'function' ? globalThis.showSaveFilePicker.bind(globalThis) : null,
+  mimeType: expectedMimeType = '',
 } = {}) {
   const appleMobile = isAppleMobile(navigatorRef);
   const sourceIsBlob = typeof Blob !== 'undefined' && source instanceof Blob;
@@ -66,7 +68,7 @@ export async function shareOrDownloadFile(source, filename, {
   if (appleMobile && !fileShareApiAvailable) return 'unsupported';
 
   if (!appleMobile && typeof saveFilePickerRef === 'function') {
-    const suggestedName = sourceIsBlob ? filenameForMime(filename, mimeTypeFor(filename, source)) : filename;
+    const suggestedName = sourceIsBlob ? filenameForMime(filename, mimeTypeFor(filename, source, expectedMimeType)) : filename;
     try {
       const handle = await saveFilePickerRef(savePickerOptionsFor(suggestedName));
       let blob = sourceIsBlob ? source : null;
@@ -92,7 +94,7 @@ export async function shareOrDownloadFile(source, filename, {
       if (!response.ok) throw new Error('Le fichier n’a pas pu être récupéré.');
       blob = await response.blob();
     }
-    const fileMimeType = mimeTypeFor(filename, blob);
+    const fileMimeType = mimeTypeFor(filename, blob, expectedMimeType);
     const fileName = filenameForMime(filename, fileMimeType);
     const file = new FileRef([blob], fileName, { type: fileMimeType });
     let canShareFile = false;
@@ -120,7 +122,7 @@ export async function shareOrDownloadFile(source, filename, {
 
   const anchor = documentRef.createElement('a');
   anchor.href = href;
-  anchor.download = sourceIsBlob ? filenameForMime(filename, mimeTypeFor(filename, source)) : filename;
+  anchor.download = sourceIsBlob ? filenameForMime(filename, mimeTypeFor(filename, source, expectedMimeType)) : filename;
   anchor.hidden = true;
   documentRef.body?.appendChild(anchor);
   anchor.click();

@@ -16,6 +16,7 @@ const watermarkPath = fileURLToPath(new URL('../../forumforge/public/branding/fr
 const watermark = readFileSync(watermarkPath);
 const renderStep = workflow.split('      - name: Render scenes with FFmpeg\n')[1]?.split('      - name: Verify exact output frame count\n')[0] || '';
 const verifyStep = workflow.split('      - name: Verify exact output frame count\n')[1]?.split('      - name: Upload result and mark complete\n')[0] || '';
+const compatibleStep = workflow.split('      - name: Create color-managed H.264 compatibility copy\n')[1]?.split('      - name: Upload result and mark complete\n')[0] || '';
 
 test('the original transparent WebP remains available as the 2048x1152 comparison reference', () => {
   assert.equal(watermark.subarray(0, 4).toString('ascii'), 'RIFF');
@@ -109,4 +110,16 @@ test('GitHub render refuses an incomplete or non-CFR encoded output before uploa
   assert.match(rasterCheck, /meanCoverageError/);
   assert.match(rasterCheck, /glyphIou/);
   assert.match(rasterCheck, /--video/);
+});
+
+test('compatibility MP4 is a separate H.264 copy and never replaces the color-faithful WebM master', () => {
+  assert.match(compatibleStep, /continue-on-error: true/);
+  assert.match(compatibleStep, /-i render\.webm/);
+  assert.match(compatibleStep, /-c:v libx264 .* -pix_fmt yuv420p/);
+  assert.match(compatibleStep, /-color_primaries bt709 -color_trc bt709 -colorspace bt709/);
+  assert.match(compatibleStep, /compatible\.mp4/);
+  assert.match(workflow, /Content-Type: video\/mp4.*--data-binary @compatible\.mp4.*\/compat/);
+  assert.match(workflow, /Content-Type: video\/webm.*--data-binary @render\.webm.*\/result/);
+  assert.ok(workflow.indexOf('--data-binary @compatible.mp4') < workflow.indexOf('--data-binary @render.webm'));
+  assert.match(workflow, /-pix_fmt yuv444p/);
 });
