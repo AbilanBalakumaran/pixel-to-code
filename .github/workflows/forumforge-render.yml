@@ -49,7 +49,7 @@ jobs:
           }
           post_progress 5
           VIDEO_QUALITY_CRF=18
-          OVERLAY_FILE="$PWD/forumforge/public/branding/framewatermarksukiamv-1280x720.png"
+          OVERLAY_FILE="$PWD/forumforge/public/branding/framewatermarksukiamv.webp"
           test -s "$OVERLAY_FILE"
           CUT_LEAD_SECONDS=$(awk 'BEGIN { printf "%.6f", 5 / 30 }')
           OUTPUT_DURATION=$(awk -v frames="$TOTAL_FRAME_COUNT" -v fps="$SCENE_VIDEO_FPS" 'BEGIN { printf "%.6f", frames / fps }')
@@ -111,9 +111,9 @@ jobs:
           done < scenes.tsv
           post_progress 85
           if awk -v volume="$MUSIC_VOLUME" 'BEGIN { exit !(volume > 0) }'; then
-            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -stream_loop -1 -i ambient.mp3 -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[voice];[2:a]aresample=48000,volume=$MUSIC_VOLUME,atrim=duration=$OUTPUT_DURATION,afade=t=in:st=0:d=0.65,afade=t=out:st=$fade_out_start:d=$fade_out_duration[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.98[aout];[0:v][3:v]overlay=0:0:format=auto[vout]" -map "[vout]" -map "[aout]" -c:v libx264 -preset medium -crf "$VIDEO_QUALITY_CRF" -pix_fmt yuv420p -fps_mode cfr -avoid_negative_ts make_zero -video_track_timescale "$SCENE_VIDEO_FPS" -c:a aac -b:a 192k -movflags +faststart -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.mp4
+            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -stream_loop -1 -i ambient.mp3 -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[voice];[2:a]aresample=48000,volume=$MUSIC_VOLUME,atrim=duration=$OUTPUT_DURATION,afade=t=in:st=0:d=0.65,afade=t=out:st=$fade_out_start:d=$fade_out_duration[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.98[aout];[3:v]scale=1280:720:flags=lanczos[wm];[0:v][wm]overlay=0:0:format=auto[vout]" -map "[vout]" -map "[aout]" -c:v libx264 -preset medium -crf "$VIDEO_QUALITY_CRF" -pix_fmt yuv420p -fps_mode cfr -avoid_negative_ts make_zero -video_track_timescale "$SCENE_VIDEO_FPS" -c:a aac -b:a 192k -movflags +faststart -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.mp4
           else
-            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[aout];[0:v][2:v]overlay=0:0:format=auto[vout]" -map "[vout]" -map "[aout]" -c:v libx264 -preset medium -crf "$VIDEO_QUALITY_CRF" -pix_fmt yuv420p -fps_mode cfr -avoid_negative_ts make_zero -video_track_timescale "$SCENE_VIDEO_FPS" -c:a aac -b:a 192k -movflags +faststart -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.mp4
+            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[aout];[2:v]scale=1280:720:flags=lanczos[wm];[0:v][wm]overlay=0:0:format=auto[vout]" -map "[vout]" -map "[aout]" -c:v libx264 -preset medium -crf "$VIDEO_QUALITY_CRF" -pix_fmt yuv420p -fps_mode cfr -avoid_negative_ts make_zero -video_track_timescale "$SCENE_VIDEO_FPS" -c:a aac -b:a 192k -movflags +faststart -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.mp4
           fi
           post_progress 95
       - name: Verify exact output frame count

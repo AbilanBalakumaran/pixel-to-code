@@ -1,5 +1,5 @@
 export const SUKI_LABEL = 'SukiAMV';
-export const SUKI_RED = '#E51B2D';
+export const SUKI_RED = '#E63946';
 export const SUKI_FONT_FAMILY = '"Obelix Pro", "Arial Black", sans-serif';
 const SVG_FONT_FAMILY = SUKI_FONT_FAMILY.replaceAll('"', '&quot;');
 const REFERENCE_WIDTH = 1080;

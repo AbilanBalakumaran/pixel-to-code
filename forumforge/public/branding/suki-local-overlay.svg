@@ -31,7 +31,7 @@
       y="677"
       width="1280"
       height="43"
-      fill="#E51B2D" />
+      fill="#E63946" />
 
   <!-- Logo autonome placé à 42 px du bord droit et 30 px du haut. -->
   <g transform="translate(1029 0)">
@@ -41,7 +41,7 @@
       width="178"
       height="53"
       rx="14"
-      fill="#E51B2D"
+      fill="#E63946"
       filter="url(#suki-shadow)" />
     <text
       x="52"

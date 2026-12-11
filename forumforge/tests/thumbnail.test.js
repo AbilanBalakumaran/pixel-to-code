@@ -24,10 +24,10 @@ test('thumbnail SVG layers images and applies a compact upper-right SukiAMV badg
   const badgeHeight = numericAttribute('height');
   assert.ok(badgeX > 1000 && badgeX + badgeWidth > 1230 && badgeX + badgeWidth < 1240, 'badge sits near the upper-right edge with a safe margin');
   assert.ok(badgeY < 50 && badgeHeight < 55 && badgeWidth < 180, 'badge is much smaller than the previous version');
-  assert.match(badge[1], /rx="14\.222" fill="#E51B2D"/);
+  assert.match(badge[1], /rx="14\.222" fill="#E63946"/);
   assert.match(svg, /class="suki-watermark-label"[^>]*fill="#FFFFFF"[^>]*font-family="&quot;Obelix Pro&quot;, &quot;Arial Black&quot;, sans-serif"[^>]*font-size="28\.444"/);
   assert.match(svg, /flood-color="#000000" flood-opacity="0\.5"/);
-  assert.match(svg, /class="suki-watermark-bar" x="0" y="691\.556" width="1280" height="28\.444" fill="#E51B2D"/);
+  assert.match(svg, /class="suki-watermark-bar" x="0" y="691\.556" width="1280" height="28\.444" fill="#E63946"/);
   assert.doesNotMatch(svg, /translate\(1000 38\)|x="123\.259" y="246\.519"|<circle/);
   assert.match(svg, /stroke-width=\"30\"/);
   assert.match(svg, /M720 0L690 170L765 410L600 720/);

@@ -2268,7 +2268,7 @@ function App() {
         candidate.load();
       });
       const watermarkImage = new Image();
-      watermarkImage.src = '/branding/framewatermarksukiamv-1280x720.png';
+      watermarkImage.src = '/branding/framewatermarksukiamv.webp';
       await new Promise((resolve, reject) => {
         watermarkImage.onload = resolve;
         watermarkImage.onerror = () => reject(new Error('Le watermark SukiAMV n’a pas pu être chargé.'));

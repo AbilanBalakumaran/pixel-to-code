@@ -5,16 +5,28 @@ import { fileURLToPath } from 'node:url';
 
 const workflowPath = fileURLToPath(new URL('../../.github/workflows/forumforge-render.yml', import.meta.url));
 const workflow = readFileSync(workflowPath, 'utf8');
-const watermarkPath = fileURLToPath(new URL('../../forumforge/public/branding/framewatermarksukiamv-1280x720.png', import.meta.url));
+const appPath = fileURLToPath(new URL('../../forumforge/src/main.jsx', import.meta.url));
+const app = readFileSync(appPath, 'utf8');
+const watermarkPath = fileURLToPath(new URL('../../forumforge/public/branding/framewatermarksukiamv.webp', import.meta.url));
 const watermark = readFileSync(watermarkPath);
 const renderStep = workflow.split('      - name: Render scenes with FFmpeg\n')[1]?.split('      - name: Verify exact output frame count\n')[0] || '';
 const verifyStep = workflow.split('      - name: Verify exact output frame count\n')[1]?.split('      - name: Upload result and mark complete\n')[0] || '';
 
-test('the shared GitHub/local watermark is a transparent 1280x720 RGBA PNG', () => {
-  assert.deepEqual([...watermark.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
-  assert.equal(watermark.readUInt32BE(16), 1280);
-  assert.equal(watermark.readUInt32BE(20), 720);
-  assert.equal(watermark[25], 6, 'PNG must use RGBA color type');
+test('the shared GitHub/local watermark is the original transparent 2048x1152 WebP master', () => {
+  assert.equal(watermark.subarray(0, 4).toString('ascii'), 'RIFF');
+  assert.equal(watermark.subarray(8, 12).toString('ascii'), 'WEBP');
+  assert.equal(watermark.subarray(12, 16).toString('ascii'), 'VP8X');
+  const width = 1 + watermark[24] + (watermark[25] << 8) + (watermark[26] << 16);
+  const height = 1 + watermark[27] + (watermark[28] << 8) + (watermark[29] << 16);
+  assert.equal(width, 2048);
+  assert.equal(height, 1152);
+  assert.ok(watermark[20] & 0x10, 'WebP extended header must preserve alpha transparency');
+});
+
+test('local video export uses the same high-resolution watermark master with high-quality image smoothing', () => {
+  assert.match(app, /watermarkImage\.src = '\/branding\/framewatermarksukiamv\.webp'/);
+  assert.match(app, /imageSmoothingQuality = 'high'/);
+  assert.match(app, /context\.drawImage\(watermarkImage, 0, 0, canvas\.width, canvas\.height\)/);
 });
 
 test('GitHub render plays each video source once, pads its last frame, and writes exact CFR frame counts', () => {
@@ -31,8 +43,9 @@ test('GitHub render plays each video source once, pads its last frame, and write
   assert.match(workflow, /music_volume=\$\(jq -r '\.manifest\.musicVolume \/\/ 0' job\.json\)/);
   assert.match(workflow, /MUSIC_VOLUME=\$music_volume/);
   assert.match(workflow, /forumforge-ambient-bed\.mp3/);
-  assert.match(renderStep, /OVERLAY_FILE="\$PWD\/forumforge\/public\/branding\/framewatermarksukiamv-1280x720\.png"/);
-  assert.match(renderStep, /overlay=0:0:format=auto/);
+  assert.match(renderStep, /OVERLAY_FILE="\$PWD\/forumforge\/public\/branding\/framewatermarksukiamv\.webp"/);
+  assert.match(renderStep, /\[3:v\]scale=1280:720:flags=lanczos\[wm\];\[0:v\]\[wm\]overlay=0:0:format=auto/);
+  assert.match(renderStep, /\[2:v\]scale=1280:720:flags=lanczos\[wm\];\[0:v\]\[wm\]overlay=0:0:format=auto/);
   assert.match(renderStep, /tpad=stop_mode=clone:stop_duration=\$seconds,trim=duration=\$cut_seconds/);
   assert.match(renderStep, /tpad=stop_mode=clone:stop_duration=\$CUT_LEAD_SECONDS/);
   assert.match(renderStep, /-stream_loop -1 -i ambient\.mp3/);
