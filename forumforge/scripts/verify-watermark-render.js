@@ -79,11 +79,11 @@ try {
   const videoPath = process.argv[2] === '--video' ? process.argv[3] : null;
   if (videoPath) {
     const decodedVideo = decodeRgb(videoPath, 1280, 720);
-    // H.264 yuv420p is lossy and chroma-subsampled, so validate a small
-    // tolerance rather than promising byte-identical RGB after download.
-    closeToSourceRed(pixel(decodedVideo, 1280, 1070, 65), 'Badge MP4 décodé', 5);
-    closeToSourceRed(pixel(decodedVideo, 1280, 640, 705), 'Bandeau MP4 décodé', 5);
-    console.log('Contrôle MP4 décodé réussi : les deux aplats restent à ±5 niveaux RGB du rouge source.');
+    // VP9 4:4:4 avoids chroma subsampling; CRF 18 keeps the logo's flat
+    // brand-red pixels exactly stable after decoding and downloading.
+    closeToSourceRed(pixel(decodedVideo, 1280, 1070, 65), 'Badge WebM décodé', 0);
+    closeToSourceRed(pixel(decodedVideo, 1280, 640, 705), 'Bandeau WebM décodé', 0);
+    console.log('Contrôle WebM VP9 4:4:4 décodé réussi : badge et bandeau sont exactement #E63946.');
   }
 } finally {
   rmSync(temporaryDirectory, { recursive: true, force: true });

@@ -321,15 +321,15 @@ function YoutubePublishKit({ kit, videoTitle, onChooseTitle, onCopy, onRetry, th
 
 function HistoryRenderView({ entry, videoUrl, videoTitle, youtubeKit, thumbnailImages, thumbnailSources, thumbnailFrameIndex, thumbnailUrl, thumbnailBusy, onCopy, onBack, onNavigate, onDownloadFile, toast }) {
   const date = entry?.createdAt ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.createdAt)) : 'Date inconnue';
-  const archivedRenderKind = entry?.renderVersions?.find((version) => version.status === 'completed')?.kind;
-  const archivedMimeType = archivedRenderKind === 'local' ? 'video/webm' : 'video/mp4';
+  const archivedRender = entry?.renderVersions?.find((version) => version.status === 'completed');
+  const archivedMimeType = archivedRender?.mimeType || (archivedRender?.kind === 'local' ? 'video/webm' : 'video/mp4');
   return <div className="wizard-shell workspace-shell history-readonly-workspace">
     <AppNavigation view="history" onNavigate={onNavigate}/><SplashScreen visible={false}/>
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><button type="button" className="back-link" onClick={() => onNavigate('studio')}>← Accueil</button></header>
     <main className="history-render-page">
       <button type="button" className="settings-submenu-back" onClick={onBack}>&lt; Retour</button>
       <div className="history-render-heading"><span className="kicker">RENDU ARCHIVÉ · {date}</span><h1>{entry?.editorialThemeTitle || entry?.sourceTitle || videoTitle || 'Projet vidéo'}</h1><p>{videoTitle || entry?.suggestedTitle || 'Rendu vidéo'} · fiche en lecture seule</p></div>
-      {!videoUrl ? <section className="history-render-empty"><h2>Rendu MP4 indisponible</h2><p>Ce projet historique ne contient pas de fichier vidéo récupérable dans ce navigateur.</p></section> : <>
+      {!videoUrl ? <section className="history-render-empty"><h2>Rendu vidéo indisponible</h2><p>Ce projet historique ne contient pas de fichier vidéo récupérable dans ce navigateur.</p></section> : <>
         <section className="history-render-video-block" aria-label="Vidéo archivée"><video className="final-video" controls playsInline src={videoUrl}/><button type="button" className="main-action" title="Sur iPhone, choisissez Enregistrer la vidéo dans le partage natif." onClick={() => void onDownloadFile(videoUrl, filenameForMime(`forumforge-${entry?.id || 'rendu'}.mp4`, archivedMimeType), archivedMimeType)}><Icon name="download"/> Enregistrer la vidéo</button></section>
         <YoutubePublishKit kit={youtubeKit} videoTitle={videoTitle} onChooseTitle={(title) => onCopy(title, 'Titre')} onCopy={onCopy} onRetry={() => {}} thumbnailImages={thumbnailImages} thumbnailFrameIndex={thumbnailFrameIndex} thumbnailSources={thumbnailSources} onChooseFrame={() => {}} thumbnailUrl={thumbnailUrl} thumbnailBusy={thumbnailBusy} onDownloadFile={onDownloadFile} readOnly />
       </>}
@@ -1098,7 +1098,7 @@ function App() {
           ? generationHistory.flatMap((entry) => entry.renderVersions || []).find((item) => item.id === versionId)
           : null;
         if (version?.kind === 'local') resolvedMimeType = 'video/webm';
-        else if (version?.kind === 'github') resolvedMimeType = 'video/mp4';
+        else if (version?.kind === 'github') resolvedMimeType = version.mimeType || 'video/mp4';
       }
       const resolvedFilename = filenameForMime(filename, resolvedMimeType);
       const result = await shareOrDownloadFile(source, resolvedFilename);
@@ -1361,7 +1361,7 @@ function App() {
       }
       job.status = created.status || job.status;
       setAsyncRenderJob(job);
-      if (job.generationId) setGenerationHistory((current) => current.map((entry) => entry.id === job.generationId ? { ...entry, renderJob: { id: job.id, status: job.status, progress: 0 }, renderVersions: [{ id: job.versionId, kind: 'github', status: 'running', createdAt: new Date().toISOString() }, ...(entry.renderVersions || [])].slice(0, 20) } : entry));
+      if (job.generationId) setGenerationHistory((current) => current.map((entry) => entry.id === job.generationId ? { ...entry, renderJob: { id: job.id, status: job.status, progress: 0 }, renderVersions: [{ id: job.versionId, kind: 'github', status: 'running', createdAt: new Date().toISOString(), mimeType: 'video/webm' }, ...(entry.renderVersions || [])].slice(0, 20) } : entry));
       try { window.localStorage.setItem('forumforge-async-render-job', JSON.stringify(job)); } catch {}
       addTaskLog('Rendu serveur · traitement en arrière-plan', 'running', { jobId: job.id, message: 'Le rendu est lancé. GitHub prépare la vidéo en arrière-plan…' }, versionId);
       notify('Rendu serveur lancé en arrière-plan · vous pouvez fermer cet onglet. Le résultat sera récupéré depuis l’historique.');

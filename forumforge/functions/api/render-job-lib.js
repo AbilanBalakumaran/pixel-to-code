@@ -10,7 +10,8 @@ const ALLOWED_SCENE_MOTIONS = new Set(['zoom-in', 'zoom-out', 'pan-left', 'pan-r
 
 export function jobKey(id) { return `${JOB_PREFIX}${id}/job.json`; }
 export function audioKey(id) { return `${JOB_PREFIX}${id}/input.wav`; }
-export function resultKey(id) { return `${JOB_PREFIX}${id}/result.mp4`; }
+export function resultKey(id) { return `${JOB_PREFIX}${id}/result.webm`; }
+export function legacyResultKey(id) { return `${JOB_PREFIX}${id}/result.mp4`; }
 export function sceneMediaKey(id, mediaId) { return `${JOB_PREFIX}${id}/media/${mediaId}`; }
 export function inputUrl(request, id, token) {
   const url = new URL(`/api/render/jobs/${encodeURIComponent(id)}/input`, request.url);

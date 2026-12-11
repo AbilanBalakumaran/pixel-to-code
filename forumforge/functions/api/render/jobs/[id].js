@@ -1,4 +1,4 @@
-import { constantTimeEqual, readJob, writeJob, audioKey, resultKey, safeId } from '../../render-job-lib.js';
+import { constantTimeEqual, readJob, writeJob, audioKey, resultKey, legacyResultKey, safeId } from '../../render-job-lib.js';
 import { notifyRender, renderProjectTitle } from '../render-notifications.js';
 
 function responseJson(data, status = 200) { return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }); }
@@ -11,7 +11,11 @@ export async function onRequestGet({ request, env, params }) {
   const job = await readJob(env, id);
   if (!authorized(job, request, env)) return responseJson({ error: 'Job introuvable.' }, 404);
   const object = await env.RENDER_BUCKET.get(resultKey(id));
-  if (new URL(request.url).pathname.endsWith('/result')) return object ? new Response(object.body, { headers: { 'Content-Type': 'video/mp4', 'Content-Disposition': `attachment; filename="forumforge-${id}.mp4"`, 'Cache-Control': 'private, no-store' } }) : responseJson({ error: 'Résultat indisponible.' }, 404);
+  if (new URL(request.url).pathname.endsWith('/result')) {
+    if (object) return new Response(object.body, { headers: { 'Content-Type': 'video/webm', 'Content-Disposition': `attachment; filename="forumforge-${id}.webm"`, 'Cache-Control': 'private, no-store' } });
+    const legacyObject = await env.RENDER_BUCKET.get(legacyResultKey(id));
+    return legacyObject ? new Response(legacyObject.body, { headers: { 'Content-Type': 'video/mp4', 'Content-Disposition': `attachment; filename="forumforge-${id}.mp4"`, 'Cache-Control': 'private, no-store' } }) : responseJson({ error: 'Résultat indisponible.' }, 404);
+  }
   if (new URL(request.url).pathname.endsWith('/input')) {
     const audio = await env.RENDER_BUCKET.get(audioKey(id));
     return audio ? new Response(audio.body, { headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' } }) : responseJson({ error: 'Audio introuvable.' }, 404);
@@ -26,10 +30,11 @@ export async function onRequestGet({ request, env, params }) {
 export async function onRequestPost({ request, env, params }) {
   const job = await readJob(env, params.id);
   if (!authorized(job, request, env)) return responseJson({ error: 'Job introuvable.' }, 404);
-  if (!(request.headers.get('content-type') || '').includes('video/')) return responseJson({ error: 'Le résultat doit être une vidéo MP4/WebM.' }, 415);
+  const contentType = (request.headers.get('content-type') || '').split(';')[0].toLowerCase();
+  if (contentType !== 'video/webm') return responseJson({ error: 'Le résultat doit être un WebM VP9.' }, 415);
   const bytes = await request.arrayBuffer();
   if (bytes.byteLength > 500 * 1024 * 1024) return responseJson({ error: 'Résultat trop volumineux (500 Mo maximum).' }, 413);
-  await env.RENDER_BUCKET.put(resultKey(params.id), bytes, { httpMetadata: { contentType: 'video/mp4' } });
+  await env.RENDER_BUCKET.put(resultKey(params.id), bytes, { httpMetadata: { contentType } });
   job.status = 'completed'; job.progress = 100; job.updatedAt = new Date().toISOString(); job.resultBytes = bytes.byteLength;
   await writeJob(env, job);
   await notifyRender(env, job, 'completed', `La vidéo de « ${renderProjectTitle(job)} » est prête dans ForumForge.`, 'completed');

@@ -70,8 +70,8 @@ test('GitHub render plays each video source once, pads its last frame, and write
   assert.match(renderStep, /node forumforge\/scripts\/build-watermark-svg\.js > "\$WATERMARK_SVG"/);
   assert.match(renderStep, /ffmpeg -nostdin -y -loglevel error -i "\$WATERMARK_SVG" -frames:v 1 -c:v png -pix_fmt rgba "\$OVERLAY_FILE"/);
   assert.match(renderStep, /OVERLAY_FILE="\$RUNNER_TEMP\/framewatermarksukiamv\.png"/);
-  assert.match(renderStep, /\[3:v\]scale=1280:720:flags=lanczos\[wm\];\[0:v\]\[wm\]overlay=0:0:format=auto/);
-  assert.match(renderStep, /\[2:v\]scale=1280:720:flags=lanczos\[wm\];\[0:v\]\[wm\]overlay=0:0:format=auto/);
+  assert.match(renderStep, /\[3:v\]scale=1280:720:flags=lanczos,format=rgba\[wm\];\[base\]\[wm\]overlay=0:0:format=auto/);
+  assert.match(renderStep, /\[2:v\]scale=1280:720:flags=lanczos,format=rgba\[wm\];\[base\]\[wm\]overlay=0:0:format=auto/);
   assert.match(renderStep, /tpad=stop_mode=clone:stop_duration=\$seconds,trim=duration=\$cut_seconds/);
   assert.match(renderStep, /tpad=stop_mode=clone:stop_duration=\$CUT_LEAD_SECONDS/);
   assert.match(renderStep, /-stream_loop -1 -i ambient\.mp3/);
@@ -88,10 +88,13 @@ test('GitHub render plays each video source once, pads its last frame, and write
   assert.match(renderStep, /-fps_mode cfr/);
   assert.match(renderStep, /\*\.jpg\|\*\.jpeg\).*ext=jpg/);
   assert.match(renderStep, /fps=\$SCENE_VIDEO_FPS,setpts=N\/\(\$SCENE_VIDEO_FPS\*\$VIDEO_PLAYBACK_RATE\)\/TB,tpad=stop_mode=clone:stop_duration=\$seconds,trim=duration=\$cut_seconds,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=\$CUT_LEAD_SECONDS/);
-  assert.match(renderStep, /-preset medium -crf "\$VIDEO_QUALITY_CRF"/);
-  assert.match(renderStep, /-b:a 192k -movflags \+faststart/);
+  assert.match(renderStep, /VIDEO_OUTPUT_ARGS=\(-c:v libvpx-vp9 -deadline good -cpu-used 4 -row-mt 1 -crf "\$VIDEO_QUALITY_CRF" -b:v 0 -pix_fmt yuv444p\)/);
+  assert.match(renderStep, /AUDIO_OUTPUT_ARGS=\(-c:a libopus -b:a 160k\)/);
+  assert.match(renderStep, /\[0:v\]format=yuv444p\[base\]/);
+  assert.match(renderStep, /\[base\]\[wm\]overlay=0:0:format=auto\[vout\]/);
   assert.match(renderStep, /-video_track_timescale "\$SCENE_VIDEO_FPS" "\$output_file"/);
-  assert.match(renderStep, /-t "\$OUTPUT_DURATION" -frames:v "\$TOTAL_FRAME_COUNT" render\.mp4/);
+  assert.match(renderStep, /-t "\$OUTPUT_DURATION" -frames:v "\$TOTAL_FRAME_COUNT" render\.webm/);
+  assert.match(workflow, /Content-Type: video\/webm.*--data-binary @render\.webm/);
   assert.match(renderStep, /aresample=48000,apad,atrim=duration=\$OUTPUT_DURATION/);
   assert.match(renderStep, /scene_frame_count=\$\(ffprobe .*nb_read_frames/);
 });
@@ -102,7 +105,7 @@ test('GitHub render refuses an incomplete or non-CFR encoded output before uploa
   assert.match(verifyStep, /actual_fps=\$\(ffprobe .*avg_frame_rate/);
   assert.match(verifyStep, /actual_frames.*expected_frames/);
   assert.match(verifyStep, /expected_fps\/1/);
-  assert.match(verifyStep, /node forumforge\/scripts\/verify-watermark-render\.js --video render\.mp4/);
+  assert.match(verifyStep, /node forumforge\/scripts\/verify-watermark-render\.js --video render\.webm/);
   assert.match(rasterCheck, /meanCoverageError/);
   assert.match(rasterCheck, /glyphIou/);
   assert.match(rasterCheck, /--video/);

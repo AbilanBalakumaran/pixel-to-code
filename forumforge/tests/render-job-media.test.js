@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeManifest, safeMediaId, sceneMediaKey } from '../functions/api/render-job-lib.js';
+import { legacyResultKey, normalizeManifest, resultKey, safeMediaId, sceneMediaKey } from '../functions/api/render-job-lib.js';
 import { onRequestGet, onRequestPut } from '../functions/api/render/jobs/[id]/media/[mediaId].js';
 import { onRequestGet as getJob } from '../functions/api/render/jobs/[id].js';
+import { onRequestGet as getRenderResult, onRequestPost as saveRenderResult } from '../functions/api/render/jobs/[id]/result.js';
 
 const JOB_ID = 'render-job-1234567890';
 const TOKEN = 'a'.repeat(64);
@@ -156,4 +157,55 @@ test('GitHub callback can retrieve the manifest while normal job polling stays m
   const statusJson = await browser.json();
   assert.equal(statusJson.status, 'dispatched');
   assert.equal(Object.hasOwn(statusJson, 'manifest'), false);
+});
+
+
+test('GitHub render stores and serves its final VP9 WebM with matching MIME and filename', async () => {
+  const bucket = makeBucket();
+  await storeJob(bucket, { id: JOB_ID, token: TOKEN, status: 'running' });
+  const env = { RENDER_BUCKET: bucket };
+  const params = { id: JOB_ID };
+  const bytes = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3]);
+  const url = `https://forumforge.pages.dev/api/render/jobs/${JOB_ID}/result`;
+
+  const wrongFormat = await saveRenderResult({
+    request: new Request(url, { method: 'POST', headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'video/mp4' }, body: bytes }),
+    env,
+    params,
+  });
+  assert.equal(wrongFormat.status, 415);
+
+  const saved = await saveRenderResult({
+    request: new Request(url, { method: 'POST', headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'video/webm' }, body: bytes }),
+    env,
+    params,
+  });
+  assert.equal(saved.status, 200);
+  assert.equal(resultKey(JOB_ID), `render-jobs/${JOB_ID}/result.webm`);
+  assert.equal(bucket.objects.get(resultKey(JOB_ID)).options.httpMetadata.contentType, 'video/webm');
+
+  const fetched = await getRenderResult({ request: new Request(`${url}?token=${TOKEN}`), env, params });
+  assert.equal(fetched.status, 200);
+  assert.equal(fetched.headers.get('content-type'), 'video/webm');
+  assert.match(fetched.headers.get('content-disposition'), /\.webm/);
+  assert.deepEqual(new Uint8Array(await fetched.arrayBuffer()), bytes);
+});
+
+test('historical MP4 results remain readable but new result uploads require WebM', async () => {
+  const bucket = makeBucket();
+  await storeJob(bucket, { id: JOB_ID, token: TOKEN, status: 'completed' });
+  const env = { RENDER_BUCKET: bucket };
+  const params = { id: JOB_ID };
+  const url = `https://forumforge.pages.dev/api/render/jobs/${JOB_ID}/result`;
+  const bytes = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]);
+  await bucket.put(legacyResultKey(JOB_ID), bytes, { httpMetadata: { contentType: 'video/mp4' } });
+
+  const dedicatedRoute = await getRenderResult({ request: new Request(`${url}?token=${TOKEN}`), env, params });
+  assert.equal(dedicatedRoute.headers.get('content-type'), 'video/mp4');
+  assert.match(dedicatedRoute.headers.get('content-disposition'), /\.mp4/);
+  assert.deepEqual(new Uint8Array(await dedicatedRoute.arrayBuffer()), bytes);
+
+  const fallbackRoute = await getJob({ request: new Request(`${url}?token=${TOKEN}`), env, params });
+  assert.equal(fallbackRoute.headers.get('content-type'), 'video/mp4');
+  assert.match(fallbackRoute.headers.get('content-disposition'), /\.mp4/);
 });

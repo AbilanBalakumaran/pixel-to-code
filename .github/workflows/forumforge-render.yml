@@ -51,6 +51,8 @@ jobs:
           }
           post_progress 5
           VIDEO_QUALITY_CRF=18
+          VIDEO_OUTPUT_ARGS=(-c:v libvpx-vp9 -deadline good -cpu-used 4 -row-mt 1 -crf "$VIDEO_QUALITY_CRF" -b:v 0 -pix_fmt yuv444p)
+          AUDIO_OUTPUT_ARGS=(-c:a libopus -b:a 160k)
           WATERMARK_SVG="$RUNNER_TEMP/framewatermarksukiamv.svg"
           OVERLAY_FILE="$RUNNER_TEMP/framewatermarksukiamv.png"
           node forumforge/scripts/build-watermark-svg.js > "$WATERMARK_SVG"
@@ -116,9 +118,9 @@ jobs:
           done < scenes.tsv
           post_progress 85
           if awk -v volume="$MUSIC_VOLUME" 'BEGIN { exit !(volume > 0) }'; then
-            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -stream_loop -1 -i ambient.mp3 -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[voice];[2:a]aresample=48000,volume=$MUSIC_VOLUME,atrim=duration=$OUTPUT_DURATION,afade=t=in:st=0:d=0.65,afade=t=out:st=$fade_out_start:d=$fade_out_duration[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.98[aout];[3:v]scale=1280:720:flags=lanczos[wm];[0:v][wm]overlay=0:0:format=auto[vout]" -map "[vout]" -map "[aout]" -c:v libx264 -preset medium -crf "$VIDEO_QUALITY_CRF" -pix_fmt yuv420p -fps_mode cfr -avoid_negative_ts make_zero -video_track_timescale "$SCENE_VIDEO_FPS" -c:a aac -b:a 192k -movflags +faststart -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.mp4
+            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -stream_loop -1 -i ambient.mp3 -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[voice];[2:a]aresample=48000,volume=$MUSIC_VOLUME,atrim=duration=$OUTPUT_DURATION,afade=t=in:st=0:d=0.65,afade=t=out:st=$fade_out_start:d=$fade_out_duration[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.98[aout];[0:v]format=yuv444p[base];[3:v]scale=1280:720:flags=lanczos,format=rgba[wm];[base][wm]overlay=0:0:format=auto[vout]" -map "[vout]" -map "[aout]" "${VIDEO_OUTPUT_ARGS[@]}" -fps_mode cfr -avoid_negative_ts make_zero "${AUDIO_OUTPUT_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.webm
           else
-            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[aout];[2:v]scale=1280:720:flags=lanczos[wm];[0:v][wm]overlay=0:0:format=auto[vout]" -map "[vout]" -map "[aout]" -c:v libx264 -preset medium -crf "$VIDEO_QUALITY_CRF" -pix_fmt yuv420p -fps_mode cfr -avoid_negative_ts make_zero -video_track_timescale "$SCENE_VIDEO_FPS" -c:a aac -b:a 192k -movflags +faststart -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.mp4
+            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i audio.wav -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[aout];[0:v]format=yuv444p[base];[2:v]scale=1280:720:flags=lanczos,format=rgba[wm];[base][wm]overlay=0:0:format=auto[vout]" -map "[vout]" -map "[aout]" "${VIDEO_OUTPUT_ARGS[@]}" -fps_mode cfr -avoid_negative_ts make_zero "${AUDIO_OUTPUT_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.webm
           fi
           post_progress 95
       - name: Verify exact output frame count
@@ -126,19 +128,19 @@ jobs:
           set -euo pipefail
           expected_frames=$(jq -r '.manifest.frameCount' job.json)
           expected_fps=$(jq -r '.manifest.frameRate' job.json)
-          actual_frames=$(ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=nb_read_frames -of default=noprint_wrappers=1:nokey=1 render.mp4)
-          actual_fps=$(ffprobe -v error -select_streams v:0 -show_entries stream=avg_frame_rate -of default=noprint_wrappers=1:nokey=1 render.mp4)
+          actual_frames=$(ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=nb_read_frames -of default=noprint_wrappers=1:nokey=1 render.webm)
+          actual_fps=$(ffprobe -v error -select_streams v:0 -show_entries stream=avg_frame_rate -of default=noprint_wrappers=1:nokey=1 render.webm)
           if [ "$actual_frames" != "$expected_frames" ] || [ "$actual_fps" != "$expected_fps/1" ]; then
             echo "Sortie vidéo invalide : $actual_frames image(s) à $actual_fps, $expected_frames image(s) à $expected_fps/1 attendues." >&2
             exit 1
           fi
           echo "Contrôle image réussi : $actual_frames image(s), cadence CFR $actual_fps."
-          node forumforge/scripts/verify-watermark-render.js --video render.mp4
+          node forumforge/scripts/verify-watermark-render.js --video render.webm
           curl --fail --silent --show-error --retry 2 -X PATCH -H "X-Render-Callback: $CALLBACK_SECRET" -H "Content-Type: application/json" --data '{"status":"running","progress":98}' "$APP_URL/api/render/jobs/$JOB_ID" >/dev/null || echo "::warning::Impossible de transmettre le jalon de validation."
       - name: Upload result and mark complete
         run: |
           set -euo pipefail
-          curl --fail --retry 3 -X POST -H "X-Render-Callback: $CALLBACK_SECRET" -H "Content-Type: video/mp4" --data-binary @render.mp4 "$APP_URL/api/render/jobs/$JOB_ID/result"
+          curl --fail --retry 3 -X POST -H "X-Render-Callback: $CALLBACK_SECRET" -H "Content-Type: video/webm" --data-binary @render.webm "$APP_URL/api/render/jobs/$JOB_ID/result"
       - name: Mark failed when a step fails
         if: failure()
         run: |
