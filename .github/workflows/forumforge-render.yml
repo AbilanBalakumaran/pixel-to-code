@@ -18,8 +18,13 @@ jobs:
       CALLBACK_SECRET: ${{ secrets.FORUMFORGE_CALLBACK_SECRET }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install FFmpeg and jq
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg jq
+      - name: Install FFmpeg, fontconfig and jq
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fontconfig jq
+          mkdir -p "$HOME/.local/share/fonts"
+          cp forumforge/public/fonts/ObelixProB-cyr-fr.ttf "$HOME/.local/share/fonts/"
+          fc-cache -f "$HOME/.local/share/fonts"
       - name: Download job manifest and audio
         run: |
           set -euo pipefail
@@ -49,7 +54,10 @@ jobs:
           }
           post_progress 5
           VIDEO_QUALITY_CRF=18
-          OVERLAY_FILE="$PWD/forumforge/public/branding/framewatermarksukiamv.webp"
+          WATERMARK_SVG="$RUNNER_TEMP/framewatermarksukiamv.svg"
+          OVERLAY_FILE="$RUNNER_TEMP/framewatermarksukiamv.png"
+          node forumforge/scripts/build-watermark-svg.js > "$WATERMARK_SVG"
+          ffmpeg -nostdin -y -loglevel error -i "$WATERMARK_SVG" -frames:v 1 -c:v png -pix_fmt rgba "$OVERLAY_FILE"
           test -s "$OVERLAY_FILE"
           CUT_LEAD_SECONDS=$(awk 'BEGIN { printf "%.6f", 5 / 30 }')
           OUTPUT_DURATION=$(awk -v frames="$TOTAL_FRAME_COUNT" -v fps="$SCENE_VIDEO_FPS" 'BEGIN { printf "%.6f", frames / fps }')

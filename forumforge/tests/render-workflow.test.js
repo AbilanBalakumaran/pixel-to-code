@@ -2,17 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { buildSukiWatermarkSvg, getSukiWatermarkLayout, SUKI_RED } from '../src/suki-watermark.js';
 
 const workflowPath = fileURLToPath(new URL('../../.github/workflows/forumforge-render.yml', import.meta.url));
 const workflow = readFileSync(workflowPath, 'utf8');
 const appPath = fileURLToPath(new URL('../../forumforge/src/main.jsx', import.meta.url));
 const app = readFileSync(appPath, 'utf8');
+const watermarkScriptPath = fileURLToPath(new URL('../scripts/build-watermark-svg.js', import.meta.url));
+const watermarkScript = readFileSync(watermarkScriptPath, 'utf8');
 const watermarkPath = fileURLToPath(new URL('../../forumforge/public/branding/framewatermarksukiamv.webp', import.meta.url));
 const watermark = readFileSync(watermarkPath);
 const renderStep = workflow.split('      - name: Render scenes with FFmpeg\n')[1]?.split('      - name: Verify exact output frame count\n')[0] || '';
 const verifyStep = workflow.split('      - name: Verify exact output frame count\n')[1]?.split('      - name: Upload result and mark complete\n')[0] || '';
 
-test('the shared GitHub/local watermark is the original transparent 2048x1152 WebP master', () => {
+test('the original transparent WebP remains available as the 2048x1152 comparison reference', () => {
   assert.equal(watermark.subarray(0, 4).toString('ascii'), 'RIFF');
   assert.equal(watermark.subarray(8, 12).toString('ascii'), 'WEBP');
   assert.equal(watermark.subarray(12, 16).toString('ascii'), 'VP8X');
@@ -23,10 +26,27 @@ test('the shared GitHub/local watermark is the original transparent 2048x1152 We
   assert.ok(watermark[20] & 0x10, 'WebP extended header must preserve alpha transparency');
 });
 
+test('vector watermark matches the measured WebP layout and AutoShort red', () => {
+  const master = getSukiWatermarkLayout(2048, 1152);
+  assert.deepEqual(
+    [master.x, master.y, master.badgeWidth, master.badgeHeight, master.badgeRadius, master.textX, master.textBaselineY, master.textSize, master.barY, master.barHeight],
+    [1697, 68.5, 282, 82, 21, 1730, 126, 37, 1104, 48],
+  );
+  assert.equal(SUKI_RED, '#E63946');
+  const svg = buildSukiWatermarkSvg(2048, 1152);
+  assert.match(svg, /x="1697" y="68\.5" width="282" height="82" rx="21" fill="#E63946"/);
+  assert.match(svg, /class="suki-watermark-label" x="1730" y="126" transform="translate\(0 22\.68\) scale\(1 0\.82\)"/);
+  assert.match(svg, /class="suki-watermark-bar" x="0" y="1104" width="2048" height="48" fill="#E63946"/);
+  assert.match(watermarkScript, /buildSukiWatermarkSvg\(width, height\)/);
+});
+
 test('local video export uses the same high-resolution watermark master with high-quality image smoothing', () => {
-  assert.match(app, /watermarkImage\.src = '\/branding\/framewatermarksukiamv\.webp'/);
+  assert.match(app, /import \{ drawSukiWatermark \} from '\.\/suki-watermark\.js'/);
+  assert.match(app, /document\.fonts\?\.load\)/);
+  assert.match(app, /await document\.fonts\.load\('700 23px "Obelix Pro"', 'SukiAMV'\)/);
   assert.match(app, /imageSmoothingQuality = 'high'/);
-  assert.match(app, /context\.drawImage\(watermarkImage, 0, 0, canvas\.width, canvas\.height\)/);
+  assert.match(app, /drawSukiWatermark\(context, canvas\.width, canvas\.height\)/);
+  assert.doesNotMatch(app, /watermarkImage\.src/);
 });
 
 test('GitHub render plays each video source once, pads its last frame, and writes exact CFR frame counts', () => {
@@ -43,7 +63,11 @@ test('GitHub render plays each video source once, pads its last frame, and write
   assert.match(workflow, /music_volume=\$\(jq -r '\.manifest\.musicVolume \/\/ 0' job\.json\)/);
   assert.match(workflow, /MUSIC_VOLUME=\$music_volume/);
   assert.match(workflow, /forumforge-ambient-bed\.mp3/);
-  assert.match(renderStep, /OVERLAY_FILE="\$PWD\/forumforge\/public\/branding\/framewatermarksukiamv\.webp"/);
+  assert.match(workflow, /cp forumforge\/public\/fonts\/ObelixProB-cyr-fr\.ttf "\$HOME\/\.local\/share\/fonts\/"/);
+  assert.match(workflow, /fc-cache -f "\$HOME\/\.local\/share\/fonts"/);
+  assert.match(renderStep, /node forumforge\/scripts\/build-watermark-svg\.js > "\$WATERMARK_SVG"/);
+  assert.match(renderStep, /ffmpeg -nostdin -y -loglevel error -i "\$WATERMARK_SVG" -frames:v 1 -c:v png -pix_fmt rgba "\$OVERLAY_FILE"/);
+  assert.match(renderStep, /OVERLAY_FILE="\$RUNNER_TEMP\/framewatermarksukiamv\.png"/);
   assert.match(renderStep, /\[3:v\]scale=1280:720:flags=lanczos\[wm\];\[0:v\]\[wm\]overlay=0:0:format=auto/);
   assert.match(renderStep, /\[2:v\]scale=1280:720:flags=lanczos\[wm\];\[0:v\]\[wm\]overlay=0:0:format=auto/);
   assert.match(renderStep, /tpad=stop_mode=clone:stop_duration=\$seconds,trim=duration=\$cut_seconds/);

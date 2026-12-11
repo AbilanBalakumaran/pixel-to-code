@@ -31,6 +31,8 @@ test('final thumbnail canvas preserves image colors and adds title and branding 
     save() { operations.push(['save']); },
     restore() { operations.push(['restore']); },
     beginPath() { operations.push(['beginPath']); },
+    translate(...args) { operations.push(['translate', ...args]); },
+    scale(...args) { operations.push(['scale', ...args]); },
     moveTo(...args) { operations.push(['moveTo', ...args]); },
     lineTo(...args) { operations.push(['lineTo', ...args]); },
     arcTo(...args) { operations.push(['arcTo', ...args]); },
@@ -69,7 +71,7 @@ test('thumbnail keeps original RGB values when Canvas filters and pixel access a
   const data = new Uint8ClampedArray([200, 120, 80, 255]);
   const context = {
     fillRect() {}, save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, arcTo() {}, closePath() {}, fill() {},
-    drawImage() {}, getImageData() { throw new Error('Pixel access must not be used to recolor the source.'); },
+    drawImage() {}, translate() {}, scale() {}, getImageData() { throw new Error('Pixel access must not be used to recolor the source.'); },
     measureText: (text) => ({ width: text.length * 20 }), fillText() {}, strokeText() {},
   };
   drawYoutubeThumbnailCanvas(context, { naturalWidth: 640, naturalHeight: 480 }, { title: 'A Real Story' });

@@ -20,6 +20,7 @@ import { buildNarrationScenes, avoidAdjacentDuplicates } from './narration-scene
 import { imageMotionRect, motionForShot } from './image-motion.js';
 import { fallbackVideoTitle } from './thumbnail.js';
 import { drawYoutubeThumbnailCanvas, fetchSakugabooruPreviewImage, fetchYoutubeThumbnailHook, sakugabooruPreviewImageUrl, THUMBNAIL_COLOR_GRADE_VERSION, thumbnailColorGradeStorageKey } from './video-thumbnail.js';
+import { drawSukiWatermark } from './suki-watermark.js';
 import { rankSakugabooruThumbnailScenes } from './sakugabooru-thumbnail.js';
 import { shareOrDownloadFile } from './file-sharing.js';
 import { sortArticleResults } from './article-results.js';
@@ -2267,12 +2268,7 @@ function App() {
         candidate.src = url;
         candidate.load();
       });
-      const watermarkImage = new Image();
-      watermarkImage.src = '/branding/framewatermarksukiamv.webp';
-      await new Promise((resolve, reject) => {
-        watermarkImage.onload = resolve;
-        watermarkImage.onerror = () => reject(new Error('Le watermark SukiAMV n’a pas pu être chargé.'));
-      });
+      if (document.fonts?.load) await document.fonts.load('700 23px "Obelix Pro"', 'SukiAMV');
       loadedVisuals = await preloadSceneVideos(scenes, loadVideo, 4);
       const audioBuffer = await audioContext.decodeAudioData(await (await fetch(voiceAudioUrl)).arrayBuffer());
       // The narration duration is measured from the generated voice, but the
@@ -2444,7 +2440,7 @@ function App() {
           }
           context.drawImage(media, x, y, width, height);
         }
-        context.drawImage(watermarkImage, 0, 0, canvas.width, canvas.height);
+        drawSukiWatermark(context, canvas.width, canvas.height);
       };
       draw(0, false); // Capture a populated first frame, never a black canvas.
       const videoReady = new Promise((resolve, reject) => {
