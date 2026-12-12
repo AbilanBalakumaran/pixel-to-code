@@ -9,14 +9,9 @@ export async function notifyRender(env, job, type, message, tagSuffix) {
   const id = job?.notificationSubscriptionId;
   if (!validSubscriptionId(id)) return { skipped: 1 };
 
-  const title = type === 'completed'
-    ? 'Rendu terminé'
-    : type === 'failed'
-      ? 'Échec du rendu'
-      : 'Rendu en cours';
   try {
     return await sendNotification(env, id, type, {
-      title,
+      title: 'Formforge',
       body: String(message || '').slice(0, 450),
       url: '/',
       tag: `forumforge-${job.id}-${String(tagSuffix || type).slice(0, 32)}`,
