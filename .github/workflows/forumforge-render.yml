@@ -61,11 +61,22 @@ jobs:
               echo "::warning::Impossible de transmettre le jalon de progression $progress_value %."
             fi
           }
+          report_encode_progress() {
+            local last_progress=84
+            while IFS='=' read -r key value; do
+              [[ "$key" == "out_time_ms" && "$value" =~ ^[0-9]+$ ]] || continue
+              progress_value=$(awk -v time_us="$value" -v duration="$OUTPUT_DURATION" 'BEGIN { if (duration <= 0) exit 1; value = 85 + int(time_us / (duration * 1000000) * 10); if (value > 95) value = 95; print value }')
+              if (( progress_value > last_progress )); then
+                post_progress "$progress_value"
+                last_progress=$progress_value
+              fi
+            done
+          }
           post_progress 5
           VIDEO_QUALITY_CRF=18
-          VIDEO_OUTPUT_ARGS=(-c:v libvpx-vp9 -deadline good -cpu-used 4 -row-mt 1 -crf "$VIDEO_QUALITY_CRF" -b:v 0 -pix_fmt yuv444p)
+          VIDEO_OUTPUT_ARGS=(-c:v libvpx-vp9 -deadline good -cpu-used 6 -row-mt 1 -crf "$VIDEO_QUALITY_CRF" -b:v 0 -pix_fmt yuv444p)
           AUDIO_OUTPUT_ARGS=(-c:a libopus -b:a 160k)
-          COMPAT_VIDEO_ARGS=(-c:v libx264 -profile:v baseline -level:v 3.1 -preset medium -b:v 4M -maxrate 5M -bufsize 8M -pix_fmt yuv420p -color_range tv -color_primaries bt709 -color_trc bt709 -colorspace bt709)
+          COMPAT_VIDEO_ARGS=(-c:v libx264 -profile:v baseline -level:v 3.1 -preset fast -b:v 4M -maxrate 5M -bufsize 8M -pix_fmt yuv420p -color_range tv -color_primaries bt709 -color_trc bt709 -colorspace bt709)
           COMPAT_AUDIO_ARGS=(-c:a aac -b:a 128k -ar 48000 -ac 2 -movflags +faststart)
           WATERMARK_SVG="$RUNNER_TEMP/framewatermarksukiamv.svg"
           OVERLAY_FILE="$RUNNER_TEMP/framewatermarksukiamv.png"
@@ -132,9 +143,9 @@ jobs:
           done < scenes.tsv
           post_progress 85
           if awk -v volume="$MUSIC_VOLUME" 'BEGIN { exit !(volume > 0) }'; then
-            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i "$AUDIO_INPUT_FILE" -stream_loop -1 -i ambient.mp3 -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[voice];[2:a]aresample=48000,volume=$MUSIC_VOLUME,atrim=duration=$OUTPUT_DURATION,afade=t=in:st=0:d=0.65,afade=t=out:st=$fade_out_start:d=$fade_out_duration[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.98[aout];[0:v]format=yuv444p[base];[3:v]scale=1280:720:flags=lanczos,format=rgba[wm];[base][wm]overlay=0:0:format=auto,split=2[vwebm][vmp4];[aout]asplit=2[awebm][amp4]" -map "[vwebm]" -map "[awebm]" "${VIDEO_OUTPUT_ARGS[@]}" -fps_mode cfr -avoid_negative_ts make_zero "${AUDIO_OUTPUT_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.webm -map "[vmp4]" -map "[amp4]" "${COMPAT_VIDEO_ARGS[@]}" -fps_mode cfr -r "$SCENE_VIDEO_FPS" -avoid_negative_ts make_zero "${COMPAT_AUDIO_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" compatible.mp4 || { echo "::warning::L’encodage H.264 a échoué; le WebM maître reste prioritaire."; rm -f compatible.mp4; }
+            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i "$AUDIO_INPUT_FILE" -stream_loop -1 -i ambient.mp3 -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[voice];[2:a]aresample=48000,volume=$MUSIC_VOLUME,atrim=duration=$OUTPUT_DURATION,afade=t=in:st=0:d=0.65,afade=t=out:st=$fade_out_start:d=$fade_out_duration[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.98[aout];[0:v]format=yuv444p[base];[3:v]scale=1280:720:flags=lanczos,format=rgba[wm];[base][wm]overlay=0:0:format=auto,split=2[vwebm][vmp4];[aout]asplit=2[awebm][amp4]" -progress pipe:1 -nostats -map "[vwebm]" -map "[awebm]" "${VIDEO_OUTPUT_ARGS[@]}" -fps_mode cfr -avoid_negative_ts make_zero "${AUDIO_OUTPUT_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.webm -map "[vmp4]" -map "[amp4]" "${COMPAT_VIDEO_ARGS[@]}" -fps_mode cfr -r "$SCENE_VIDEO_FPS" -avoid_negative_ts make_zero "${COMPAT_AUDIO_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" compatible.mp4 | report_encode_progress || { echo "::warning::L’encodage H.264 a échoué; le WebM maître reste prioritaire."; rm -f compatible.mp4; }
           else
-            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i "$AUDIO_INPUT_FILE" -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[aout];[0:v]format=yuv444p[base];[2:v]scale=1280:720:flags=lanczos,format=rgba[wm];[base][wm]overlay=0:0:format=auto,split=2[vwebm][vmp4];[aout]asplit=2[awebm][amp4]" -map "[vwebm]" -map "[awebm]" "${VIDEO_OUTPUT_ARGS[@]}" -fps_mode cfr -avoid_negative_ts make_zero "${AUDIO_OUTPUT_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.webm -map "[vmp4]" -map "[amp4]" "${COMPAT_VIDEO_ARGS[@]}" -fps_mode cfr -r "$SCENE_VIDEO_FPS" -avoid_negative_ts make_zero "${COMPAT_AUDIO_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" compatible.mp4 || { echo "::warning::L’encodage H.264 a échoué; le WebM maître reste prioritaire."; rm -f compatible.mp4; }
+            ffmpeg -nostdin -y -loglevel error -f concat -safe 0 -i concat.txt -i "$AUDIO_INPUT_FILE" -loop 1 -i "$OVERLAY_FILE" -filter_complex "[1:a]aresample=48000,apad,atrim=duration=$OUTPUT_DURATION[aout];[0:v]format=yuv444p[base];[2:v]scale=1280:720:flags=lanczos,format=rgba[wm];[base][wm]overlay=0:0:format=auto,split=2[vwebm][vmp4];[aout]asplit=2[awebm][amp4]" -progress pipe:1 -nostats -map "[vwebm]" -map "[awebm]" "${VIDEO_OUTPUT_ARGS[@]}" -fps_mode cfr -avoid_negative_ts make_zero "${AUDIO_OUTPUT_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" render.webm -map "[vmp4]" -map "[amp4]" "${COMPAT_VIDEO_ARGS[@]}" -fps_mode cfr -r "$SCENE_VIDEO_FPS" -avoid_negative_ts make_zero "${COMPAT_AUDIO_ARGS[@]}" -t "$OUTPUT_DURATION" -frames:v "$TOTAL_FRAME_COUNT" compatible.mp4 | report_encode_progress || { echo "::warning::L’encodage H.264 a échoué; le WebM maître reste prioritaire."; rm -f compatible.mp4; }
           fi
           post_progress 95
       - name: Verify exact output frame count

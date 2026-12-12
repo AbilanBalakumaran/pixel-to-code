@@ -110,7 +110,9 @@ test('GitHub render plays each video source once, pads its last frame, and write
   assert.match(renderStep, /-fps_mode cfr/);
   assert.match(renderStep, /\*\.jpg\|\*\.jpeg\).*ext=jpg/);
   assert.match(renderStep, /fps=\$SCENE_VIDEO_FPS,setpts=N\/\(\$SCENE_VIDEO_FPS\*\$VIDEO_PLAYBACK_RATE\)\/TB,tpad=stop_mode=clone:stop_duration=\$seconds,trim=duration=\$cut_seconds,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=\$CUT_LEAD_SECONDS/);
-  assert.match(renderStep, /VIDEO_OUTPUT_ARGS=\(-c:v libvpx-vp9 -deadline good -cpu-used 4 -row-mt 1 -crf "\$VIDEO_QUALITY_CRF" -b:v 0 -pix_fmt yuv444p\)/);
+  assert.match(renderStep, /VIDEO_OUTPUT_ARGS=\(-c:v libvpx-vp9 -deadline good -cpu-used 6 -row-mt 1 -crf "\$VIDEO_QUALITY_CRF" -b:v 0 -pix_fmt yuv444p\)/);
+  assert.match(renderStep, /-progress pipe:1 -nostats .* \| report_encode_progress/);
+  assert.match(renderStep, /value = 85 \+ int\(time_us \/ \(duration \* 1000000\) \* 10\)/);
   assert.match(renderStep, /AUDIO_OUTPUT_ARGS=\(-c:a libopus -b:a 160k\)/);
   assert.match(renderStep, /\[0:v\]format=yuv444p\[base\]/);
   assert.match(renderStep, /\[base\]\[wm\]overlay=0:0:format=auto,split=2\[vwebm\]\[vmp4\];\[aout\]asplit=2\[awebm\]\[amp4\]/);
@@ -139,7 +141,7 @@ test('GitHub render refuses an incomplete or non-CFR encoded output before uploa
 });
 
 test('compatible MP4 is independently encoded from the shared filter graph and never replaces the WebM master', () => {
-  assert.match(compatibleStep, /COMPAT_VIDEO_ARGS=\(-c:v libx264 -profile:v baseline -level:v 3\.1 -preset medium -b:v 4M .* -pix_fmt yuv420p/);
+  assert.match(compatibleStep, /COMPAT_VIDEO_ARGS=\(-c:v libx264 -profile:v baseline -level:v 3\.1 -preset fast -b:v 4M .* -pix_fmt yuv420p/);
   assert.match(compatibleStep, /COMPAT_AUDIO_ARGS=\(-c:a aac -b:a 128k -ar 48000 -ac 2 -movflags \+faststart\)/);
   assert.doesNotMatch(compatibleStep, /-i render\.webm/);
   assert.match(compatibleStep, /-map "\[vmp4\]" -map "\[amp4\]"/);
