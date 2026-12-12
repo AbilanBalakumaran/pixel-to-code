@@ -1,4 +1,4 @@
-const CACHE_NAME = 'forumforge-shell-v8';
+const CACHE_NAME = 'forumforge-shell-v9';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -8,10 +8,10 @@ const APP_SHELL = [
   '/icons/formpage-icon-512.png',
   '/branding/autopod-icon.svg',
   '/splash/formpage-splash.svg',
-  '/splash/formpage-splash.png',
+  '/splash/formpage-splash.png?v=2',
   '/fonts/ObelixProB-cyr-fr.ttf'
 ];
-const LOCAL_STATIC_PATHS = new Set(APP_SHELL);
+const LOCAL_STATIC_PATHS = new Set(APP_SHELL.map((path) => path.split('?')[0]));
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
