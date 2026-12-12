@@ -21,9 +21,10 @@ export async function onRequestGet({ request, env, params }) {
   if (!authorized(job, request, env)) return new Response('Introuvable.', { status: 404 });
   const object = await env.RENDER_BUCKET.get(compatibleResultKey(params.id));
   if (!object) return new Response('Le MP4 compatible n’est pas disponible.', { status: 404 });
+  const preview = new URL(request.url).searchParams.get('preview') === '1';
   return new Response(object.body, { headers: {
     'Content-Type': 'video/mp4',
-    'Content-Disposition': `attachment; filename="forumforge-${params.id}-compatible.mp4"`,
+    'Content-Disposition': `${preview ? 'inline' : 'attachment'}; filename="forumforge-${params.id}-compatible.mp4"`,
     'Cache-Control': 'private, no-store',
     'X-Content-Type-Options': 'nosniff',
   } });

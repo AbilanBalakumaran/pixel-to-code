@@ -166,12 +166,18 @@ jobs:
             echo "Piste audio WebM manquante ou inattendue : $webm_audio_codec (Opus attendu)." >&2
             exit 1
           fi
+          if ! ffmpeg -nostdin -v error -xerror -i render.webm -map 0:a:0 -f null -; then
+            echo "::warning::La piste Opus du WebM présente une erreur de décodage; le MP4/AAC validé sera privilégié pour la lecture."
+          fi
           if [ -s compatible.mp4 ]; then
             compat_frames=$(ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=nb_read_frames -of default=noprint_wrappers=1:nokey=1 compatible.mp4 2>/dev/null || true)
             compat_codec=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,pix_fmt -of csv=p=0 compatible.mp4 2>/dev/null || true)
             compat_audio_codec=$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 compatible.mp4 2>/dev/null || true)
             if [ "$compat_frames" != "$expected_frames" ] || [ "$compat_codec" != "h264,yuv420p" ] || [ "$compat_audio_codec" != "aac" ]; then
               echo "::warning::Copie MP4 invalide : $compat_frames image(s), vidéo $compat_codec, audio $compat_audio_codec. Le WebM maître sera tout de même conservé."
+              rm -f compatible.mp4
+            elif ! ffmpeg -nostdin -v error -xerror -i compatible.mp4 -map 0:a:0 -f null -; then
+              echo "::warning::La piste AAC ne se décode pas correctement; la copie MP4 invalide ne sera pas publiée."
               rm -f compatible.mp4
             fi
           fi

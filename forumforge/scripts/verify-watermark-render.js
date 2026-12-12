@@ -16,7 +16,7 @@ const vectorSvg = join(temporaryDirectory, 'watermark.svg');
 function decodeRgb(input, frameWidth, frameHeight) {
   const result = spawnSync('ffmpeg', [
     '-nostdin', '-v', 'error', '-i', input,
-    '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1',
+    '-an', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1',
   ], { encoding: null, maxBuffer: 32 * 1024 * 1024 });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(result.stderr?.toString() || `FFmpeg a échoué pour ${input}`);

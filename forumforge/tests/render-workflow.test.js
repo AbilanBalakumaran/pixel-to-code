@@ -13,6 +13,8 @@ const watermarkScriptPath = fileURLToPath(new URL('../scripts/build-watermark-sv
 const watermarkScript = readFileSync(watermarkScriptPath, 'utf8');
 const rasterCheckPath = fileURLToPath(new URL('../scripts/verify-watermark-render.js', import.meta.url));
 const rasterCheck = readFileSync(rasterCheckPath, 'utf8');
+const compatibleRoutePath = fileURLToPath(new URL('../functions/api/render/jobs/[id]/compat.js', import.meta.url));
+const compatibleRoute = readFileSync(compatibleRoutePath, 'utf8');
 const watermarkPath = fileURLToPath(new URL('../../forumforge/public/branding/framewatermarksukiamv.webp', import.meta.url));
 const watermark = readFileSync(watermarkPath);
 const renderStep = workflow.split('      - name: Render scenes with FFmpeg\n')[1]?.split('      - name: Verify exact output frame count\n')[0] || '';
@@ -72,6 +74,16 @@ test('server downloads prefer the compatible MP4 while keeping the original WebM
   assert.match(app, /compatibleMp4Ready \? void downloadCompatibleMp4\(\)/);
   assert.match(app, /Enregistrer le WebM master original/);
   assert.match(app, /Ce navigateur a exporté le rendu local en WebM\/Opus/);
+});
+
+test('GitHub preview streams the AAC-compatible copy while retaining the WebM master and falls back cleanly', () => {
+  assert.match(app, /\[compatiblePreviewUrl, setCompatiblePreviewUrl\]/);
+  assert.match(app, /\/compat\?token=\$\{encodeURIComponent\(saved\.token\)\}&preview=1/);
+  assert.match(app, /src=\{compatiblePreviewUrl \|\| videoUrl\}/);
+  assert.match(app, /onError=\{\(\) => \{ if \(compatiblePreviewUrl\) setCompatiblePreviewUrl\(''\); \}\}/);
+  assert.match(app, /setCompatiblePreviewUrl\(''\)/);
+  assert.match(compatibleRoute, /preview \? 'inline' : 'attachment'/);
+  assert.match(app, /setHistoryVideoUrls\(\(current\) => \(\{ \.\.\.current, \[saved\.versionId \|\| saved\.generationId\]: renderedVideoUrl \}\)\)/);
 });
 
 test('GitHub render plays each video source once, pads its last frame, and writes exact CFR frame counts', () => {
@@ -138,6 +150,9 @@ test('GitHub render refuses an incomplete or non-CFR encoded output before uploa
   assert.match(rasterCheck, /--video/);
   assert.match(verifyStep, /webm_audio_codec.*opus/);
   assert.match(verifyStep, /compat_audio_codec.*aac/);
+  assert.match(verifyStep, /ffmpeg -nostdin -v error -xerror -i render\.webm -map 0:a:0 -f null -/);
+  assert.match(verifyStep, /ffmpeg -nostdin -v error -xerror -i compatible\.mp4 -map 0:a:0 -f null -/);
+  assert.match(rasterCheck, /'-an'/);
 });
 
 test('cancelled or failed GitHub Actions runs release the server render job', () => {
