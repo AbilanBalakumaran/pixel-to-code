@@ -1,4 +1,4 @@
-const CACHE_NAME = 'forumforge-shell-v9';
+const CACHE_NAME = 'forumforge-shell-v10';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -6,7 +6,6 @@ const APP_SHELL = [
   '/branding/autopod-icon.svg',
   '/icons/formpage-icon-192.png',
   '/icons/formpage-icon-512.png',
-  '/branding/autopod-icon.svg',
   '/splash/formpage-splash.svg',
   '/splash/formpage-splash.png?v=2',
   '/fonts/ObelixProB-cyr-fr.ttf'
