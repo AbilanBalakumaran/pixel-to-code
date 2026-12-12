@@ -35,7 +35,7 @@ self.addEventListener('push', (event) => {
     let data = {};
     try { data = event.data ? event.data.json() : {}; }
     catch { data = { body: event.data?.text() || '' }; }
-    await self.registration.showNotification(String(data.title || 'ForumForge'), {
+    await self.registration.showNotification(String(data.title || 'Formforge'), {
       body: String(data.body || 'Un projet a avancé.'),
       icon: '/icons/formpage-icon-192.png',
       badge: '/icons/formpage-icon-192.png',

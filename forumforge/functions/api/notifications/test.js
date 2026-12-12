@@ -13,7 +13,7 @@ export async function onRequestPost({ request, env }) {
   if (!validSubscriptionId(id)) return jsonResponse({ error: 'Abonnement de notification invalide. Réactivez les notifications puis réessayez.' }, 400);
 
   const result = await sendNotification(env, id, 'test', {
-    title: 'Test ForumForge',
+    title: 'Formforge',
     body: 'Les notifications push serveur fonctionnent sur cet appareil.',
     url: '/',
     tag: `forumforge-test-${Date.now()}`,
