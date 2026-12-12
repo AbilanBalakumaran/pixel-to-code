@@ -517,7 +517,7 @@ function App() {
     ...VOICE_PROVIDER_OPTIONS,
     ...elevenLabsVoices.map((voice) => ({
       id: `elevenlabs:${voice.voice_id}`,
-      label: `ElevenLabs · ${voice.name}${voice.gender ? ` (${voice.gender})` : ''}`,
+      label: `ElevenLabs · ${voice.name} (proche d’Orbit)`,
       elevenLabsGender: voice.gender,
     })),
   ], [elevenLabsVoices]);
@@ -972,7 +972,8 @@ function App() {
         return data;
       })
       .then((data) => {
-        setElevenLabsVoices(Array.isArray(data.voices) ? data.voices : []);
+        const voices = Array.isArray(data.voices) ? data.voices : [];
+        setElevenLabsVoices(voices);
         if (data.truncated) setElevenLabsVoicesError('La liste est très longue ; seules les 1 000 premières voix sont affichées.');
       })
       .catch((error) => {
@@ -982,6 +983,13 @@ function App() {
       .finally(() => { if (!controller.signal.aborted) setElevenLabsVoicesLoading(false); });
     return () => controller.abort();
   }, [providers.elevenlabs]);
+
+  useEffect(() => {
+    if (!elevenLabsVoices.length || !String(voiceProvider).startsWith('elevenlabs:')) return;
+    if (!elevenLabsVoices.some((voice) => `elevenlabs:${voice.voice_id}` === voiceProvider)) {
+      setVoiceProvider(`elevenlabs:${elevenLabsVoices[0].voice_id}`);
+    }
+  }, [elevenLabsVoices, voiceProvider]);
 
   useEffect(() => {
     if (!hydrated) return undefined;

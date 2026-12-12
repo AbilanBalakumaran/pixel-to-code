@@ -390,7 +390,7 @@ test('ElevenLabs requires its API key and a valid selected voice ID, rejects non
   assert.match(payload, /clé masquée/);
 });
 
-test('ElevenLabs account voices are normalized, paginated, and returned without credentials', async () => {
+test('ElevenLabs account voices are paginated but only the Orbit-like masculine voice is returned', async () => {
   let calls = 0;
   const response = await withFetch(async (url, options) => {
     calls++;
@@ -402,13 +402,12 @@ test('ElevenLabs account voices are normalized, paginated, and returned without 
       return Response.json({ voices: [{ voice_id: 'voice_001', name: 'A Voice', labels: { gender: 'female', accent: 'American' }, category: 'premade', preview_url: 'https://example.test/preview.mp3' }], has_more: true, next_page_token: 'page-2' });
     }
     assert.equal(endpoint.searchParams.get('next_page_token'), 'page-2');
-    return Response.json({ voices: [{ voice_id: 'voice_002', name: 'B Voice', labels: { gender: 'male' }, category: 'cloned' }], has_more: false });
+    return Response.json({ voices: [{ voice_id: 'voice_002', name: 'Charlie - Deep, Confident, Energetic', labels: { gender: 'male' }, category: 'premade' }, { voice_id: 'voice_003', name: 'Another Voice', labels: { gender: 'male' }, category: 'cloned' }], has_more: false });
   }, () => elevenLabsVoices({ env: { ELEVENLABS_API_KEY: 'eleven-key' } }));
   assert.equal(response.status, 200);
   assert.equal(calls, 2);
   assert.deepEqual(await response.json(), { voices: [
-    { voice_id: 'voice_001', name: 'A Voice', gender: 'female', category: 'premade', accent: 'American', preview_url: 'https://example.test/preview.mp3' },
-    { voice_id: 'voice_002', name: 'B Voice', gender: 'male', category: 'cloned', accent: '', preview_url: '' },
+    { voice_id: 'voice_002', name: 'Charlie - Deep, Confident, Energetic', gender: 'male', category: 'premade', accent: '', preview_url: '', orbitMatch: true },
   ], truncated: false });
 });
 

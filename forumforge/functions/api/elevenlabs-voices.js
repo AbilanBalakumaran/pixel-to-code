@@ -50,7 +50,19 @@ export async function onRequestGet({ env }) {
       nextPageToken = String(data.next_page_token);
     }
     const ordered = [...voices.values()].sort((left, right) => left.name.localeCompare(right.name));
-    return json({ voices: ordered, truncated: ordered.length >= MAX_VOICES });
+    const maleVoices = ordered.filter((voice) => ['male', 'masculine'].includes(voice.gender));
+    const orbitLike = maleVoices.find((voice) => /^charlie\b.*deep.*confident.*energetic/i.test(voice.name))
+      || maleVoices.sort((left, right) => {
+        const orbitSimilarity = (voice) => {
+          const description = `${voice.name} ${voice.accent}`.toLowerCase();
+          return (description.includes('deep') ? 4 : 0)
+            + (description.includes('energetic') ? 4 : 0)
+            + (description.includes('confident') ? 2 : 0)
+            + (description.includes('american') ? 1 : 0);
+        };
+        return orbitSimilarity(right) - orbitSimilarity(left) || left.name.localeCompare(right.name);
+      })[0];
+    return json({ voices: orbitLike ? [{ ...orbitLike, orbitMatch: true }] : [], truncated: false });
   } catch (error) {
     const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
     return json({ error: 'Impossible de charger les voix ElevenLabs.', detail: timedOut ? 'Le délai de réponse ElevenLabs a expiré.' : 'La connexion à ElevenLabs a échoué.' }, 502);
