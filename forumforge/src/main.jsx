@@ -1375,17 +1375,17 @@ function App() {
     setPushSettingsBusy(true);
     setPushSettingsMessage('');
     try {
-      const registration = await navigator.serviceWorker.ready;
-      await registration.showNotification('Test ForumForge', {
-        body: 'Les notifications sont autorisées sur cet appareil.',
-        icon: '/icons/formpage-icon-192.png',
-        badge: '/icons/formpage-icon-192.png',
-        tag: 'forumforge-test-notification',
-        data: { url: '/' },
+      const response = await fetch('/api/notifications/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({ subscriptionId: pushSettings.subscriptionId }),
       });
-      setPushSettingsMessage('Notification de test envoyée. Vérifiez les notifications de votre appareil.');
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Le serveur n’a pas pu envoyer la notification de test.');
+      setPushSettingsMessage('Test push envoyé par le serveur. Vérifiez les notifications de votre appareil.');
     } catch (error) {
-      setPushSettingsMessage(error.message || 'Impossible d’afficher la notification de test.');
+      setPushSettingsMessage(error.message || 'Impossible d’envoyer la notification de test.');
     } finally {
       setPushSettingsBusy(false);
     }
@@ -3131,7 +3131,9 @@ function App() {
         {!supportsPushNotifications && <p className="settings-notification-notice">Ce navigateur ne prend pas en charge les notifications push. Essayez ForumForge depuis un navigateur compatible et sécurisé.</p>}
         {supportsPushNotifications && Notification.permission === 'denied' && <p className="settings-notification-notice">Les notifications sont bloquées dans les réglages de cet appareil. Autorisez-les pour ForumForge, puis réessayez.</p>}
         <button type="button" className={pushSettings.enabled ? 'secondary-action settings-notification-toggle' : 'main-action settings-notification-toggle'} onClick={pushSettings.enabled ? deactivatePushNotifications : activatePushNotifications} disabled={pushSettingsBusy || !supportsPushNotifications}>{pushSettingsBusy ? 'Mise à jour…' : pushSettings.enabled ? 'Désactiver les notifications' : 'Activer les notifications'}</button>
-        {pushSettings.enabled && <><p className="settings-notification-note">L’activation est mémorisée sur cet appareil et reste active après fermeture de la PWA.</p><button type="button" className="secondary-action settings-notification-test" onClick={() => void testPushNotification()} disabled={pushSettingsBusy || !pushNotificationsReady}>{pushSettingsBusy ? 'Test en cours…' : 'Tester une notification'}</button></>}
+        {pushSettings.enabled && <p className="settings-notification-note">L’activation est mémorisée sur cet appareil et reste active après fermeture de la PWA.</p>}
+        <button type="button" className="secondary-action settings-notification-test" onClick={() => void testPushNotification()} disabled={pushSettingsBusy || !pushNotificationsReady}>{pushSettingsBusy ? 'Test en cours…' : 'Tester une notification'}</button>
+        {!pushNotificationsReady && <p className="settings-notification-note">Activez les notifications sur cet appareil pour lancer le test push serveur.</p>}
         {pushSettings.enabled && <div className="settings-notification-options" aria-label="Événements à notifier">
           <label><span><strong>Étapes importantes</strong><small>Démarrage du rendu et paliers d’avancement</small></span><input type="checkbox" checked={pushSettings.progress} onChange={(event) => changePushPreference('progress', event.target.checked)} disabled={pushSettingsBusy}/></label>
           <label><span><strong>Rendu terminé</strong><small>Recevoir un message quand la vidéo est prête</small></span><input type="checkbox" checked={pushSettings.completed} onChange={(event) => changePushPreference('completed', event.target.checked)} disabled={pushSettingsBusy}/></label>

@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {
   encryptWebPush,
   getVapidPublicKey,
+  subscriptionId,
   validSubscriptionId,
   validatePushEndpoint,
 } from './_lib.js';
+import { onRequestPost as testNotificationPost } from './test.js';
 
 const encode = (bytes) => {
   let binary = '';
@@ -31,6 +33,7 @@ class MemoryBucket {
     this.objects.set(key, String(value));
     return { key };
   }
+  async delete(key) { this.objects.delete(key); }
 }
 
 function assertHostAllowed(url) {
@@ -100,4 +103,61 @@ test('RFC 8291 aes128gcm output decrypts to the framed notification payload', as
   const opened = new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv: nonce, tagLength: 128 }, aesKey, ciphertext));
   assert.equal(opened.at(-1), 2);
   assert.equal(new TextDecoder().decode(opened.slice(0, -1)), new TextDecoder().decode(plaintext));
+});
+
+test('test endpoint sends a real encrypted push and ignores render preferences', async () => {
+  const subtle = globalThis.crypto.subtle;
+  const receiver = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/test-endpoint';
+  const id = await subscriptionId(endpoint);
+  const bucket = new MemoryBucket();
+  bucket.objects.set(`push/subscriptions/${id}.json`, JSON.stringify({
+    endpoint,
+    keys: {
+      p256dh: encode(new Uint8Array(await subtle.exportKey('raw', receiver.publicKey))),
+      auth: encode(globalThis.crypto.getRandomValues(new Uint8Array(16))),
+    },
+    preferences: { progress: false, completed: false, failed: false },
+  }));
+
+  const originalFetch = globalThis.fetch;
+  let sentRequest;
+  globalThis.fetch = async (url, options) => {
+    sentRequest = { url, options };
+    return new Response(null, { status: 201 });
+  };
+  try {
+    const response = await testNotificationPost({
+      request: new Request('https://forumforge.test/api/notifications/test', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subscriptionId: id }),
+      }),
+      env: { RENDER_BUCKET: bucket },
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true });
+    assert.equal(sentRequest.url, endpoint);
+    assert.equal(sentRequest.options.method, 'POST');
+    assert.equal(sentRequest.options.headers['Content-Encoding'], 'aes128gcm');
+    assert.ok(sentRequest.options.body instanceof Uint8Array);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('test endpoint rejects invalid subscription ids and reports unavailable R2', async () => {
+  const invalid = await testNotificationPost({
+    request: new Request('https://forumforge.test/api/notifications/test', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subscriptionId: 'bad' }),
+    }),
+    env: { RENDER_BUCKET: new MemoryBucket() },
+  });
+  assert.equal(invalid.status, 400);
+
+  const unavailable = await testNotificationPost({
+    request: new Request('https://forumforge.test/api/notifications/test', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subscriptionId: 'a'.repeat(64) }),
+    }),
+    env: {},
+  });
+  assert.equal(unavailable.status, 503);
 });

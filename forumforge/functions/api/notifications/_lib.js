@@ -261,19 +261,20 @@ export function validSubscriptionId(value) {
 }
 
 /**
- * Send one `{title, body, url, tag}` push to subscription `id` only if it opted into
- * `progress`, `completed`, or `failed`. Intended for render handlers:
- * `await sendNotification(env, id, 'completed', payload)`.
+ * Send one `{title, body, url, tag}` push to subscription `id`. Render event types are
+ * sent only when opted in; the internal `test` type bypasses those preferences:
+ * `await sendNotification(env, id, 'completed', payload)` or `(..., 'test', payload)`.
  * Returns counts only; endpoints are never returned. A 404/410 removes that registration.
  * @param {object} env Cloudflare Pages Function environment containing RENDER_BUCKET.
  * @param {string} id Lowercase hex SHA-256 endpoint identifier returned by subscription POST.
- * @param {'progress'|'completed'|'failed'} preferenceType Notification preference to target.
+ * @param {'progress'|'completed'|'failed'|'test'} preferenceType Event type to target.
  * @param {{title:string,body:string,url:string,tag:string}} payload Notification body.
  * @returns {Promise<{sent:number,removed:number,failed:number,skipped:number}>}
  */
 export async function sendNotification(env, id, preferenceType, payload, fetchImpl = fetch) {
   if (!validSubscriptionId(id)) throw new Error('Identifiant d’abonnement invalide.');
-  if (!PREFERENCE_TYPES.has(preferenceType)) throw new Error('Type de préférence push invalide.');
+  const isTest = preferenceType === 'test';
+  if (!isTest && !PREFERENCE_TYPES.has(preferenceType)) throw new Error('Type de préférence push invalide.');
   const normalizedPayload = normalizeNotificationPayload(payload);
   const bucket = env?.RENDER_BUCKET;
   if (!bucket) throw new Error('Le binding RENDER_BUCKET n’est pas configuré.');
@@ -284,7 +285,7 @@ export async function sendNotification(env, id, preferenceType, payload, fetchIm
     if (!stored) { counts.skipped = 1; return counts; }
     const subscription = await stored.json();
     if (await sha256Hex(subscription.endpoint) !== id) throw new Error('Identifiant d’abonnement incohérent.');
-    if (!subscription?.preferences?.[preferenceType]) { counts.skipped = 1; return counts; }
+    if (!isTest && !subscription?.preferences?.[preferenceType]) { counts.skipped = 1; return counts; }
     const vapid = await getVapidRecord(env);
     const response = await sendToOne(env, vapid, subscription, normalizedPayload, fetchImpl);
     if (response.status === 404 || response.status === 410) {
