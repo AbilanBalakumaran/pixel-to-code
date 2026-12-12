@@ -186,6 +186,6 @@ jobs:
           fi
           curl --fail --retry 3 -X POST -H "X-Render-Callback: $CALLBACK_SECRET" -H "Content-Type: video/webm" --data-binary @render.webm "$APP_URL/api/render/jobs/$JOB_ID/result"
       - name: Mark failed when a step fails
-        if: failure()
+        if: ${{ failure() || cancelled() }}
         run: |
-          curl -sS -X PATCH -H "X-Render-Callback: $CALLBACK_SECRET" -H "Content-Type: application/json" --data '{"status":"failed","error":"GitHub Actions FFmpeg a échoué."}' "$APP_URL/api/render/jobs/$JOB_ID" || true
+          curl -sS -X PATCH -H "X-Render-Callback: $CALLBACK_SECRET" -H "Content-Type: application/json" --data '{"status":"failed","error":"Le rendu GitHub Actions a échoué ou a été annulé."}' "$APP_URL/api/render/jobs/$JOB_ID" || true

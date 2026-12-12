@@ -30,6 +30,7 @@ import { prepareBackgroundMusic } from './background-music.js';
 import { createLocalRenderClock } from './local-render-visibility.js';
 import { disableProjectPush, enableProjectPush, readPushSettings, updateProjectPushPreferences } from './push-notifications.js';
 import { createBackgroundJob, dispatchBackgroundJob, pollBackgroundJob, readBackgroundJobs, removeBackgroundJob } from './background-jobs.js';
+import { isRenderJobActive, isRenderJobStale } from './render-job-state.js';
 
 const VIDEO_DURATION_OPTIONS = [20, 30, 45, 60, 90, 120, 180, 240, 300];
 const VOICE_PROVIDER_OPTIONS = [
@@ -481,7 +482,7 @@ function App() {
     } catch { return null; }
   });
   const [compatibilityDownloading, setCompatibilityDownloading] = useState(false);
-  const asyncRenderActive = Boolean(asyncRenderJob?.id && !['completed', 'failed'].includes(asyncRenderJob.status));
+  const asyncRenderActive = Boolean(asyncRenderJob?.id && isRenderJobActive(asyncRenderJob));
   const compatibleMp4Ready = videoRenderKind === 'github'
     && asyncRenderJob?.status === 'completed'
     && asyncRenderJob.generationId === activeGenerationId.current
@@ -1016,13 +1017,28 @@ function App() {
     let finished = false;
     let polling = false;
     let timer;
+    const markRenderJobFailed = async (error) => {
+      await fetch(`/api/render/jobs/${encodeURIComponent(saved.id)}?token=${encodeURIComponent(saved.token)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'failed', error }) }).catch(() => null);
+      if (stopped) return;
+      setAsyncRenderJob({ ...saved, status: 'failed', error, restoredOnOpen: false });
+      if (saved.generationId) updateGenerationRender(saved.generationId, saved.versionId, { status: 'failed', error });
+      try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {}
+      addTaskLog('Rendu serveur · échec', 'error', { jobId: saved.id, message: error }, saved.versionId);
+      notify(error);
+      finished = true;
+      window.clearInterval(timer);
+    };
     const poll = async () => {
       if (stopped || finished || polling || document.hidden) return;
       polling = true;
       try {
         const response = await fetch(`/api/render/jobs/${encodeURIComponent(saved.id)}?token=${encodeURIComponent(saved.token)}`);
         const status = await response.json().catch(() => ({}));
-        if (!response.ok || stopped) return;
+        if (stopped) return;
+        if (!response.ok) {
+          if (response.status === 404) await markRenderJobFailed('Cet ancien rendu GitHub est indisponible. Vous pouvez en lancer un nouveau.');
+          return;
+        }
         if (status.status === 'uploading' && saved.restoredOnOpen) {
           const error = 'Le transfert d’un média a été interrompu à la fermeture de la PWA. Relancez le rendu en gardant l’application ouverte jusqu’au démarrage serveur.';
           await fetch(`/api/render/jobs/${encodeURIComponent(saved.id)}?token=${encodeURIComponent(saved.token)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'failed', error }) }).catch(() => null);
@@ -1034,6 +1050,10 @@ function App() {
           notify(error);
           finished = true;
           window.clearInterval(timer);
+          return;
+        }
+        if (isRenderJobStale(status)) {
+          await markRenderJobFailed('Échec du rendu GitHub : aucune activité depuis 45 minutes. L’ancien job a été libéré; vous pouvez relancer le rendu.');
           return;
         }
         setAsyncRenderJob((current) => ({ ...(current || saved), ...status, restoredOnOpen: false }));

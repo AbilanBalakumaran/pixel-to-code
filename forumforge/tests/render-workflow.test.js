@@ -140,6 +140,15 @@ test('GitHub render refuses an incomplete or non-CFR encoded output before uploa
   assert.match(verifyStep, /compat_audio_codec.*aac/);
 });
 
+test('cancelled or failed GitHub Actions runs release the server render job', () => {
+  assert.match(workflow, /if: \$\{\{ failure\(\) \|\| cancelled\(\) \}\}/);
+  assert.match(workflow, /Le rendu GitHub Actions a échoué ou a été annulé\./);
+  assert.match(app, /isRenderJobActive\(asyncRenderJob\)/);
+  assert.match(app, /isRenderJobStale\(status\)/);
+  assert.match(app, /response\.status === 404/);
+  assert.match(app, /removeItem\('forumforge-async-render-job'\)/);
+});
+
 test('compatible MP4 is independently encoded from the shared filter graph and never replaces the WebM master', () => {
   assert.match(compatibleStep, /COMPAT_VIDEO_ARGS=\(-c:v libx264 -profile:v baseline -level:v 3\.1 -preset fast -b:v 4M .* -pix_fmt yuv420p/);
   assert.match(compatibleStep, /COMPAT_AUDIO_ARGS=\(-c:a aac -b:a 128k -ar 48000 -ac 2 -movflags \+faststart\)/);
