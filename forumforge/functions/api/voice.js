@@ -11,7 +11,7 @@ const GROQ_MAX_INPUT_CHARACTERS = 200;
 
 async function providerError(response, label) {
   const payload = await response.json().catch(() => ({}));
-  const message = String(payload?.error?.message || '').replace(/[\r\n]+/g, ' ').slice(0, 300);
+  const message = String(payload?.error?.message || (typeof payload?.detail === 'object' ? payload.detail?.message : payload?.detail) || payload?.message || '').replace(/[\r\n]+/g, ' ').slice(0, 300);
   const groqTermsRequired = label === 'Groq Orpheus TTS' && /requires terms acceptance|accept the terms/i.test(message);
   const detail = groqTermsRequired
     ? 'Un administrateur de l’organisation doit d’abord accepter les conditions de Groq Orpheus : https://console.groq.com/playground?model=canopylabs%2Forpheus-v1-english'
@@ -49,7 +49,7 @@ function voiceError(payload, status, profile) {
 
 function safeErrorDetail(error, env) {
   let detail = String(error?.message || 'Erreur vocale inconnue');
-  for (const value of [env.GEMINI_API_KEY, env.GROQ_API_KEY, env.OPENAI_API_KEY]) {
+  for (const value of [env.GEMINI_API_KEY, env.GROQ_API_KEY, env.OPENAI_API_KEY, env.ELEVENLABS_API_KEY]) {
     if (!value) continue;
     for (const secret of new Set([String(value), encodeURIComponent(value)])) {
       detail = detail.split(secret).join('[clé masquée]');
@@ -110,6 +110,25 @@ async function generateGroqOrpheus(text, env, profile, voice) {
   return audioResponse(new Uint8Array(await response.arrayBuffer()), contentType, provider, profile, voice);
 }
 
+async function generateElevenLabs(text, env, profile, voiceId) {
+  const provider = `elevenlabs:${voiceId}`;
+  const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`, {
+    method: 'POST',
+    signal: AbortSignal.timeout(55_000),
+    headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      text,
+      model_id: 'eleven_multilingual_v2',
+      voice_settings: { stability: 0.55, similarity_boost: 0.75, style: 0.2, use_speaker_boost: true },
+      apply_text_normalization: 'auto',
+    }),
+  });
+  if (!response.ok) throw await providerError(response, 'ElevenLabs TTS');
+  const contentType = response.headers.get('content-type') || 'audio/mpeg';
+  if (!contentType.startsWith('audio/')) throw new Error('ElevenLabs n’a pas renvoyé de piste audio.');
+  return audioResponse(new Uint8Array(await response.arrayBuffer()), contentType, provider, profile, voiceId);
+}
+
 function splitFreeTtsText(text, maxLength = 180) {
   const words = text.split(/\s+/u).filter(Boolean);
   const chunks = [];
@@ -160,17 +179,29 @@ export async function onRequestPost({ request, env }) {
   const text = cleanNarration(body.text);
   const requestedProvider = String(body.provider || '').trim();
   const groqVoiceMatch = requestedProvider.match(/^groq-orpheus-(autumn|diana|hannah|austin|daniel|troy)$/u);
+  const elevenLabsVoiceId = String(body.voiceId || '').trim();
+  const elevenLabsVoiceSelected = requestedProvider === 'elevenlabs';
+  const elevenLabsGender = String(body.voiceGender || '').trim().toLowerCase();
   const philosophyVoice = profile === PHILOSOPHY_VOICE_PROFILE;
   if (!text) return voiceError({ error: 'Le script est vide.' }, 400, profile);
   if (text.length > 12000) return voiceError({ error: 'Le script est trop long pour une seule génération vocale. Réduisez-le à 12 000 caractères maximum.' }, 413, profile);
   if (body.voiceProfile != null && !['', 'standard', 'default', PHILOSOPHY_VOICE_PROFILE].includes(body.voiceProfile)) {
     return voiceError({ error: 'Profil vocal invalide. Utilisez philosophy-deep ou standard.' }, 400, profile);
   }
-  if (requestedProvider && !['auto', 'gemini', 'cloudflare-aura-2', 'google-translate-free'].includes(requestedProvider) && !groqVoiceMatch) {
+  if (requestedProvider && !['auto', 'gemini', 'cloudflare-aura-2', 'google-translate-free', 'elevenlabs'].includes(requestedProvider) && !groqVoiceMatch) {
     return voiceError({ error: 'Fournisseur vocal invalide.' }, 400, profile);
+  }
+  if (elevenLabsVoiceSelected && !/^[A-Za-z0-9_-]{1,128}$/u.test(elevenLabsVoiceId)) {
+    return voiceError({ error: 'Choisissez une voix ElevenLabs valide dans la liste du compte.' }, 400, profile);
+  }
+  if (!elevenLabsVoiceSelected && body.voiceId != null) {
+    return voiceError({ error: 'Identifiant de voix ElevenLabs inattendu.' }, 400, profile);
   }
   if (groqVoiceMatch && philosophyVoice && GROQ_ORPHEUS_VOICES[groqVoiceMatch[1]] !== 'masculine') {
     return voiceError({ error: 'Le profil philosophie exige une voix masculine ; choisissez Austin, Daniel ou Troy pour Groq Orpheus.' }, 400, profile);
+  }
+  if (elevenLabsVoiceSelected && philosophyVoice && !['male', 'masculine'].includes(elevenLabsGender)) {
+    return voiceError({ error: 'Le profil philosophie exige une voix masculine ; choisissez une voix ElevenLabs masculine.' }, 400, profile);
   }
 
   // Explicit provider choices are honored. Google TTS has no speaker or pitch
@@ -183,6 +214,10 @@ export async function onRequestPost({ request, env }) {
     if (!env.GROQ_API_KEY) return voiceError({ error: 'Groq Orpheus n’est pas configuré pour cette génération. Ajoutez GROQ_API_KEY.' }, 503, profile);
     if (text.length > GROQ_MAX_INPUT_CHARACTERS) return voiceError({ error: `Groq Orpheus accepte au maximum ${GROQ_MAX_INPUT_CHARACTERS} caractères par requête. Le texte doit être découpé avant la synthèse.` }, 413, profile);
     try { return await generateGroqOrpheus(text, env, profile, groqVoiceMatch[1]); } catch (error) { return voiceError({ error: 'Le fournisseur vocal sélectionné est indisponible.', detail: safeErrorDetail(error, env) }, Number(error?.status) || 502, profile); }
+  }
+  if (elevenLabsVoiceSelected) {
+    if (!env.ELEVENLABS_API_KEY) return voiceError({ error: 'ElevenLabs n’est pas configuré. Ajoutez ELEVENLABS_API_KEY dans les secrets Cloudflare Pages.' }, 503, profile);
+    try { return await generateElevenLabs(text, env, profile, elevenLabsVoiceId); } catch (error) { return voiceError({ error: 'Le fournisseur ElevenLabs sélectionné est indisponible.', detail: safeErrorDetail(error, env) }, Number(error?.status) || 502, profile); }
   }
   if (requestedProvider === 'cloudflare-aura-2') {
     try { return await generateCloudflare(text, env, profile); } catch (error) { return voiceError({ error: 'Le fournisseur vocal sélectionné est indisponible.', detail: safeErrorDetail(error, env) }, 502, profile); }

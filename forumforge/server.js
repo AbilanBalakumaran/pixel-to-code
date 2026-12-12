@@ -6,6 +6,7 @@ import { createServer as createViteServer } from 'vite';
 import { findStoryboardImages } from './lib/image-search.js';
 import { onRequestPost as analyzeRequest } from './functions/api/analyze.js';
 import { onRequestPost as voiceRequest } from './functions/api/voice.js';
+import { onRequestGet as elevenLabsVoicesRequest } from './functions/api/elevenlabs-voices.js';
 import { onRequestPost as articleImagesRequest } from './functions/api/article-images.js';
 import { onRequestGet as animeClipsRequest } from './functions/api/anime-clips.js';
 import { onRequestGet as animeClipMediaRequest } from './functions/api/anime-clip-media.js';
@@ -176,7 +177,7 @@ function normalizeAnalysis(value, requestedAnime = '') {
 }
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, providers: { tavily: Boolean(process.env.TAVILY_API_KEY), gemini: Boolean(process.env.GEMINI_API_KEY), voice: true, voiceFallback: true } });
+  res.json({ ok: true, providers: { tavily: Boolean(process.env.TAVILY_API_KEY), gemini: Boolean(process.env.GEMINI_API_KEY), groq: Boolean(process.env.GROQ_API_KEY), elevenlabs: Boolean(process.env.ELEVENLABS_API_KEY), voice: true, voiceFallback: true } });
 });
 
 app.get('/api/image-proxy', async (req, res) => {
@@ -261,6 +262,7 @@ const forwardPageGet = (handler) => async (req, res) => {
 app.get('/api/anime-clips', forwardPageGet(animeClipsRequest));
 app.get('/api/anime-clip-media', forwardPageGet(animeClipMediaRequest));
 app.get('/api/anime-clip-preview', forwardPageGet(animeClipPreviewRequest));
+app.get('/api/elevenlabs-voices', forwardPageGet(elevenLabsVoicesRequest));
 
 app.post('/api/render', (req, res) => {
   const scenes = Array.isArray(req.body?.scenes) ? req.body.scenes : [];

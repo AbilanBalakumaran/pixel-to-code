@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { onRequestPost as voice } from '../functions/api/voice.js';
+import { onRequestGet as elevenLabsVoices } from '../functions/api/elevenlabs-voices.js';
 import { PHILOSOPHY_VOICE_PROFILE, PHILOSOPHY_VOICE_STYLE } from '../lib/philosophy-mode.js';
 import { spokenNarration } from '../lib/narration-text.js';
 
@@ -339,4 +340,80 @@ test('Groq provider errors redact the configured API key', async () => {
   const payload = JSON.stringify(await response.json());
   assert.doesNotMatch(payload, /groq-private\/key\+value|groq-private%2Fkey%2Bvalue/);
   assert.match(payload, /clé masquée/);
+});
+
+test('ElevenLabs uses the dynamically selected account voice, multilingual v2 and MP3', async () => {
+  const response = await withFetch(async (url, options) => {
+    assert.equal(String(url), 'https://api.elevenlabs.io/v1/text-to-speech/custom-voice_123?output_format=mp3_44100_128');
+    assert.equal(options.headers['xi-api-key'], 'eleven-key');
+    const payload = JSON.parse(options.body);
+    assert.equal(payload.text, expectedText);
+    assert.equal(payload.model_id, 'eleven_multilingual_v2');
+    assert.deepEqual(payload.voice_settings, { stability: 0.55, similarity_boost: 0.75, style: 0.2, use_speaker_boost: true });
+    return new Response(audioBytes, { headers: { 'content-type': 'audio/mpeg' } });
+  }, () => voice({ request: request({ provider: 'elevenlabs', voiceId: 'custom-voice_123', voiceGender: 'female' }), env: { ELEVENLABS_API_KEY: 'eleven-key' } }));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('x-voice-provider'), 'elevenlabs:custom-voice_123');
+  assert.equal(response.headers.get('x-voice-speaker'), 'custom-voice_123');
+  assert.equal(response.headers.get('content-type'), 'audio/mpeg');
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), audioBytes);
+});
+
+test('ElevenLabs masculine account voice supports philosophy mode and confirms the masculine profile', async () => {
+  const response = await withFetch(async () => new Response(audioBytes, { headers: { 'content-type': 'audio/mpeg' } }), () => voice({
+    request: request({ editorialTheme: 'discipline', provider: 'elevenlabs', voiceId: 'male-voice-id', voiceGender: 'male' }),
+    env: { ELEVENLABS_API_KEY: 'eleven-key' },
+  }));
+  assert.equal(response.status, 200);
+  assertPhilosophyHeaders(response, 'elevenlabs:male-voice-id', 'male-voice-id');
+});
+
+test('ElevenLabs requires its API key and a valid selected voice ID, rejects non-masculine philosophy voices, and redacts keys', async () => {
+  const missingKey = await withFetch(noFetch, () => voice({ request: request({ provider: 'elevenlabs', voiceId: 'male-voice-id', voiceGender: 'male' }), env: {} }));
+  assert.equal(missingKey.status, 503);
+  assert.match((await missingKey.json()).error, /ELEVENLABS_API_KEY/);
+
+  const missingVoice = await withFetch(noFetch, () => voice({ request: request({ provider: 'elevenlabs', voiceId: 'not valid!', voiceGender: 'male' }), env: { ELEVENLABS_API_KEY: 'eleven-key' } }));
+  assert.equal(missingVoice.status, 400);
+
+  const femininePhilosophy = await withFetch(noFetch, () => voice({ request: request({ editorialTheme: 'discipline', provider: 'elevenlabs', voiceId: 'female-voice-id', voiceGender: 'female' }), env: { ELEVENLABS_API_KEY: 'eleven-key' } }));
+  assert.equal(femininePhilosophy.status, 400);
+
+  const key = 'eleven-secret/key';
+  const failed = await withFetch(async () => Response.json({ detail: { message: `Rejected ${key}` } }, { status: 401 }), () => voice({
+    request: request({ provider: 'elevenlabs', voiceId: 'male-voice-id', voiceGender: 'male' }),
+    env: { ELEVENLABS_API_KEY: key },
+  }));
+  assert.equal(failed.status, 401);
+  const payload = JSON.stringify(await failed.json());
+  assert.doesNotMatch(payload, /eleven-secret\/key/);
+  assert.match(payload, /clé masquée/);
+});
+
+test('ElevenLabs account voices are normalized, paginated, and returned without credentials', async () => {
+  let calls = 0;
+  const response = await withFetch(async (url, options) => {
+    calls++;
+    const endpoint = new URL(url);
+    assert.equal(endpoint.searchParams.get('page_size'), '100');
+    assert.equal(options.headers['xi-api-key'], 'eleven-key');
+    if (calls === 1) {
+      assert.equal(endpoint.searchParams.has('next_page_token'), false);
+      return Response.json({ voices: [{ voice_id: 'voice_001', name: 'A Voice', labels: { gender: 'female', accent: 'American' }, category: 'premade', preview_url: 'https://example.test/preview.mp3' }], has_more: true, next_page_token: 'page-2' });
+    }
+    assert.equal(endpoint.searchParams.get('next_page_token'), 'page-2');
+    return Response.json({ voices: [{ voice_id: 'voice_002', name: 'B Voice', labels: { gender: 'male' }, category: 'cloned' }], has_more: false });
+  }, () => elevenLabsVoices({ env: { ELEVENLABS_API_KEY: 'eleven-key' } }));
+  assert.equal(response.status, 200);
+  assert.equal(calls, 2);
+  assert.deepEqual(await response.json(), { voices: [
+    { voice_id: 'voice_001', name: 'A Voice', gender: 'female', category: 'premade', accent: 'American', preview_url: 'https://example.test/preview.mp3' },
+    { voice_id: 'voice_002', name: 'B Voice', gender: 'male', category: 'cloned', accent: '', preview_url: '' },
+  ], truncated: false });
+});
+
+test('ElevenLabs account voice list fails closed when its API key is missing', async () => {
+  const response = await withFetch(noFetch, () => elevenLabsVoices({ env: {} }));
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error, /ELEVENLABS_API_KEY/);
 });
