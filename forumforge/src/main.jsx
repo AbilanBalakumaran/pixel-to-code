@@ -34,10 +34,11 @@ import { isRenderJobActive, isRenderJobStale } from './render-job-state.js';
 
 const VIDEO_DURATION_OPTIONS = [20, 30, 45, 60, 90, 120, 180, 240, 300];
 const VOICE_PROVIDER_OPTIONS = [
-  { id: 'auto', label: 'Automatique (Gemini, Aura-2, Orpheus ; Google hors philosophie)' },
+  { id: 'auto', label: 'Automatique (Gemini, Voxtral, Aura-2, Orpheus ; Google en secours)' },
   { id: 'google-translate-free', label: 'Google TTS (gratuit · timbre non réglable)' },
-  { id: 'gemini', label: 'Gemini TTS' },
-  { id: 'cloudflare-aura-2', label: 'Cloudflare Aura-2' },
+  { id: 'gemini', label: 'Gemini TTS · Puck (chaleureux, enjoué)' },
+  { id: 'mistral-voxtral', label: 'Mistral Voxtral · Rob (anglais US, chaleureux et conversationnel)' },
+  { id: 'cloudflare-aura-2', label: 'Cloudflare Aura-2 · Orion (masculin, calme et accessible)' },
   { id: 'groq-orpheus-autumn', label: 'Groq Orpheus · Autumn (féminine)' },
   { id: 'groq-orpheus-diana', label: 'Groq Orpheus · Diana (féminine)' },
   { id: 'groq-orpheus-hannah', label: 'Groq Orpheus · Hannah (féminine)' },
@@ -489,7 +490,7 @@ function App() {
     && asyncRenderJob?.status === 'completed'
     && asyncRenderJob.generationId === activeGenerationId.current
     && asyncRenderJob.versionId === videoRenderVersionId;
-  const [providers, setProviders] = useState({ tavily: false, gemini: false, groq: false, openai: false, voice: false, elevenlabs: false });
+  const [providers, setProviders] = useState({ tavily: false, gemini: false, groq: false, openai: false, voice: false, elevenlabs: false, mistral: false });
   const [elevenLabsVoices, setElevenLabsVoices] = useState([]);
   const [elevenLabsVoicesLoading, setElevenLabsVoicesLoading] = useState(false);
   const [elevenLabsVoicesError, setElevenLabsVoicesError] = useState('');
@@ -502,7 +503,7 @@ function App() {
   const previousPhilosophyMode = useRef(false);
   const [musicVolume, setMusicVolume] = useState(0.08);
   const [renderedMusicVolume, setRenderedMusicVolume] = useState(null);
-  const [voiceProvider, setVoiceProvider] = useState('google-translate-free');
+  const [voiceProvider, setVoiceProvider] = useState('auto');
   const [generatedVoiceProfile, setGeneratedVoiceProfile] = useState('');
   const [debugLogs, setDebugLogs] = useState([]);
   const [debugLogsCopied, setDebugLogsCopied] = useState(false);
@@ -517,7 +518,7 @@ function App() {
     ...VOICE_PROVIDER_OPTIONS,
     ...elevenLabsVoices.map((voice) => ({
       id: `elevenlabs:${voice.voice_id}`,
-      label: `ElevenLabs · ${voice.name} (proche d’Orbit)`,
+      label: `ElevenLabs · ${voice.name} (profil chaleureux et conversationnel)`,
       elevenLabsGender: voice.gender,
     })),
   ], [elevenLabsVoices]);
@@ -923,7 +924,7 @@ function App() {
         setMusicVolume(Math.min(0.2, Math.max(0, Number(saved.musicVolume ?? 0.08))));
         const savedDuration = Number(saved.targetDurationSeconds);
         setTargetDurationSeconds(VIDEO_DURATION_OPTIONS.includes(savedDuration) ? savedDuration : 60);
-        setVoiceProvider(isKnownVoiceProvider(saved.voiceProvider) ? saved.voiceProvider : 'google-translate-free');
+        setVoiceProvider(saved.voiceProvider === 'google-translate-free' || !isKnownVoiceProvider(saved.voiceProvider) ? 'auto' : saved.voiceProvider);
       }
     } catch {
       // Une sauvegarde locale corrompue ne doit pas empêcher l’ouverture du studio.
@@ -940,9 +941,9 @@ function App() {
   }, [hydrated, suggestionsLoaded, view]);
 
   useEffect(() => {
-    if (philosophyMode && !previousPhilosophyMode.current) setVoiceProvider('google-translate-free');
+    if (philosophyMode && !previousPhilosophyMode.current && voiceProvider === 'google-translate-free') setVoiceProvider('auto');
     previousPhilosophyMode.current = philosophyMode;
-  }, [philosophyMode]);
+  }, [philosophyMode, voiceProvider]);
 
   useEffect(() => {
     addDebugLog('info', 'health.request');
@@ -3230,7 +3231,7 @@ function App() {
           <h2>Préparer et lisser la voix off</h2>
           {!scriptReady && <p className="step-note">Générez d’abord le script à l’étape 1.</p>}
           <div className="voice-settings-panel">
-          <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={selectedVoiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{voiceProviderOptions.map((option) => { const groqVoice = option.id.startsWith('groq-orpheus-') ? option.id.split('-').at(-1) : ''; const femaleGroqVoice = ['autumn', 'diana', 'hannah'].includes(groqVoice); const elevenLabsVoice = option.id.startsWith('elevenlabs:'); const masculineElevenLabs = ['male', 'masculine'].includes(option.elevenLabsGender); const disabled = (groqVoice && (!providers.groq || (philosophyMode && femaleGroqVoice))) || (elevenLabsVoice && (!providers.elevenlabs || (philosophyMode && !masculineElevenLabs))); const suffix = groqVoice && !providers.groq ? ' · clé GROQ_API_KEY requise' : philosophyMode && femaleGroqVoice ? ' · indisponible en philosophie' : elevenLabsVoice && !providers.elevenlabs ? ' · clé API ElevenLabs à configurer' : elevenLabsVoice && philosophyMode && !masculineElevenLabs ? ' · voix masculine requise en philosophie' : ''; return <option value={option.id} key={option.id} disabled={Boolean(disabled)}>{option.id === 'gemini' && philosophyMode ? 'Gemini TTS (Puck · upbeat)' : option.label}{suffix}</option>; })}</select></label>{elevenLabsVoicesLoading && <p className="step-note" role="status">Chargement des voix ElevenLabs…</p>}{elevenLabsVoicesError && <p className="step-note" role="status">{elevenLabsVoicesError}</p>}{!providers.elevenlabs && <p className="step-note">Ajoutez ELEVENLABS_API_KEY dans les secrets de production Cloudflare pour charger les voix de votre compte.</p>}<button className="voice-action voice-regenerate-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <div className="voice-player" aria-label="Lecteur de la voix off"><button type="button" className="voice-control" onClick={toggleVoicePlayback} aria-label={voicePlaying ? 'Mettre en pause la voix off' : voicePaused ? 'Reprendre la voix off' : 'Lire la voix off'}><Icon name={voicePlaying ? 'pause' : 'play'} size={17}/></button><input type="range" min="0" max={voiceDuration || voiceTimeline.at(-1)?.end || 1} step="0.01" value={Math.min(voicePosition, voiceDuration || voiceTimeline.at(-1)?.end || 1)} onChange={(event) => { const next = Number(event.target.value); setVoicePosition(next); if (voiceAudioRef.current) voiceAudioRef.current.currentTime = next; }} aria-label="Position de lecture de la voix off"/><span className="voice-timeline-time">{formatTimeCode(voicePosition)} / {formatTimeCode(voiceDuration || voiceTimeline.at(-1)?.end || 0)}</span><span className="voice-word-count">Anglais · {wordCount} mots</span></div>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onLoadedMetadata={(event) => setVoiceDuration(Number(event.currentTarget.duration) || 0)} onTimeUpdate={(event) => setVoicePosition(Number(event.currentTarget.currentTime) || 0)} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); setVoicePosition(0); if (voiceAudioRef.current) voiceAudioRef.current.currentTime = 0; }} preload="auto" /></div></div>
+          <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={selectedVoiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{voiceProviderOptions.map((option) => { const groqVoice = option.id.startsWith('groq-orpheus-') ? option.id.split('-').at(-1) : ''; const femaleGroqVoice = ['autumn', 'diana', 'hannah'].includes(groqVoice); const elevenLabsVoice = option.id.startsWith('elevenlabs:'); const mistralProvider = option.id === 'mistral-voxtral'; const masculineElevenLabs = ['male', 'masculine'].includes(option.elevenLabsGender); const disabled = (groqVoice && (!providers.groq || (philosophyMode && femaleGroqVoice))) || (elevenLabsVoice && (!providers.elevenlabs || (philosophyMode && !masculineElevenLabs))) || (mistralProvider && !providers.mistral); const suffix = groqVoice && !providers.groq ? ' · clé GROQ_API_KEY requise' : philosophyMode && femaleGroqVoice ? ' · indisponible en philosophie' : elevenLabsVoice && !providers.elevenlabs ? ' · clé API ElevenLabs à configurer' : elevenLabsVoice && philosophyMode && !masculineElevenLabs ? ' · voix masculine requise en philosophie' : mistralProvider && !providers.mistral ? ' · clé MISTRAL_API_KEY requise' : ''; return <option value={option.id} key={option.id} disabled={Boolean(disabled)}>{option.label}{suffix}</option>; })}</select></label>{elevenLabsVoicesLoading && <p className="step-note" role="status">Chargement des voix ElevenLabs…</p>}{elevenLabsVoicesError && <p className="step-note" role="status">{elevenLabsVoicesError}</p>}{!providers.elevenlabs && <p className="step-note">Ajoutez ELEVENLABS_API_KEY dans les secrets de production Cloudflare pour charger les voix de votre compte.</p>}<p className="step-note">Les moteurs réglables visent un timbre anglais chaleureux et conversationnel, dans le même esprit qu’Orbit, sans imitation exacte. Google TTS ne permet pas de régler le timbre.</p>{!providers.mistral && <p className="step-note">Ajoutez MISTRAL_API_KEY dans les secrets de production Cloudflare Pages pour activer Voxtral.</p>}<button className="voice-action voice-regenerate-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <div className="voice-player" aria-label="Lecteur de la voix off"><button type="button" className="voice-control" onClick={toggleVoicePlayback} aria-label={voicePlaying ? 'Mettre en pause la voix off' : voicePaused ? 'Reprendre la voix off' : 'Lire la voix off'}><Icon name={voicePlaying ? 'pause' : 'play'} size={17}/></button><input type="range" min="0" max={voiceDuration || voiceTimeline.at(-1)?.end || 1} step="0.01" value={Math.min(voicePosition, voiceDuration || voiceTimeline.at(-1)?.end || 1)} onChange={(event) => { const next = Number(event.target.value); setVoicePosition(next); if (voiceAudioRef.current) voiceAudioRef.current.currentTime = next; }} aria-label="Position de lecture de la voix off"/><span className="voice-timeline-time">{formatTimeCode(voicePosition)} / {formatTimeCode(voiceDuration || voiceTimeline.at(-1)?.end || 0)}</span><span className="voice-word-count">Anglais · {wordCount} mots</span></div>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onLoadedMetadata={(event) => setVoiceDuration(Number(event.currentTarget.duration) || 0)} onTimeUpdate={(event) => setVoicePosition(Number(event.currentTarget.currentTime) || 0)} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); setVoicePosition(0); if (voiceAudioRef.current) voiceAudioRef.current.currentTime = 0; }} preload="auto" /></div></div>
           {voiceReady && <button className="main-action" onClick={validateVoice} disabled={busy}>Valider la voix et continuer <Icon name="arrow"/></button>}
         </section>}
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>

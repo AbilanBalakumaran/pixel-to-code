@@ -492,7 +492,7 @@ test('voice uses Gemini Interactions and returns its WAV audio', async () => {
     const payload = JSON.parse(options.body);
     assert.equal(payload.model, 'gemini-3.8-flash-tts');
     assert.equal(payload.response_format.type, 'audio');
-    assert.equal(payload.generation_config.speech_config[0].voice, 'Charon');
+    assert.equal(payload.generation_config.speech_config[0].voice, 'Puck');
     assert.equal(payload.input[0].content[0].text, 'Hello listeners.');
     return Response.json({ steps: [{ type: 'model_output', content: [{ type: 'audio', mime_type: 'audio/wav', data: encoded }] }] });
   }, () => voice({ request: request('/api/voice', { text: 'Hello listeners.' }), env: { GEMINI_API_KEY: 'test-key' } }));
@@ -534,7 +534,7 @@ test('voice falls back to Cloudflare Aura-2 after Gemini fails and labels the au
         fallbackCalls++;
         assert.equal(model, '@cf/deepgram/aura-2-en');
         assert.equal(input.text, 'Short narration.');
-        assert.equal(input.speaker, 'luna');
+        assert.equal(input.speaker, 'orion');
         return new ReadableStream({ start(controller) { controller.enqueue(audioBytes); controller.close(); } });
       } },
     },

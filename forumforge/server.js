@@ -177,7 +177,7 @@ function normalizeAnalysis(value, requestedAnime = '') {
 }
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, providers: { tavily: Boolean(process.env.TAVILY_API_KEY), gemini: Boolean(process.env.GEMINI_API_KEY), groq: Boolean(process.env.GROQ_API_KEY), elevenlabs: Boolean(process.env.ELEVENLABS_API_KEY), voice: true, voiceFallback: true } });
+  res.json({ ok: true, providers: { tavily: Boolean(process.env.TAVILY_API_KEY), gemini: Boolean(process.env.GEMINI_API_KEY), groq: Boolean(process.env.GROQ_API_KEY), elevenlabs: Boolean(process.env.ELEVENLABS_API_KEY), mistral: Boolean(process.env.MISTRAL_API_KEY), voice: true, voiceFallback: true } });
 });
 
 app.get('/api/image-proxy', async (req, res) => {

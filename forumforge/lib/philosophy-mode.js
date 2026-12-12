@@ -2,6 +2,7 @@
 // philosophy use the same narration/voice policy. Ordinary article series do not.
 export const PHILOSOPHY_VOICE_PROFILE = 'philosophy-deep';
 export const PHILOSOPHY_GEMINI_VOICE = 'Puck';
+export const WARM_ENGLISH_VOICE_STYLE = 'Speak in natural English with a warm, clear, lightly upbeat and conversational delivery, as if speaking directly to one listener. Use a comfortable medium pitch, natural pauses, and a steady but lively pace; avoid bass-heavy resonance, growling, vocal fry, exaggerated low notes, shouting, or theatrical delivery. Keep the same vocal identity throughout. Do not imitate or clone any real person or named voice. Speak only the supplied transcript verbatim; never add words, stage labels, section titles, or production directions.';
 
 export function isPhilosophyMode({ contentMode, editorialTheme } = {}) {
   return contentMode === 'general' || (typeof editorialTheme === 'string' && Boolean(editorialTheme.trim()));
@@ -30,5 +31,5 @@ export const PHILOSOPHY_VOICE_STYLE = 'Speak in English with a warm, clear, ener
 // Both the Cloudflare model enum and Deepgram voice characteristics were checked:
 // https://developers.cloudflare.com/workers-ai/models/aura-2-en/
 // https://developers.deepgram.com/docs/tts-models
-// zeus: English US, masculine, "Deep, Trustworthy, Smooth".
-export const PHILOSOPHY_CLOUDFLARE_SPEAKER = 'zeus';
+// orion: English US, masculine, "Approachable, Comfortable, Calm, Polite".
+export const PHILOSOPHY_CLOUDFLARE_SPEAKER = 'orion';
