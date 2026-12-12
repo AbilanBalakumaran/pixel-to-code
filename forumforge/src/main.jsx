@@ -899,18 +899,15 @@ function App() {
           ? [activeDraft, ...savedHistory].slice(0, 15)
           : savedHistory;
         setGenerationHistory(restoredHistory);
-        if (activeDraft) {
-          activeGenerationId.current = activeDraft.id;
-          void restoreGeneration(activeDraft, { readOnly: false });
-        }
+        // Keep completed work in the history, but never reopen the previous studio draft.
         setImageUseHistory(saved.imageUseHistory && typeof saved.imageUseHistory === 'object' ? saved.imageUseHistory : {});
         setSakugabooruAlternates(saved.sakugabooruAlternates && typeof saved.sakugabooruAlternates === 'object' ? saved.sakugabooruAlternates : {});
-        setPromptDraft(typeof saved.promptDraft === 'string' ? saved.promptDraft : '');
-        setPendingPrompt(saved.pendingPrompt && typeof saved.pendingPrompt === 'object' ? saved.pendingPrompt : null);
-        if (NAV_ITEMS.some((item) => item.view === saved.view)) setView(saved.view);
-        if (typeof saved.section === 'string') setSection(saved.section);
-        if (typeof saved.tab === 'string') setTab(saved.tab);
-        if (['script', 'voice', 'done'].includes(saved.wizardStep)) setWizardStep(saved.wizardStep);
+        setPromptDraft('');
+        setPendingPrompt(null);
+        setView('studio');
+        setSection('subjects');
+        setTab('sources');
+        setWizardStep('script');
         setMusicVolume(Math.min(0.2, Math.max(0, Number(saved.musicVolume ?? 0.08))));
         const savedDuration = Number(saved.targetDurationSeconds);
         setTargetDurationSeconds(VIDEO_DURATION_OPTIONS.includes(savedDuration) ? savedDuration : 60);
@@ -3167,7 +3164,7 @@ function App() {
 
   return <div className={`wizard-shell workspace-shell ${historyProjectOpen ? 'history-project-workspace' : ''}`}>
     <AppNavigation view={view} onNavigate={navigateTo}/><SplashScreen visible={showSplash}/>
-    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions">{!historyProjectOpen && <><button type="button" className="back-link" onClick={() => setView('crm')}><Icon name="arrow" size={15}/> Suggestions</button><button type="button" className="back-link" onClick={() => navigateTo('history')}><Icon name="clock" size={15}/> Historique <span>{archivedHistory.length}</span></button><button type="button" className="back-link" onClick={() => navigateTo('settings')}><Icon name="gear" size={15}/> Paramètres</button></>}<span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
+    <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><div className="wizard-header-actions">{!historyProjectOpen && <><button type="button" className="back-link" onClick={clearHomeProject} disabled={busy || renderingVideo}><Icon name="plus" size={15}/> Démarrer sur un studio vierge</button><button type="button" className="back-link" onClick={() => setView('crm')}><Icon name="arrow" size={15}/> Suggestions</button><button type="button" className="back-link" onClick={() => navigateTo('history')}><Icon name="clock" size={15}/> Historique <span>{archivedHistory.length}</span></button><button type="button" className="back-link" onClick={() => navigateTo('settings')}><Icon name="gear" size={15}/> Paramètres</button></>}<span className="wizard-format">PHILOSOPHY VIDEO · 16:9</span></div></header>
     <main className="wizard-main">
       {historyProjectOpen && <button type="button" className="history-project-return" onClick={returnToHistory}>&lt; Retour</button>}
       {interruptedAction && <p className="step-note task-interrupted-notice" role="status">« {interruptedAction.label} » avait été lancée avant la fermeture. Son résultat n’a pas pu être confirmé par l’application; vérifiez l’étape et relancez le bouton correspondant si nécessaire.</p>}
