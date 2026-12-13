@@ -858,3 +858,23 @@ body,
 /* Match the voice validation gap to the script validation action. */
 .production-sheet #production-step-voice .voice-settings-panel { margin-bottom: 12px; }
 .production-sheet #production-step-voice > .main-action { margin-top: 0; }
+
+
+.settings-activity-entry[role="button"] {
+  cursor: pointer;
+  transition: border-color .16s ease, background .16s ease;
+}
+
+.settings-activity-entry[role="button"]:hover,
+.settings-activity-entry[role="button"]:focus-visible {
+  border-color: var(--yellow);
+  background: rgba(30, 30, 34, .92);
+  outline: 2px solid var(--yellow);
+  outline-offset: 2px;
+}
+
+.settings-task-copy-success {
+  color: var(--suki-accent);
+  font-size: 10px;
+  font-weight: 600;
+}
