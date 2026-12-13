@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { isKnownVoiceProvider, normalizeVoiceProviderPreference, resolveVoiceProviderForProject } from '../lib/voice-preferences.js';
+
+const philosophyProject = { contentMode: 'general', editorialTheme: '' };
+const seriesProject = { contentMode: 'series', editorialTheme: '' };
+
+test('known preset and account voice ids are accepted while invalid defaults fall back to auto', () => {
+  assert.equal(isKnownVoiceProvider('mistral-voxtral'), true);
+  assert.equal(isKnownVoiceProvider('elevenlabs:voice_123'), true);
+  assert.equal(isKnownVoiceProvider('elevenlabs:bad id'), false);
+  assert.equal(normalizeVoiceProviderPreference('mistral-voxtral', 'gemini'), 'mistral-voxtral');
+  assert.equal(normalizeVoiceProviderPreference(undefined, 'gemini'), 'gemini');
+  assert.equal(normalizeVoiceProviderPreference('unknown', 'also-unknown'), 'auto');
+  assert.equal(normalizeVoiceProviderPreference(undefined, 'google-translate-free'), 'auto');
+  assert.equal(normalizeVoiceProviderPreference('google-translate-free', 'gemini'), 'google-translate-free');
+});
+
+test('philosophy projects fall back from uncontrolled or female voices, while series projects keep them', () => {
+  assert.equal(resolveVoiceProviderForProject('google-translate-free', philosophyProject), 'auto');
+  assert.equal(resolveVoiceProviderForProject('groq-orpheus-diana', philosophyProject), 'auto');
+  assert.equal(resolveVoiceProviderForProject('google-translate-free', seriesProject), 'google-translate-free');
+  assert.equal(resolveVoiceProviderForProject('groq-orpheus-diana', seriesProject), 'groq-orpheus-diana');
+  assert.equal(resolveVoiceProviderForProject('mistral-voxtral', philosophyProject), 'mistral-voxtral');
+});
+
+test('philosophy projects require a known masculine ElevenLabs voice', () => {
+  const voices = [
+    { voice_id: 'male-1', gender: 'male' },
+    { voice_id: 'female-1', gender: 'female' },
+  ];
+  assert.equal(resolveVoiceProviderForProject('elevenlabs:male-1', philosophyProject, voices), 'elevenlabs:male-1');
+  assert.equal(resolveVoiceProviderForProject('elevenlabs:female-1', philosophyProject, voices), 'auto');
+  assert.equal(resolveVoiceProviderForProject('elevenlabs:missing', philosophyProject, voices), 'auto');
+});

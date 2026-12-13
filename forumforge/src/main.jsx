@@ -26,6 +26,7 @@ import { filenameForMime, shareOrDownloadFile } from './file-sharing.js';
 import { sortArticleResults } from './article-results.js';
 import { findPersonalGrowthTheme, PERSONAL_GROWTH_THEMES } from '../lib/personal-growth-themes.js';
 import { effectiveMusicVolume, effectiveVoiceProvider, isPhilosophyProject, PHILOSOPHY_VOICE_PROFILE, requiresPhilosophyMediaRefresh } from '../lib/production-policy.js';
+import { isKnownVoiceProvider, normalizeVoiceProviderPreference, resolveVoiceProviderForProject } from '../lib/voice-preferences.js';
 import { prepareBackgroundMusic } from './background-music.js';
 import { createLocalRenderClock } from './local-render-visibility.js';
 import { disableProjectPush, enableProjectPush, readPushSettings, updateProjectPushPreferences } from './push-notifications.js';
@@ -46,7 +47,6 @@ const VOICE_PROVIDER_OPTIONS = [
   { id: 'groq-orpheus-daniel', label: 'Groq Orpheus · Daniel (masculine)' },
   { id: 'groq-orpheus-troy', label: 'Groq Orpheus · Troy (masculine)' },
 ];
-const isKnownVoiceProvider = (value) => VOICE_PROVIDER_OPTIONS.some((option) => option.id === value) || /^elevenlabs:[A-Za-z0-9_-]{1,128}$/u.test(String(value || ''));
 const ARTICLE_RESULT_LIMIT = 60;
 const GROWTH_THEME_SOURCE = { label: 'Dry Creek Wrangler School · YouTube', url: 'https://www.youtube.com/@DryCreekWranglerSchool/videos', publicationDate: null };
 const formatTimeCode = (value) => {
@@ -504,6 +504,7 @@ function App() {
   const [musicVolume, setMusicVolume] = useState(0.08);
   const [renderedMusicVolume, setRenderedMusicVolume] = useState(null);
   const [voiceProvider, setVoiceProvider] = useState('auto');
+  const [defaultVoiceProvider, setDefaultVoiceProvider] = useState('auto');
   const [generatedVoiceProfile, setGeneratedVoiceProfile] = useState('');
   const [debugLogs, setDebugLogs] = useState([]);
   const [debugLogsCopied, setDebugLogsCopied] = useState(false);
@@ -522,6 +523,13 @@ function App() {
       elevenLabsGender: voice.gender,
     })),
   ], [elevenLabsVoices]);
+  const defaultVoiceProviderLabel = defaultVoiceProvider === 'auto' ? 'Automatique'
+    : defaultVoiceProvider === 'google-translate-free' ? 'Google TTS'
+      : defaultVoiceProvider === 'gemini' ? 'Gemini'
+        : defaultVoiceProvider === 'mistral-voxtral' ? 'Voxtral'
+          : defaultVoiceProvider === 'cloudflare-aura-2' ? 'Aura-2'
+            : defaultVoiceProvider.startsWith('groq-orpheus-') ? 'Orpheus'
+              : defaultVoiceProvider.startsWith('elevenlabs:') ? 'ElevenLabs' : 'Automatique';
   const renderMusicVolume = effectiveMusicVolume({ contentMode, editorialTheme }, musicVolume);
   const projectReady = true;
   useEffect(() => {
@@ -924,7 +932,9 @@ function App() {
         setMusicVolume(Math.min(0.2, Math.max(0, Number(saved.musicVolume ?? 0.08))));
         const savedDuration = Number(saved.targetDurationSeconds);
         setTargetDurationSeconds(VIDEO_DURATION_OPTIONS.includes(savedDuration) ? savedDuration : 60);
-        setVoiceProvider(saved.voiceProvider === 'google-translate-free' || !isKnownVoiceProvider(saved.voiceProvider) ? 'auto' : saved.voiceProvider);
+        const normalizedDefaultVoiceProvider = normalizeVoiceProviderPreference(saved.defaultVoiceProvider, saved.voiceProvider);
+        setDefaultVoiceProvider(normalizedDefaultVoiceProvider);
+        setVoiceProvider(resolveVoiceProviderForProject(normalizedDefaultVoiceProvider, { contentMode: 'general', editorialTheme: '' }));
       }
     } catch {
       // Une sauvegarde locale corrompue ne doit pas empêcher l’ouverture du studio.
@@ -991,6 +1001,14 @@ function App() {
       setVoiceProvider(`elevenlabs:${elevenLabsVoices[0].voice_id}`);
     }
   }, [elevenLabsVoices, voiceProvider]);
+
+  useEffect(() => {
+    if (!hydrated || scriptReady || activeGenerationId.current || !defaultVoiceProvider.startsWith('elevenlabs:')) return;
+    const selectedVoiceExists = elevenLabsVoices.some((voice) => `elevenlabs:${voice.voice_id}` === defaultVoiceProvider);
+    if (selectedVoiceExists && (voiceProvider === 'auto' || voiceProvider === defaultVoiceProvider)) {
+      setVoiceProvider(resolveVoiceProviderForProject(defaultVoiceProvider, { contentMode, editorialTheme }, elevenLabsVoices));
+    }
+  }, [contentMode, defaultVoiceProvider, editorialTheme, elevenLabsVoices, hydrated, scriptReady, voiceProvider]);
 
   useEffect(() => {
     if (!hydrated) return undefined;
@@ -1131,11 +1149,11 @@ function App() {
     if (!hydrated) return;
     try {
       const activeGeneration = generationHistory.find((entry) => entry.id === activeGenerationId.current && entry.snapshot) || null;
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, promptDraft, pendingPrompt, view, section, tab, wizardStep, editorialTheme, contentMode, scenes: scenes.map(safeSceneVideo), stage, anime, animeManuallySelected: animeManuallySelected.current, scriptReady, targetDurationSeconds, voiceProvider, generationHistory: archivedHistory.slice(0, 15), activeGeneration, sakugabooruAlternates, imageUseHistory, musicVolume }));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, promptDraft, pendingPrompt, view, section, tab, wizardStep, editorialTheme, contentMode, scenes: scenes.map(safeSceneVideo), stage, anime, animeManuallySelected: animeManuallySelected.current, scriptReady, targetDurationSeconds, voiceProvider, defaultVoiceProvider, generationHistory: archivedHistory.slice(0, 15), activeGeneration, sakugabooruAlternates, imageUseHistory, musicVolume }));
     } catch {
       // Le studio reste utilisable même si le navigateur bloque le stockage local.
     }
-  }, [analysis, anime, articleContext, articleImages, contentMode, editorialTheme, generationHistory, hydrated, imageUseHistory, musicVolume, pendingPrompt, promptDraft, query, sakugabooruAlternates, scenes, script, scriptReady, section, selectedIds, sources, stage, tab, targetDurationSeconds, view, voiceProvider, wizardStep]);
+  }, [analysis, anime, articleContext, articleImages, contentMode, defaultVoiceProvider, editorialTheme, generationHistory, hydrated, imageUseHistory, musicVolume, pendingPrompt, promptDraft, query, sakugabooruAlternates, scenes, script, scriptReady, section, selectedIds, sources, stage, tab, targetDurationSeconds, view, voiceProvider, wizardStep]);
 
   useEffect(() => {
     const id = activeGenerationId.current;
@@ -1507,6 +1525,7 @@ function App() {
     animeManuallySelected.current = false;
     setHistoryProjectOpen(false);
     setHistoryReadOnly(false);
+    setVoiceProvider(resolveVoiceProviderForProject(defaultVoiceProvider, { contentMode: 'general', editorialTheme: '' }, elevenLabsVoices));
     setAnime(EMPTY_ANIME);
     setContentMode('general');
     setQuery('');
@@ -1598,6 +1617,7 @@ function App() {
     activeGenerationId.current = '';
     animeManuallySelected.current = mode === 'general';
     setContentMode(mode);
+    setVoiceProvider(resolveVoiceProviderForProject(defaultVoiceProvider, { contentMode: mode, editorialTheme: '' }, elevenLabsVoices));
     setAnime(mode === 'general'
       ? { ...EMPTY_ANIME, title: 'Anime mixte', synopsis: 'Le propos pédagogique guide le film ; les extraits viennent de plusieurs univers et restent illustratifs.' }
       : EMPTY_ANIME);
@@ -1651,6 +1671,7 @@ function App() {
     setSourceStatus('');
     setSourceSearchStarted(false);
     releaseSceneVideoUrls();
+    setVoiceProvider(resolveVoiceProviderForProject(defaultVoiceProvider, { contentMode, editorialTheme: '' }, elevenLabsVoices));
     setScenes(preserveSceneImages(SCENES.map(resetSceneImage), currentAnime.title, { requireTagMatch: true }));
     setView('studio');
     setSection('production');
@@ -1679,6 +1700,8 @@ function App() {
       ? `${prompt.source?.title || ''}\n${prompt.source?.excerpt || ''}`.trim()
       : `${prompt.theme?.title || ''}\n${prompt.theme?.description || ''}`.trim());
     setPromptDurationMinutes(String(Math.max(1, Math.round(targetDurationSeconds / 60))));
+    const nextEditorialTheme = prompt.type === 'theme' ? prompt.theme?.id || '' : '';
+    setVoiceProvider(resolveVoiceProviderForProject(defaultVoiceProvider, { contentMode, editorialTheme: nextEditorialTheme }, elevenLabsVoices));
     setView('studio');
     setSection('production');
     setStage('collect');
@@ -1696,7 +1719,7 @@ function App() {
     setVideoTitle('');
     setAnalysis(EMPTY_ANALYSIS);
     setScript('');
-    setEditorialTheme(prompt.type === 'theme' ? prompt.theme?.id || '' : '');
+    setEditorialTheme(nextEditorialTheme);
     setArticleContext(prompt.type === 'article' ? `${prompt.source?.title || ''}\n${prompt.source?.excerpt || ''}`.trim() : '');
     setArticleImages([]);
     setSelectedIds(new Set());
@@ -3110,6 +3133,9 @@ function App() {
           <button type="button" className="settings-entry" onClick={() => setSettingsSection('duration')}>
             <span className="settings-entry-icon"><Icon name="clock" size={19}/></span><span className="settings-entry-text"><strong>Durée du script et de la vidéo</strong><span>Définir la durée cible des prochaines générations.</span></span><span className="settings-entry-meta">{Number(promptDurationMinutes) >= 0.5 && Number(promptDurationMinutes) <= 5 ? `${Number(promptDurationMinutes).toLocaleString('fr-FR')} min` : 'À régler'}<Icon name="arrow" size={15}/></span>
           </button>
+          <button type="button" className="settings-entry" onClick={() => setSettingsSection('voice')}>
+            <span className="settings-entry-icon"><Icon name="activity" size={19}/></span><span className="settings-entry-text"><strong>Voix off par défaut</strong><span>Choisir le modèle vocal des prochains projets.</span></span><span className="settings-entry-meta">{defaultVoiceProviderLabel}<Icon name="arrow" size={15}/></span>
+          </button>
           <button type="button" className="settings-entry" onClick={() => setSettingsSection('logs')}>
             <span className="settings-entry-icon"><Icon name="list" size={19}/></span><span className="settings-entry-text"><strong>Journal des logs</strong><span>Consulter, copier ou effacer les événements de diagnostic.</span></span><span className="settings-entry-meta">{debugLogs.length}<Icon name="arrow" size={15}/></span>
           </button>
@@ -3126,6 +3152,34 @@ function App() {
             <span className="settings-entry-icon"><Icon name="list" size={19}/></span><span className="settings-entry-text"><strong>Infos et utilisation</strong><span>Guide rapide pour préparer et retrouver une vidéo.</span></span><span className="settings-entry-meta"><Icon name="arrow" size={15}/></span>
           </button>
         </nav>
+      </> : settingsSection === 'voice' ? <>
+        <div className="settings-detail-heading"><h1>Voix off par défaut</h1><p>Choisissez le modèle vocal utilisé automatiquement au démarrage de vos prochains projets.</p></div>
+        <section className="settings-duration-control settings-default-voice" aria-label="Réglage de la voix par défaut">
+          <label htmlFor="settings-default-voice">Modèle vocal</label>
+          <select id="settings-default-voice" style={{ boxSizing: 'border-box', width: '100%', minHeight: 46, padding: '10px 12px', background: '#111114', border: '1px solid var(--line)', color: 'var(--text)', font: '14px var(--body)' }} value={defaultVoiceProvider} onChange={(event) => {
+            const nextProvider = event.target.value;
+            if (!isKnownVoiceProvider(nextProvider)) return;
+            setDefaultVoiceProvider(nextProvider);
+            if (!scriptReady && !activeGenerationId.current) {
+              setVoiceProvider(resolveVoiceProviderForProject(nextProvider, { contentMode, editorialTheme }, elevenLabsVoices));
+            }
+          }}>
+            {voiceProviderOptions.map((option) => {
+              const groqVoice = option.id.startsWith('groq-orpheus-') ? option.id.split('-').at(-1) : '';
+              const femaleGroqVoice = ['autumn', 'diana', 'hannah'].includes(groqVoice);
+              const elevenLabsVoice = option.id.startsWith('elevenlabs:');
+              const mistralProvider = option.id === 'mistral-voxtral';
+              const masculineElevenLabs = ['male', 'masculine'].includes(option.elevenLabsGender);
+              const incompatibleGoogle = option.id === 'google-translate-free' && philosophyMode;
+              const disabled = incompatibleGoogle || (groqVoice && (!providers.groq || (philosophyMode && femaleGroqVoice))) || (elevenLabsVoice && (!providers.elevenlabs || (philosophyMode && !masculineElevenLabs))) || (mistralProvider && !providers.mistral);
+              const suffix = incompatibleGoogle ? ' · incompatible avec le profil philosophie' : groqVoice && !providers.groq ? ' · clé GROQ_API_KEY requise' : philosophyMode && femaleGroqVoice ? ' · voix féminine incompatible avec philosophie' : elevenLabsVoice && !providers.elevenlabs ? ' · clé API ElevenLabs à configurer' : elevenLabsVoice && philosophyMode && !masculineElevenLabs ? ' · voix masculine requise en philosophie' : mistralProvider && !providers.mistral ? ' · clé MISTRAL_API_KEY requise' : '';
+              return <option value={option.id} key={option.id} disabled={Boolean(disabled)}>{option.label}{suffix}</option>;
+            })}
+            {defaultVoiceProvider.startsWith('elevenlabs:') && !voiceProviderOptions.some((option) => option.id === defaultVoiceProvider) && <option value={defaultVoiceProvider}>ElevenLabs · voix mémorisée</option>}
+          </select>
+          <p>Ce choix est mémorisé dans ce navigateur et s’applique aux prochains projets. Le projet déjà commencé conserve son propre choix vocal; vous pouvez toujours changer de modèle dans son étape « Voix off ».</p>
+          <p>« Automatique » essaie les fournisseurs configurés avec repli. Les voix non compatibles avec le profil d’un projet sont remplacées par un choix compatible.</p>
+        </section>
       </> : settingsSection === 'notifications' ? <section className="settings-notifications-panel" aria-label="Réglages des notifications">
         <div className="settings-detail-heading"><h1>Notifications</h1><p>Choisissez les événements de rendu serveur à recevoir sur cet appareil.</p></div>
         {isIOSDevice && !isHomeScreenApp && <p className="settings-notification-notice">Sur iPhone, ajoutez d’abord ForumForge à l’écran d’accueil via Partager → Sur l’écran d’accueil, puis ouvrez l’app depuis son icône pour autoriser les notifications.</p>}
