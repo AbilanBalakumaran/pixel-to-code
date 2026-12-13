@@ -9,9 +9,15 @@ test('known preset and account voice ids are accepted while invalid defaults fal
   assert.equal(isKnownVoiceProvider('mistral-voxtral'), true);
   assert.equal(isKnownVoiceProvider('elevenlabs:voice_123'), true);
   assert.equal(isKnownVoiceProvider('elevenlabs:bad id'), false);
+  assert.equal(isKnownVoiceProvider('groq-orpheus-troy'), true);
   for (const provider of ['groq-orpheus-autumn', 'groq-orpheus-diana', 'groq-orpheus-hannah']) {
     assert.equal(isKnownVoiceProvider(provider), false);
     assert.equal(normalizeVoiceProviderPreference(provider), 'auto');
+    assert.equal(resolveVoiceProviderForProject(provider, seriesProject), 'auto');
+  }
+  for (const provider of ['groq-orpheus-austin', 'groq-orpheus-daniel']) {
+    assert.equal(isKnownVoiceProvider(provider), false);
+    assert.equal(normalizeVoiceProviderPreference(provider), 'groq-orpheus-troy');
     assert.equal(resolveVoiceProviderForProject(provider, seriesProject), 'auto');
   }
   assert.equal(normalizeVoiceProviderPreference('mistral-voxtral', 'gemini'), 'mistral-voxtral');
@@ -21,11 +27,13 @@ test('known preset and account voice ids are accepted while invalid defaults fal
   assert.equal(normalizeVoiceProviderPreference('google-translate-free', 'gemini'), 'google-translate-free');
 });
 
-test('philosophy projects fall back from incompatible voices and legacy feminine Groq voices are no longer available', () => {
+test('philosophy projects fall back from incompatible voices and only Groq Troy remains available', () => {
   assert.equal(resolveVoiceProviderForProject('google-translate-free', philosophyProject), 'auto');
   assert.equal(resolveVoiceProviderForProject('groq-orpheus-diana', philosophyProject), 'auto');
   assert.equal(resolveVoiceProviderForProject('google-translate-free', seriesProject), 'google-translate-free');
   assert.equal(resolveVoiceProviderForProject('groq-orpheus-diana', seriesProject), 'auto');
+  assert.equal(resolveVoiceProviderForProject('groq-orpheus-troy', philosophyProject), 'groq-orpheus-troy');
+  assert.equal(resolveVoiceProviderForProject('groq-orpheus-troy', seriesProject), 'groq-orpheus-troy');
   assert.equal(resolveVoiceProviderForProject('mistral-voxtral', philosophyProject), 'mistral-voxtral');
 });
 

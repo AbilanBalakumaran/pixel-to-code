@@ -6,9 +6,11 @@ const VOICE_PROVIDER_IDS = new Set([
   'gemini',
   'mistral-voxtral',
   'cloudflare-aura-2',
-  'groq-orpheus-austin',
-  'groq-orpheus-daniel',
   'groq-orpheus-troy',
+]);
+const LEGACY_GROQ_VOICE_REPLACEMENTS = new Map([
+  ['groq-orpheus-austin', 'groq-orpheus-troy'],
+  ['groq-orpheus-daniel', 'groq-orpheus-troy'],
 ]);
 
 export function isKnownVoiceProvider(value) {
@@ -17,6 +19,7 @@ export function isKnownVoiceProvider(value) {
 
 export function normalizeVoiceProviderPreference(savedDefault, legacyVoiceProvider) {
   const candidate = savedDefault ?? legacyVoiceProvider;
+  if (LEGACY_GROQ_VOICE_REPLACEMENTS.has(candidate)) return LEGACY_GROQ_VOICE_REPLACEMENTS.get(candidate);
   if (savedDefault == null && candidate === 'google-translate-free') return 'auto';
   return isKnownVoiceProvider(candidate) ? candidate : 'auto';
 }

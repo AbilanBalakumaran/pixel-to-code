@@ -5,10 +5,7 @@ import { json } from './_lib.js';
 const DEFAULT_VOICE_STYLE = WARM_ENGLISH_VOICE_STYLE;
 const MISTRAL_VOXTRAL_MODEL = 'voxtral-mini-tts-3-0';
 const MISTRAL_VOXTRAL_VOICE = 'voice_485';
-const GROQ_ORPHEUS_VOICES = Object.freeze({
-  autumn: 'feminine', diana: 'feminine', hannah: 'feminine',
-  austin: 'masculine', daniel: 'masculine', troy: 'masculine',
-});
+const GROQ_ORPHEUS_VOICES = Object.freeze({ troy: 'masculine' });
 const GROQ_MAX_INPUT_CHARACTERS = 200;
 
 async function providerError(response, label) {
@@ -201,7 +198,7 @@ export async function onRequestPost({ request, env }) {
   const profile = resolveVoiceProfile(body);
   const text = cleanNarration(body.text);
   const requestedProvider = String(body.provider || '').trim();
-  const groqVoiceMatch = requestedProvider.match(/^groq-orpheus-(autumn|diana|hannah|austin|daniel|troy)$/u);
+  const groqVoiceMatch = requestedProvider.match(/^groq-orpheus-(troy)$/u);
   const elevenLabsVoiceId = String(body.voiceId || '').trim();
   const elevenLabsVoiceSelected = requestedProvider === 'elevenlabs';
   const elevenLabsGender = String(body.voiceGender || '').trim().toLowerCase();
@@ -221,7 +218,7 @@ export async function onRequestPost({ request, env }) {
     return voiceError({ error: 'Identifiant de voix ElevenLabs inattendu.' }, 400, profile);
   }
   if (groqVoiceMatch && philosophyVoice && GROQ_ORPHEUS_VOICES[groqVoiceMatch[1]] !== 'masculine') {
-    return voiceError({ error: 'Le profil philosophie exige une voix masculine ; choisissez Austin, Daniel ou Troy pour Groq Orpheus.' }, 400, profile);
+    return voiceError({ error: 'Le profil philosophie exige la voix masculine Troy pour Groq Orpheus.' }, 400, profile);
   }
   if (elevenLabsVoiceSelected && philosophyVoice && !['male', 'masculine'].includes(elevenLabsGender)) {
     return voiceError({ error: 'Le profil philosophie exige une voix masculine ; choisissez une voix ElevenLabs masculine.' }, 400, profile);
@@ -286,7 +283,7 @@ export async function onRequestPost({ request, env }) {
   if (env.GROQ_API_KEY) {
     try {
       // Auto uses a fixed masculine voice so philosophy projects stay compatible.
-      return await generateGroqOrpheus(text, env, profile, 'austin');
+      return await generateGroqOrpheus(text, env, profile, 'troy');
     } catch (fallbackError) {
       groqError = fallbackError;
     }
@@ -303,7 +300,7 @@ export async function onRequestPost({ request, env }) {
       code: configured ? 'DEEP_VOICE_UNAVAILABLE' : 'DEEP_VOICE_NOT_CONFIGURED',
       voiceProfile: profile,
       ...(detail ? { detail } : {}),
-      compatibleProviders: ['gemini', 'mistral-voxtral', 'cloudflare-aura-2', 'groq-orpheus-austin', 'groq-orpheus-daniel', 'groq-orpheus-troy'],
+      compatibleProviders: ['gemini', 'mistral-voxtral', 'cloudflare-aura-2', 'groq-orpheus-troy'],
     }, configured ? 502 : 503, profile);
   }
 

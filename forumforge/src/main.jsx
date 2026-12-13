@@ -40,8 +40,6 @@ const VOICE_PROVIDER_OPTIONS = [
   { id: 'gemini', label: 'Gemini TTS · Puck (chaleureux, enjoué)' },
   { id: 'mistral-voxtral', label: 'Mistral Voxtral · Rob (anglais US, chaleureux et conversationnel)' },
   { id: 'cloudflare-aura-2', label: 'Cloudflare Aura-2 · Orion (masculin, calme et accessible)' },
-  { id: 'groq-orpheus-austin', label: 'Groq Orpheus · Austin (masculine)' },
-  { id: 'groq-orpheus-daniel', label: 'Groq Orpheus · Daniel (masculine)' },
   { id: 'groq-orpheus-troy', label: 'Groq Orpheus · Troy (masculine)' },
 ];
 const ARTICLE_RESULT_LIMIT = 60;
@@ -2800,7 +2798,7 @@ function App() {
     setScriptValidated(snapshot.scriptValidated);
     setVoiceValidated(!refreshPhilosophyMedia && snapshot.voiceValidated);
     setGeneratedVoiceProfile(refreshPhilosophyMedia ? '' : snapshot.voiceProfile || 'standard');
-    setVoiceProvider(isKnownVoiceProvider(snapshot.voiceProvider) ? snapshot.voiceProvider : 'google-translate-free');
+    setVoiceProvider(snapshot.voiceProvider == null ? 'google-translate-free' : normalizeVoiceProviderPreference(snapshot.voiceProvider));
     releaseSceneVideoUrls();
     const scenesToRestore = snapshot.scenes.length ? snapshot.scenes : SCENES.map(resetSceneImage);
     const restoredScenes = preserveSceneImages(scenesToRestore.map((scene) => {
