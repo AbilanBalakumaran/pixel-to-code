@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanNarration, MAX_NARRATION_GROUP_WORDS, narrationGroups, splitNarrationByCharacterLimit, splitNarrationGroup } from '../lib/narration.js';
+import { cleanNarration, MAX_NARRATION_GROUP_WORDS, MAX_NARRATION_REQUEST_CHARACTERS, narrationGroups, splitNarrationByCharacterLimit, splitNarrationGroup } from '../lib/narration.js';
 
 test('both APIs return arrays and accept empty input', () => {
   for (const value of ['', '   ', null, undefined, '\r\n']) {
@@ -157,4 +157,11 @@ test('character-limited narration splits at spaces and handles a single oversize
   assert.ok(pieces.length >= 3);
   assert.ok(pieces.every((piece) => piece.length <= 180));
   assert.equal(pieces.join('').replace(/\s/gu, ''), source.replace(/\s/gu, ''));
+});
+
+test('default TTS chunks stay within the safe provider request character limit', () => {
+  const source = 'A long narration sentence. '.repeat(30);
+  const pieces = splitNarrationByCharacterLimit(source);
+  assert.ok(pieces.length > 1);
+  assert.ok(pieces.every((piece) => piece.length <= MAX_NARRATION_REQUEST_CHARACTERS));
 });

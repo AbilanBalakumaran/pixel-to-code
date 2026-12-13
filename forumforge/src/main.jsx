@@ -11,10 +11,10 @@ import { sakugabooruMediaProxyUrl, uniqueSakugabooruClipOptions } from './sakuga
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
 import { selectAnimeSources } from '../lib/source-selection.js';
 import { containsGeminiRateLimit } from '../lib/gemini-rate-limit.js';
-import { MAX_NARRATION_SEGMENT_SECONDS, narrationGroups, splitNarrationByCharacterLimit } from '../lib/narration.js';
+import { MAX_NARRATION_REQUEST_CHARACTERS, MAX_NARRATION_SEGMENT_SECONDS, narrationGroups, splitNarrationByCharacterLimit } from '../lib/narration.js';
 import { synthesizeBoundedNarration } from '../lib/bounded-narration-audio.js';
 import { spokenNarration as cleanNarration } from '../lib/narration-text.js';
-import { countScriptWords, DEFAULT_NARRATION_WPM, meetsMinimumVoiceDuration, minimumNarrationWords, minimumVoiceDurationSeconds } from '../lib/script-duration.js';
+import { countScriptWords, DEFAULT_NARRATION_WPM } from '../lib/script-duration.js';
 import { assembleSentenceAudio, encodeMonoWav, shotAtTime } from './audio-timeline.js';
 import { buildNarrationScenes, avoidAdjacentDuplicates } from './narration-scenes.js';
 import { imageMotionRect, motionForShot } from './image-motion.js';
@@ -1909,16 +1909,9 @@ function App() {
 
   async function generateVoice() {
     if (busy) return;
-    let spokenText = cleanNarration(script);
-    const requiredVoiceSeconds = minimumVoiceDurationSeconds(targetDurationSeconds);
-    const minimumWords = minimumNarrationWords(targetDurationSeconds);
-    if (countScriptWords(spokenText) < minimumWords) {
-      return notify(`Le script contient ${countScriptWords(spokenText)} mots ; il en faut au moins ${minimumWords} pour cette durée. Il ne sera pas répété automatiquement : ajoutez des idées distinctes ou choisissez une durée plus courte.`);
-    }
-    let groups = narrationGroups(spokenText);
-    if (selectedVoiceProvider === 'auto' || selectedVoiceProvider.startsWith('groq-orpheus-')) {
-      groups = groups.flatMap((group) => splitNarrationByCharacterLimit(group, 180));
-    }
+    const spokenText = cleanNarration(script);
+    const groups = narrationGroups(spokenText)
+      .flatMap((group) => splitNarrationByCharacterLimit(group, MAX_NARRATION_REQUEST_CHARACTERS));
     if (!groups.length) return notify('Écrivez la narration avant de générer la voix off.');
     const epoch = imageEpoch.current;
     const controller = new AbortController();
@@ -2012,9 +2005,6 @@ function App() {
         throw new Error(`Une piste vocale dépasse la limite stricte de ${MAX_NARRATION_SEGMENT_SECONDS} secondes. Relancez la génération.`);
       }
       let assembled = assembleSentenceAudio(boundedTracks);
-      if (!meetsMinimumVoiceDuration(assembled.duration, targetDurationSeconds)) {
-        throw new Error(`La voix couvre ${Math.floor(assembled.duration)} s au lieu des ${requiredVoiceSeconds} s minimum. Le texte n’a pas été répété ; développez-le avec des idées distinctes ou choisissez une durée plus courte.`);
-      }
       const blob = new Blob([encodeMonoWav(assembled.samples, assembled.sampleRate)], { type: 'audio/wav' });
       let archivedAudio = false;
       if (activeGenerationId.current) {
@@ -2048,7 +2038,7 @@ function App() {
       setVoicePlaying(false);
       setVoicePaused(false);
       const providerLabel = voiceProviderOptions.find((option) => option.id === generationProvider)?.label || generationProvider;
-      notify(`Voix off ${philosophyMode ? 'du profil philosophie ' : ''}prête avec ${providerLabel} · ${Math.round(assembled.duration)} s de narration pour ${requiredVoiceSeconds} s minimum · ${groups.length} plans calés sur les phrases.`);
+      notify(`Voix off ${philosophyMode ? 'du profil philosophie ' : ''}prête avec ${providerLabel} · ${Math.round(assembled.duration)} s. Le montage suivra la durée réelle de la voix.`);
     } catch (error) {
       setVoiceReady(false);
       const message = error.message || 'connexion au serveur échouée.';
@@ -2433,11 +2423,9 @@ function App() {
       });
       loadedVisuals = await preloadSceneVideos(scenes, loadVideo, 4);
       const audioBuffer = await audioContext.decodeAudioData(await (await fetch(voiceAudioUrl)).arrayBuffer());
-      // The narration duration is measured from the generated voice, but the
-      // exported film must also respect the duration selected in the wizard.
-      // Pad with silence when the narration is shorter; never cut a sentence
-      // when the narration is longer than the requested target.
-      const renderDuration = Math.max(audioBuffer.duration, targetDurationSeconds);
+      // The selected duration is an estimate for script generation; the final
+      // film follows the measured voice track and never pads it with silence.
+      const renderDuration = audioBuffer.duration;
       // When every storyboard scene has its own clip, preserve the exact
       // scene-to-clip mapping. The sequential playlist is only a fallback
       // for legacy projects that do not have a complete scene storyboard.

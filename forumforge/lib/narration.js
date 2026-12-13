@@ -9,6 +9,7 @@ const SENTENCE_START = /^(?:I|He|She|It|We|You|They|This|That|These|Those|The|A|
 const CLOSER = /["'’”»\)\]\}]/u;
 export const MAX_NARRATION_SEGMENT_SECONDS = 20;
 export const MAX_NARRATION_GROUP_WORDS = 30;
+export const MAX_NARRATION_REQUEST_CHARACTERS = 160;
 
 function stripMarkdown(line) {
   return line
@@ -147,9 +148,9 @@ export function splitNarrationGroup(text, maxWords = MAX_NARRATION_GROUP_WORDS) 
 }
 
 /** Split narration at word boundaries while respecting a provider character limit. */
-export function splitNarrationByCharacterLimit(text, maxCharacters = 180) {
+export function splitNarrationByCharacterLimit(text, maxCharacters = MAX_NARRATION_REQUEST_CHARACTERS) {
   const value = String(text || '').trim();
-  const limit = Math.max(1, Math.floor(Number(maxCharacters) || 180));
+  const limit = Math.max(1, Math.floor(Number(maxCharacters) || MAX_NARRATION_REQUEST_CHARACTERS));
   if (!value) return [];
   const words = value.match(/\S+/gu) || [];
   const chunks = [];
