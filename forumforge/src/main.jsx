@@ -504,6 +504,7 @@ function App() {
   const [debugLogs, setDebugLogs] = useState([]);
   const [debugLogsCopied, setDebugLogsCopied] = useState(false);
   const [taskLogs, setTaskLogs] = useState([]);
+  const [taskLogsCopied, setTaskLogsCopied] = useState(false);
   const [historyVideoUrls, setHistoryVideoUrls] = useState({});
   const isGeneralMode = true;
   const archivedHistory = generationHistory.filter((entry) => entry.hasVideo === true);
@@ -643,6 +644,19 @@ function App() {
       setDebugLogsCopied(true);
       notify('Logs copiés dans le presse-papiers.');
       window.setTimeout(() => setDebugLogsCopied(false), 1800);
+    } catch {
+      notify('Copie impossible dans ce navigateur.');
+    }
+  }
+
+  async function copyTaskLogs() {
+    const payload = { app: 'ForumForge', exportedAt: new Date().toISOString(), tasks: taskLogs };
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Presse-papiers indisponible');
+      await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
+      setTaskLogsCopied(true);
+      notify('Activités copiées dans le presse-papiers.');
+      window.setTimeout(() => setTaskLogsCopied(false), 1800);
     } catch {
       notify('Copie impossible dans ce navigateur.');
     }
@@ -3202,7 +3216,7 @@ function App() {
           {Number.isFinite(Number(promptDurationMinutes)) && Number(promptDurationMinutes) >= 0.5 && Number(promptDurationMinutes) <= 5 && <small>Durée sélectionnée : {Number(promptDurationMinutes).toLocaleString('fr-FR')} min · {Math.round(Number(promptDurationMinutes) * 60)} s</small>}
         </section>
       </> : settingsSection === 'tasks' ? <>
-        <div className="settings-detail-heading"><h1>Activité des tâches</h1><p>Les tâches les plus récentes, avec leur état et leurs détails.</p></div>
+        <div className="settings-detail-heading"><h1>Activité des tâches</h1><p>Les tâches les plus récentes, avec leur état et leurs détails.</p><div className="logs-actions"><button type="button" className="main-action" onClick={copyTaskLogs} disabled={!taskLogs.length}>{taskLogsCopied ? 'Copié' : 'Copier les activités'}</button></div></div>
         {!taskLogs.length ? <section className="logs-empty"><Icon name="activity" size={28}/><h2>Aucune tâche récente</h2><p>Les tâches apparaîtront ici lorsqu’une recherche ou une génération sera lancée.</p></section> : <section className="settings-activity-list" aria-label="Activité récente">{taskLogs.map((task) => <article className="settings-activity-entry" key={task.id}><div className="settings-activity-top"><Icon name="activity" size={17}/><div><strong>{task.label}</strong><time dateTime={task.at}>{task.at ? new Date(task.at).toLocaleString('fr-FR') : 'Date inconnue'}</time></div><span className={`settings-task-status task-${task.status}`}>{task.status === 'running' ? 'En cours' : task.status === 'completed' ? 'Terminé' : task.status === 'failed' || task.status === 'error' ? 'Échec' : task.status}</span></div>{task.details && Object.keys(task.details).length > 0 && <pre>{JSON.stringify(task.details, null, 2)}</pre>}</article>)}</section>}
       </> : settingsSection === 'info' ? <section className="settings-info-panel" aria-label="Guide d’utilisation">
         <div className="settings-detail-heading"><h1>Infos et utilisation</h1><p>Le parcours complet, de l’idée à la vidéo finale.</p></div>
