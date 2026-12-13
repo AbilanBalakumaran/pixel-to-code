@@ -18,9 +18,30 @@ function cleanVoice(voice) {
   };
 }
 
-export async function onRequestGet({ env }) {
+function selectOrbitLikeVoice(voices) {
+  const ordered = [...voices].sort((left, right) => left.name.localeCompare(right.name));
+  const maleVoices = ordered.filter((voice) => ['male', 'masculine'].includes(voice.gender));
+  return maleVoices.find((voice) => /^charlie\b.*deep.*confident.*energetic/i.test(voice.name))
+    || maleVoices.sort((left, right) => {
+      const orbitSimilarity = (voice) => {
+        const description = `${voice.name} ${voice.accent}`.toLowerCase();
+        return (description.includes('deep') ? 4 : 0)
+          + (description.includes('energetic') ? 4 : 0)
+          + (description.includes('confident') ? 2 : 0)
+          + (description.includes('american') ? 1 : 0);
+      };
+      return orbitSimilarity(right) - orbitSimilarity(left) || left.name.localeCompare(right.name);
+    })[0]
+    || null;
+}
+
+export async function findOrbitLikeVoice(env) {
   const apiKey = String(env.ELEVENLABS_API_KEY || '').trim();
-  if (!apiKey) return json({ error: 'ElevenLabs n’est pas configuré. Ajoutez ELEVENLABS_API_KEY dans les secrets Cloudflare Pages.' }, 503);
+  if (!apiKey) {
+    const error = new Error('ElevenLabs n’est pas configuré. Ajoutez ELEVENLABS_API_KEY dans les secrets Cloudflare Pages.');
+    error.status = 503;
+    throw error;
+  }
 
   const voices = new Map();
   let nextPageToken = '';
@@ -39,7 +60,9 @@ export async function onRequestGet({ env }) {
       if (!response.ok) {
         const payload = await response.json().catch(() => ({}));
         const message = String(payload?.detail?.message || payload?.detail || payload?.message || '').replace(/[\r\n]+/g, ' ').slice(0, 200);
-        return json({ error: 'Impossible de charger les voix ElevenLabs.', detail: `ElevenLabs ${response.status}${message ? ` : ${message}` : ''}` }, response.status === 401 || response.status === 403 ? 502 : 503);
+        const error = new Error(`ElevenLabs ${response.status}${message ? ` : ${message}` : ''}`);
+        error.status = response.status === 401 || response.status === 403 ? 502 : 503;
+        throw error;
       }
       const data = await response.json();
       for (const rawVoice of Array.isArray(data.voices) ? data.voices : []) {
@@ -49,22 +72,25 @@ export async function onRequestGet({ env }) {
       if (!data.has_more || !data.next_page_token || data.next_page_token === nextPageToken) break;
       nextPageToken = String(data.next_page_token);
     }
-    const ordered = [...voices.values()].sort((left, right) => left.name.localeCompare(right.name));
-    const maleVoices = ordered.filter((voice) => ['male', 'masculine'].includes(voice.gender));
-    const orbitLike = maleVoices.find((voice) => /^charlie\b.*deep.*confident.*energetic/i.test(voice.name))
-      || maleVoices.sort((left, right) => {
-        const orbitSimilarity = (voice) => {
-          const description = `${voice.name} ${voice.accent}`.toLowerCase();
-          return (description.includes('deep') ? 4 : 0)
-            + (description.includes('energetic') ? 4 : 0)
-            + (description.includes('confident') ? 2 : 0)
-            + (description.includes('american') ? 1 : 0);
-        };
-        return orbitSimilarity(right) - orbitSimilarity(left) || left.name.localeCompare(right.name);
-      })[0];
+    return selectOrbitLikeVoice(voices.values());
+  } catch (error) {
+    if (error?.status) throw error;
+    const wrapped = new Error(error?.name === 'TimeoutError' || error?.name === 'AbortError'
+      ? 'Le délai de réponse ElevenLabs a expiré.'
+      : 'La connexion à ElevenLabs a échoué.');
+    wrapped.status = 502;
+    throw wrapped;
+  }
+}
+
+export async function onRequestGet({ env }) {
+  if (!String(env.ELEVENLABS_API_KEY || '').trim()) {
+    return json({ error: 'ElevenLabs n’est pas configuré. Ajoutez ELEVENLABS_API_KEY dans les secrets Cloudflare Pages.' }, 503);
+  }
+  try {
+    const orbitLike = await findOrbitLikeVoice(env);
     return json({ voices: orbitLike ? [{ ...orbitLike, orbitMatch: true }] : [], truncated: false });
   } catch (error) {
-    const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
-    return json({ error: 'Impossible de charger les voix ElevenLabs.', detail: timedOut ? 'Le délai de réponse ElevenLabs a expiré.' : 'La connexion à ElevenLabs a échoué.' }, 502);
+    return json({ error: 'Impossible de charger les voix ElevenLabs.', detail: String(error?.message || 'La connexion à ElevenLabs a échoué.').slice(0, 250) }, Number(error?.status) || 502);
   }
 }

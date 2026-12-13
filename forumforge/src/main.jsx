@@ -35,7 +35,7 @@ import { isRenderJobActive, isRenderJobStale } from './render-job-state.js';
 
 const VIDEO_DURATION_OPTIONS = [20, 30, 45, 60, 90, 120, 180, 240, 300];
 const VOICE_PROVIDER_OPTIONS = [
-  { id: 'auto', label: 'Automatique (Gemini, Voxtral, Aura-2, Orpheus ; Google en secours)' },
+  { id: 'auto', label: 'Automatique (Gemini, Voxtral, Aura-2, Orpheus, ElevenLabs ; Google en secours)' },
   { id: 'google-translate-free', label: 'Google TTS (gratuit · timbre non réglable)' },
   { id: 'gemini', label: 'Gemini TTS · Puck (chaleureux, enjoué)' },
   { id: 'mistral-voxtral', label: 'Mistral Voxtral · Rob (anglais US, chaleureux et conversationnel)' },

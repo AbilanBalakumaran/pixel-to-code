@@ -1,5 +1,6 @@
 import { spokenNarration as cleanNarration } from '../../lib/narration-text.js';
 import { PHILOSOPHY_CLOUDFLARE_SPEAKER, PHILOSOPHY_GEMINI_VOICE, PHILOSOPHY_VOICE_PROFILE, PHILOSOPHY_VOICE_STYLE, WARM_ENGLISH_VOICE_STYLE, resolveVoiceProfile } from '../../lib/philosophy-mode.js';
+import { findOrbitLikeVoice } from './elevenlabs-voices.js';
 import { json } from './_lib.js';
 
 const DEFAULT_VOICE_STYLE = WARM_ENGLISH_VOICE_STYLE;
@@ -289,14 +290,25 @@ export async function onRequestPost({ request, env }) {
     }
   }
 
+  let elevenLabsError = null;
+  if (env.ELEVENLABS_API_KEY) {
+    try {
+      const voice = await findOrbitLikeVoice(env);
+      if (!voice) throw new Error('Aucune voix masculine Orbit-like n’est disponible sur le compte ElevenLabs.');
+      return await generateElevenLabs(text, env, profile, voice.voice_id);
+    } catch (fallbackError) {
+      elevenLabsError = fallbackError;
+    }
+  }
+
   // Fail closed: never label an uncontrolled Google voice as philosophy-deep.
   if (philosophyVoice) {
-    const configured = Boolean(env.GEMINI_API_KEY || env.MISTRAL_API_KEY || env.AI?.run || env.GROQ_API_KEY);
-    const detail = [geminiError, mistralError, cloudflareError, groqError].filter(Boolean).map((error) => safeErrorDetail(error, env)).join(' — ');
+    const configured = Boolean(env.GEMINI_API_KEY || env.MISTRAL_API_KEY || env.AI?.run || env.GROQ_API_KEY || env.ELEVENLABS_API_KEY);
+    const detail = [geminiError, mistralError, cloudflareError, groqError, elevenLabsError].filter(Boolean).map((error) => safeErrorDetail(error, env)).join(' — ');
     return voiceError({
       error: configured
-        ? 'Les fournisseurs compatibles avec le profil voix philosophie sont indisponibles. Réessayez avec Gemini (Puck), Mistral Voxtral (Rob), Cloudflare Aura-2 (Orion) ou Groq Orpheus (voix masculine) ; aucun repli Google générique n’a été utilisé.'
-        : 'Le profil voix philosophie nécessite GEMINI_API_KEY pour Puck, MISTRAL_API_KEY pour Voxtral (Rob), le binding Cloudflare Workers AI (AI) pour Orion ou GROQ_API_KEY pour une voix masculine Orpheus. Google TTS gratuit ne garantit pas ce profil.',
+        ? 'Les fournisseurs compatibles avec le profil voix philosophie sont indisponibles. Réessayez avec Gemini (Puck), Mistral Voxtral (Rob), Cloudflare Aura-2 (Orion), Groq Orpheus (Troy) ou ElevenLabs (voix masculine) ; aucun repli Google générique n’a été utilisé.'
+        : 'Le profil voix philosophie nécessite GEMINI_API_KEY pour Puck, MISTRAL_API_KEY pour Voxtral (Rob), le binding Cloudflare Workers AI (AI) pour Orion, GROQ_API_KEY pour Orpheus Troy ou ELEVENLABS_API_KEY pour la voix masculine Orbit-like. Google TTS gratuit ne garantit pas ce profil.',
       code: configured ? 'DEEP_VOICE_UNAVAILABLE' : 'DEEP_VOICE_NOT_CONFIGURED',
       voiceProfile: profile,
       ...(detail ? { detail } : {}),
@@ -312,6 +324,7 @@ export async function onRequestPost({ request, env }) {
       mistralError && `Mistral Voxtral : ${safeErrorDetail(mistralError, env)}`,
       cloudflareError && `Cloudflare Aura-2 : ${safeErrorDetail(cloudflareError, env)}`,
       groqError && `Groq Orpheus : ${safeErrorDetail(groqError, env)}`,
+      elevenLabsError && `ElevenLabs : ${safeErrorDetail(elevenLabsError, env)}`,
       `Google TTS gratuit : ${safeErrorDetail(freeError, env)}`,
     ].filter(Boolean).join(' — ');
     return voiceError({ error: 'Les fournisseurs de voix configurés sont indisponibles.', detail }, 502, profile);

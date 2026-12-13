@@ -335,6 +335,47 @@ test('auto falls back to Groq Orpheus Troy after Gemini and Aura-2 fail in philo
   assertPhilosophyHeaders(response, 'groq-orpheus-troy', 'troy');
 });
 
+test('auto tries the Orbit-like masculine ElevenLabs voice after Gemini, Voxtral, Aura-2 and Groq but before Google', async () => {
+  const order = [];
+  const response = await withFetch(async (url, options) => {
+    const endpoint = new URL(url);
+    if (endpoint.hostname === 'generativelanguage.googleapis.com') {
+      order.push('gemini');
+      return Response.json({ error: { message: 'Gemini unavailable.' } }, { status: 503 });
+    }
+    if (endpoint.hostname === 'api.mistral.ai') {
+      order.push('mistral');
+      return Response.json({ error: { message: 'Mistral unavailable.' } }, { status: 503 });
+    }
+    if (endpoint.hostname === 'api.groq.com') {
+      order.push('groq');
+      return Response.json({ error: { message: 'Groq unavailable.' } }, { status: 503 });
+    }
+    if (endpoint.hostname === 'api.elevenlabs.io' && endpoint.pathname === '/v2/voices') {
+      order.push('elevenlabs-list');
+      assert.equal(options.headers['xi-api-key'], 'eleven-key');
+      return Response.json({ voices: [{ voice_id: 'charlie-voice', name: 'Charlie - Deep, Confident, Energetic', labels: { gender: 'male', accent: 'American' } }], has_more: false });
+    }
+    if (endpoint.hostname === 'api.elevenlabs.io' && endpoint.pathname === '/v1/text-to-speech/charlie-voice') {
+      order.push('elevenlabs-tts');
+      assert.equal(options.headers['xi-api-key'], 'eleven-key');
+      return new Response(audioBytes, { headers: { 'content-type': 'audio/mpeg' } });
+    }
+    throw new Error(`Unexpected provider request: ${url}`);
+  }, () => voice({
+    request: request({ contentMode: 'series', provider: 'auto' }),
+    env: {
+      GEMINI_API_KEY: 'gemini-key', MISTRAL_API_KEY: 'mistral-key', GROQ_API_KEY: 'groq-key', ELEVENLABS_API_KEY: 'eleven-key',
+      AI: { async run() { order.push('cloudflare'); throw new Error('Aura unavailable.'); } },
+    },
+  }));
+  assert.deepEqual(order, ['gemini', 'mistral', 'cloudflare', 'groq', 'elevenlabs-list', 'elevenlabs-tts']);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('x-voice-provider'), 'elevenlabs:charlie-voice');
+  assert.equal(response.headers.get('x-voice-speaker'), 'charlie-voice');
+  assert.equal(response.headers.get('content-type'), 'audio/mpeg');
+});
+
 test('Groq provider errors redact the configured API key', async () => {
   const key = 'groq-private/key+value';
   const response = await withFetch(async () => { throw new Error(`Rejected ${key}`); }, () => voice({ request: request({ contentMode: 'series', provider: 'groq-orpheus-troy' }), env: { GROQ_API_KEY: key } }));
