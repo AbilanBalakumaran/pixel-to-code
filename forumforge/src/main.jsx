@@ -303,7 +303,7 @@ function YoutubePublishKit({ kit, videoTitle, onChooseTitle, onCopy, onRetry, th
     {!hideThumbnail && <div className={`publish-block publish-thumbnail-block ${readOnly ? 'history-thumbnail-stable' : ''}`}>
       {!readOnly && <div className="publish-block-heading"><b>Miniature YouTube · style cinématique</b><small>Choisissez une image de phase ou lancez une recherche globale Sakugabooru.</small></div>}
       {thumbnailUrl ? <img className="publish-thumbnail-preview" loading={readOnly ? 'lazy' : undefined} decoding="async" src={thumbnailUrl} alt={`Miniature YouTube : ${videoTitle}`} /> : !readOnly && thumbnailImages[thumbnailFrameIndex] ? <img className="publish-thumbnail-preview" decoding="async" src={thumbnailImages[thumbnailFrameIndex]} alt={`Image choisie pour la miniature YouTube : ${thumbnailSources?.[thumbnailFrameIndex]?.sceneTitle || videoTitle}`} /> : <div className="publish-thumbnail-placeholder">{readOnly ? 'Miniature non disponible dans cette archive.' : thumbnailBusy ? 'Création de la miniature…' : 'Choisissez une image parmi les propositions ci-dessous.'}</div>}
-      {!readOnly && <div className="publish-thumbnail-search"><button type="button" className="publish-copy-button" onClick={onSearchThumbnailImages} disabled={thumbnailSearchBusy || thumbnailSearchHasResults}>{thumbnailSearchBusy ? 'Vérification visuelle en cours…' : thumbnailSearchHasResults ? 'Propositions trouvées' : (thumbnailSearchMessage || thumbnailSearchError) ? 'Relancer la recherche' : 'Rechercher dans le catalogue Sakugabooru'}</button><small>{thumbnailSearchMessage || (thumbnailSearchError ? 'La recherche a échoué. Vous pouvez la relancer.' : 'Les aperçus sont vérifiés avant d’être proposés.')}</small>{thumbnailSearchError && <span className="publish-thumbnail-search-error" role="alert">{thumbnailSearchError}</span>}</div>}
+      {!readOnly && <div className="publish-thumbnail-search"><button type="button" className="publish-copy-button" onClick={onSearchThumbnailImages} disabled={thumbnailSearchBusy}>{thumbnailSearchBusy ? 'Vérification visuelle en cours…' : thumbnailSearchHasResults ? 'Rechercher à nouveau' : (thumbnailSearchMessage || thumbnailSearchError) ? 'Relancer la recherche' : 'Rechercher dans le catalogue Sakugabooru'}</button><small>{thumbnailSearchMessage || (thumbnailSearchError ? 'La recherche a échoué. Vous pouvez la relancer.' : 'Les aperçus sont vérifiés avant d’être proposés.')}</small>{thumbnailSearchError && <span className="publish-thumbnail-search-error" role="alert">{thumbnailSearchError}</span>}</div>}
       {!readOnly && <p className="publish-thumbnail-ranking-note">Seuls un visage en gros plan ou au moins deux personnages visiblement en interaction dans un plan éloigné sont proposés. Gemini vérifie les pixels avant l’affichage ; aucun décor n’est ajouté en remplacement.</p>}
       {!readOnly && (thumbnailCandidates.length ? <div className="publish-frame-choices" aria-label="Images des phases et du catalogue Sakugabooru pour la miniature">{thumbnailCandidates.map((candidate, index) => {
         const selected = thumbnailSources?.[0]?.sceneId === candidate.source.sceneId;
@@ -1248,7 +1248,7 @@ function App() {
   }
 
   async function searchThumbnailSakugabooru() {
-    if (thumbnailSearchAttemptedRef.current) return;
+    if (thumbnailSearchBusy) return;
     thumbnailSearchAttemptedRef.current = true;
     const requestId = ++thumbnailSearchRequestId.current;
     const storageKey = currentThumbnailSearchStorageKey();
