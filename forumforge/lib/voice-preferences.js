@@ -6,9 +6,6 @@ const VOICE_PROVIDER_IDS = new Set([
   'gemini',
   'mistral-voxtral',
   'cloudflare-aura-2',
-  'groq-orpheus-autumn',
-  'groq-orpheus-diana',
-  'groq-orpheus-hannah',
   'groq-orpheus-austin',
   'groq-orpheus-daniel',
   'groq-orpheus-troy',
@@ -28,13 +25,11 @@ export function resolveVoiceProviderForProject(provider, project = {}, elevenLab
   if (!isKnownVoiceProvider(provider)) return 'auto';
   if (!isPhilosophyMode(project)) return provider;
 
-  const groqVoice = provider.startsWith('groq-orpheus-') ? provider.split('-').at(-1) : '';
   const elevenLabsVoice = provider.startsWith('elevenlabs:')
     ? elevenLabsVoices.find((voice) => `elevenlabs:${voice.voice_id}` === provider)
     : null;
-  const incompatibleGroq = ['autumn', 'diana', 'hannah'].includes(groqVoice);
   const incompatibleElevenLabs = provider.startsWith('elevenlabs:')
     && (!elevenLabsVoice || !['male', 'masculine'].includes(String(elevenLabsVoice.gender || '').toLowerCase()));
 
-  return provider === 'google-translate-free' || incompatibleGroq || incompatibleElevenLabs ? 'auto' : provider;
+  return provider === 'google-translate-free' || incompatibleElevenLabs ? 'auto' : provider;
 }

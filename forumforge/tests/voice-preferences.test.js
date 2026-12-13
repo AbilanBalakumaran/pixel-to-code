@@ -9,6 +9,11 @@ test('known preset and account voice ids are accepted while invalid defaults fal
   assert.equal(isKnownVoiceProvider('mistral-voxtral'), true);
   assert.equal(isKnownVoiceProvider('elevenlabs:voice_123'), true);
   assert.equal(isKnownVoiceProvider('elevenlabs:bad id'), false);
+  for (const provider of ['groq-orpheus-autumn', 'groq-orpheus-diana', 'groq-orpheus-hannah']) {
+    assert.equal(isKnownVoiceProvider(provider), false);
+    assert.equal(normalizeVoiceProviderPreference(provider), 'auto');
+    assert.equal(resolveVoiceProviderForProject(provider, seriesProject), 'auto');
+  }
   assert.equal(normalizeVoiceProviderPreference('mistral-voxtral', 'gemini'), 'mistral-voxtral');
   assert.equal(normalizeVoiceProviderPreference(undefined, 'gemini'), 'gemini');
   assert.equal(normalizeVoiceProviderPreference('unknown', 'also-unknown'), 'auto');
@@ -16,11 +21,11 @@ test('known preset and account voice ids are accepted while invalid defaults fal
   assert.equal(normalizeVoiceProviderPreference('google-translate-free', 'gemini'), 'google-translate-free');
 });
 
-test('philosophy projects fall back from uncontrolled or female voices, while series projects keep them', () => {
+test('philosophy projects fall back from incompatible voices and legacy feminine Groq voices are no longer available', () => {
   assert.equal(resolveVoiceProviderForProject('google-translate-free', philosophyProject), 'auto');
   assert.equal(resolveVoiceProviderForProject('groq-orpheus-diana', philosophyProject), 'auto');
   assert.equal(resolveVoiceProviderForProject('google-translate-free', seriesProject), 'google-translate-free');
-  assert.equal(resolveVoiceProviderForProject('groq-orpheus-diana', seriesProject), 'groq-orpheus-diana');
+  assert.equal(resolveVoiceProviderForProject('groq-orpheus-diana', seriesProject), 'auto');
   assert.equal(resolveVoiceProviderForProject('mistral-voxtral', philosophyProject), 'mistral-voxtral');
 });
 
