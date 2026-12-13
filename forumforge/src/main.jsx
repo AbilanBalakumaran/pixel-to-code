@@ -3170,9 +3170,8 @@ function App() {
               const elevenLabsVoice = option.id.startsWith('elevenlabs:');
               const mistralProvider = option.id === 'mistral-voxtral';
               const masculineElevenLabs = ['male', 'masculine'].includes(option.elevenLabsGender);
-              const incompatibleGoogle = option.id === 'google-translate-free' && philosophyMode;
-              const disabled = incompatibleGoogle || (groqVoice && (!providers.groq || (philosophyMode && femaleGroqVoice))) || (elevenLabsVoice && (!providers.elevenlabs || (philosophyMode && !masculineElevenLabs))) || (mistralProvider && !providers.mistral);
-              const suffix = incompatibleGoogle ? ' · incompatible avec le profil philosophie' : groqVoice && !providers.groq ? ' · clé GROQ_API_KEY requise' : philosophyMode && femaleGroqVoice ? ' · voix féminine incompatible avec philosophie' : elevenLabsVoice && !providers.elevenlabs ? ' · clé API ElevenLabs à configurer' : elevenLabsVoice && philosophyMode && !masculineElevenLabs ? ' · voix masculine requise en philosophie' : mistralProvider && !providers.mistral ? ' · clé MISTRAL_API_KEY requise' : '';
+              const disabled = (groqVoice && (!providers.groq || (philosophyMode && femaleGroqVoice))) || (elevenLabsVoice && (!providers.elevenlabs || (philosophyMode && !masculineElevenLabs))) || (mistralProvider && !providers.mistral);
+              const suffix = groqVoice && !providers.groq ? ' · clé GROQ_API_KEY requise' : philosophyMode && femaleGroqVoice ? ' · voix féminine incompatible avec philosophie' : elevenLabsVoice && !providers.elevenlabs ? ' · clé API ElevenLabs à configurer' : elevenLabsVoice && philosophyMode && !masculineElevenLabs ? ' · voix masculine requise en philosophie' : mistralProvider && !providers.mistral ? ' · clé MISTRAL_API_KEY requise' : '';
               return <option value={option.id} key={option.id} disabled={Boolean(disabled)}>{option.label}{suffix}</option>;
             })}
             {defaultVoiceProvider.startsWith('elevenlabs:') && !voiceProviderOptions.some((option) => option.id === defaultVoiceProvider) && <option value={defaultVoiceProvider}>ElevenLabs · voix mémorisée</option>}
