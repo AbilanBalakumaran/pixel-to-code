@@ -3153,11 +3153,8 @@ function App() {
       {settingsSection && <button type="button" className="settings-submenu-back" onClick={() => setSettingsSection('')}>&lt; Retour</button>}
       {!settingsSection ? <>
         <nav className="settings-menu" aria-label="Sous-menus des paramètres">
-          <button type="button" className="settings-entry" onClick={() => setSettingsSection('duration')}>
-            <span className="settings-entry-icon"><Icon name="clock" size={19}/></span><span className="settings-entry-text"><strong>Durée du script et de la vidéo</strong><span>Définir la durée cible des prochaines générations.</span></span><span className="settings-entry-meta">{Number(promptDurationMinutes) >= 0.5 && Number(promptDurationMinutes) <= 5 ? `${Number(promptDurationMinutes).toLocaleString('fr-FR')} min` : 'À régler'}<Icon name="arrow" size={15}/></span>
-          </button>
-          <button type="button" className="settings-entry" onClick={() => setSettingsSection('voice')}>
-            <span className="settings-entry-icon"><Icon name="activity" size={19}/></span><span className="settings-entry-text"><strong>Voix off par défaut</strong><span>Choisir le modèle vocal des prochains projets.</span></span><span className="settings-entry-meta">{defaultVoiceProviderLabel}<Icon name="arrow" size={15}/></span>
+          <button type="button" className="settings-entry" onClick={() => setSettingsSection('scriptVoice')}>
+            <span className="settings-entry-icon"><Icon name="activity" size={19}/></span><span className="settings-entry-text"><strong>Script et voix off</strong><span>Régler la durée cible et le modèle vocal des prochains projets.</span></span><span className="settings-entry-meta">{Number(promptDurationMinutes) >= 0.5 && Number(promptDurationMinutes) <= 5 ? `${Number(promptDurationMinutes).toLocaleString('fr-FR')} min` : 'À régler'}<Icon name="arrow" size={15}/></span>
           </button>
           <button type="button" className="settings-entry" onClick={() => setSettingsSection('logs')}>
             <span className="settings-entry-icon"><Icon name="list" size={19}/></span><span className="settings-entry-text"><strong>Journal des logs</strong><span>Consulter, copier ou effacer les événements de diagnostic.</span></span><span className="settings-entry-meta">{debugLogs.length}<Icon name="arrow" size={15}/></span>
@@ -3175,8 +3172,8 @@ function App() {
             <span className="settings-entry-icon"><Icon name="list" size={19}/></span><span className="settings-entry-text"><strong>Infos et utilisation</strong><span>Guide rapide pour préparer et retrouver une vidéo.</span></span><span className="settings-entry-meta"><Icon name="arrow" size={15}/></span>
           </button>
         </nav>
-      </> : settingsSection === 'voice' ? <>
-        <div className="settings-detail-heading"><h1>Voix off par défaut</h1><p>Choisissez le modèle vocal utilisé automatiquement au démarrage de vos prochains projets.</p></div>
+      </> : settingsSection === 'scriptVoice' ? <>
+        <div className="settings-detail-heading"><h1>Script et voix off</h1><p>Réglez la durée cible du script et de la vidéo, ainsi que le modèle vocal de vos prochains projets.</p></div>
         <section className="settings-duration-control settings-default-voice" aria-label="Réglage de la voix par défaut">
           <label htmlFor="settings-default-voice">Modèle vocal</label>
           <select id="settings-default-voice" style={{ boxSizing: 'border-box', width: '100%', minHeight: 46, padding: '10px 12px', background: '#111114', border: '1px solid var(--line)', color: 'var(--text)', font: '14px var(--body)' }} value={defaultVoiceProvider} onChange={(event) => {
@@ -3202,6 +3199,12 @@ function App() {
           <p>Ce choix est mémorisé dans ce navigateur et s’applique aux prochains projets. Le projet déjà commencé conserve son propre choix vocal; vous pouvez toujours changer de modèle dans son étape « Voix off ».</p>
           <p>« Automatique » essaie les fournisseurs configurés avec repli. Les voix non compatibles avec le profil d’un projet sont remplacées par un choix compatible.</p>
         </section>
+        <section className="settings-duration-control" aria-label="Réglage de durée des scripts">
+          <label htmlFor="settings-script-duration">Durée souhaitée</label>
+          <div className="settings-duration-input-wrap"><input id="settings-script-duration" type="number" min="0.5" max="5" step="0.1" inputMode="decimal" value={promptDurationMinutes} onChange={(event) => { const value = event.target.value; setPromptDurationMinutes(value); const minutes = Number(value); if (Number.isFinite(minutes) && minutes >= 0.5 && minutes <= 5) setTargetDurationSeconds(Math.round(minutes * 60)); }} /><span>minutes</span></div>
+          <p>Choisissez une valeur entre 0,5 et 5 minutes. Elle sera mémorisée dans ce navigateur et préremplira les prochaines générations.</p>
+          {Number.isFinite(Number(promptDurationMinutes)) && Number(promptDurationMinutes) >= 0.5 && Number(promptDurationMinutes) <= 5 && <small>Durée sélectionnée : {Number(promptDurationMinutes).toLocaleString('fr-FR')} min · {Math.round(Number(promptDurationMinutes) * 60)} s</small>}
+        </section>
       </> : settingsSection === 'notifications' ? <section className="settings-notifications-panel" aria-label="Réglages des notifications">
         <div className="settings-detail-heading"><h1>Notifications</h1><p>Choisissez les événements de rendu serveur à recevoir sur cet appareil.</p></div>
         {isIOSDevice && !isHomeScreenApp && <p className="settings-notification-notice">Sur iPhone, ajoutez d’abord ForumForge à l’écran d’accueil via Partager → Sur l’écran d’accueil, puis ouvrez l’app depuis son icône pour autoriser les notifications.</p>}
@@ -3221,21 +3224,13 @@ function App() {
       </section> : settingsSection === 'logs' ? <section className="settings-logs-panel" aria-label="Journal des logs">
         <div className="settings-detail-heading"><h1>Journal des logs</h1><p>Ces événements aident à comprendre les erreurs de génération.</p><div className="logs-actions"><button type="button" className="main-action" onClick={copyDebugLogs} disabled={!debugLogs.length}>{debugLogsCopied ? 'Copié' : 'Copier les logs'}</button><button type="button" className="secondary-action" onClick={clearDebugLogs} disabled={!debugLogs.length}>Effacer</button></div></div>
         {!debugLogs.length ? <section className="logs-empty"><Icon name="list" size={28}/><h2>Aucun événement pour le moment</h2><p>Les prochains événements de diagnostic apparaîtront ici.</p></section> : <section className="logs-list" aria-label="Événements de diagnostic">{[...debugLogs].reverse().map((entry) => <article className={`log-entry log-${entry.level}`} key={entry.id}><div className="log-entry-top"><span className="log-level">{entry.level.toUpperCase()}</span><time dateTime={entry.at}>{new Date(entry.at).toLocaleString('fr-FR')}</time><b>{entry.event}</b></div><pre>{JSON.stringify(entry.details || {}, null, 2)}</pre></article>)}</section>}
-      </section> : settingsSection === 'duration' ? <>
-        <div className="settings-detail-heading"><h1>Durée du script et de la vidéo</h1><p>Choisissez ici la durée cible utilisée pour le script, la voix off et la vidéo de vos prochaines générations.</p></div>
-        <section className="settings-duration-control" aria-label="Réglage de durée des scripts">
-          <label htmlFor="settings-script-duration">Durée souhaitée</label>
-          <div className="settings-duration-input-wrap"><input id="settings-script-duration" type="number" min="0.5" max="5" step="0.1" inputMode="decimal" value={promptDurationMinutes} onChange={(event) => { const value = event.target.value; setPromptDurationMinutes(value); const minutes = Number(value); if (Number.isFinite(minutes) && minutes >= 0.5 && minutes <= 5) setTargetDurationSeconds(Math.round(minutes * 60)); }} /><span>minutes</span></div>
-          <p>Choisissez une valeur entre 0,5 et 5 minutes. Elle sera mémorisée dans ce navigateur et préremplira les prochaines générations.</p>
-          {Number.isFinite(Number(promptDurationMinutes)) && Number(promptDurationMinutes) >= 0.5 && Number(promptDurationMinutes) <= 5 && <small>Durée sélectionnée : {Number(promptDurationMinutes).toLocaleString('fr-FR')} min · {Math.round(Number(promptDurationMinutes) * 60)} s</small>}
-        </section>
-      </> : settingsSection === 'tasks' ? <>
+      </section> : settingsSection === 'tasks' ? <>
         <div className="settings-detail-heading"><h1>Activité des tâches</h1><p>Les tâches les plus récentes, avec leur état et leurs détails. Cliquez ou touchez une activité pour la copier individuellement.</p><div className="logs-actions"><button type="button" className="main-action" onClick={copyTaskLogs} disabled={!taskLogs.length}>{taskLogsCopied ? 'Copié' : 'Copier les activités'}</button></div></div>
         {!taskLogs.length ? <section className="logs-empty"><Icon name="activity" size={28}/><h2>Aucune tâche récente</h2><p>Les tâches apparaîtront ici lorsqu’une recherche ou une génération sera lancée.</p></section> : <section className="settings-activity-list" aria-label="Activité récente">{taskLogs.map((task) => <article className="settings-activity-entry" key={task.id} role="button" tabIndex={0} aria-label={`Copier l’activité ${task.label}`} title="Cliquer pour copier cette activité" onClick={() => void copyTaskActivity(task)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void copyTaskActivity(task); } }}><div className="settings-activity-top"><Icon name="activity" size={17}/><div><strong>{task.label}</strong><time dateTime={task.at}>{task.at ? new Date(task.at).toLocaleString('fr-FR') : 'Date inconnue'}</time></div><span className={`settings-task-status task-${task.status}`}>{task.status === 'running' ? 'En cours' : task.status === 'completed' ? 'Terminé' : task.status === 'failed' || task.status === 'error' ? 'Échec' : task.status}</span></div>{task.details && Object.keys(task.details).length > 0 && <pre>{JSON.stringify(task.details, null, 2)}</pre>}{copiedTaskActivityId === task.id && <div className="settings-activity-copy-footer"><span className="settings-task-copy-success" role="status">Copié</span></div>}</article>)}</section>}
       </> : settingsSection === 'info' ? <section className="settings-info-panel" aria-label="Guide d’utilisation">
         <div className="settings-detail-heading"><h1>Infos et utilisation</h1><p>Le parcours complet, de l’idée à la vidéo finale.</p></div>
         <ol className="settings-info-steps">
-          <li><strong>Choisir la durée et le sujet</strong><span>Réglez la durée dans Paramètres → Durée du script et de la vidéo. Depuis Accueil, choisissez une suggestion ou écrivez votre propre thème, puis générez et validez le script.</span></li>
+          <li><strong>Choisir la durée et le sujet</strong><span>Réglez la durée et le modèle vocal dans Paramètres → Script et voix off. Depuis Accueil, choisissez une suggestion ou écrivez votre propre thème, puis générez et validez le script.</span></li>
           <li><strong>Générer la voix off</strong><span>Choisissez un modèle vocal et générez la narration. Utilisez le lecteur intégré pour écouter, arrêter ou déplacer le curseur, puis validez la voix.</span></li>
           <li><strong>Ajouter les rushes</strong><span>Lancez la recherche Sakugabooru : les premières propositions pertinentes sont automatiquement attribuées aux plans vides. Vous pouvez les remplacer, relancer les recherches jusqu’à trois fois, ou choisir les rushes plan par plan. Les droits d’utilisation ne sont pas vérifiés.</span></li>
           <li><strong>Valider les visuels et lancer le rendu</strong><span>Validez les visuels pour ouvrir l’étape finale. « Rendu serveur » peut continuer en arrière-plan ; « Rendu local » doit rester ouvert dans l’application jusqu’à la fin.</span></li>
