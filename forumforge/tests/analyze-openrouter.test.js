@@ -48,7 +48,7 @@ function makeRequest(body) {
   });
 }
 
-test('free fallback tries OpenRouter last and pins requests to its free-only router', async () => {
+test('free fallback tries OpenRouter before Requesty when both free keys are configured', async () => {
   const sequence = [];
   const response = await withFetch(async (url, options) => {
     sequence.push('openrouter');
@@ -65,6 +65,7 @@ test('free fallback tries OpenRouter last and pins requests to its free-only rou
       GROQ_API_KEY: '',
       OPENAI_API_KEY: 'must-not-be-used-in-free-mode',
       OPENROUTER_API_KEY: 'test-openrouter-key',
+      REQUESTY_API_KEY: 'test-requesty-key',
       AI: {
         async run() {
           sequence.push('cloudflare-ai');

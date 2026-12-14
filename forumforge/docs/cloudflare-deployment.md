@@ -23,6 +23,8 @@ Dans les variables secrètes du projet Pages, ajouter les clés lues par les Fun
 TAVILY_API_KEY
 GEMINI_API_KEY
 GROQ_API_KEY              # optionnel : Groq Orpheus TTS et voix Orpheus supplémentaires
+OPENROUTER_API_KEY        # optionnel : repli gratuit via openrouter/free
+REQUESTY_API_KEY          # optionnel : dernier repli gratuit via Nemotron Super
 ELEVENLABS_API_KEY        # optionnel : ElevenLabs TTS et catalogue des voix du compte ; serveur uniquement
 YOUTUBE_API_KEY
 GEMINI_MODEL=gemini-3.6-flash
