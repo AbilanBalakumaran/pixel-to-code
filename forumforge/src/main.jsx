@@ -6,6 +6,7 @@ import './ui-tweaks.css';
 import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImage, resetSceneImage, restoreSceneImage, sceneImageCandidates, selectSceneImage, preserveSceneImages } from './scene-images.js';
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
+import { restoreActiveProjectHistory, selectArchivedProjectHistory } from './project-history.js';
 import { attachSceneVideo, attachSakugabooruClip, attachYoutubeClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_SHOT_SECONDS, preloadSceneVideos, safeSceneVideo, SCENE_CUT_LEAD_FRAMES, SCENE_VIDEO_FPS, serverRenderVideoUrl, shouldDrawSceneVideoFrame, shouldUseStoryboardSceneVideos, validateSceneVideoFile } from './scene-videos.js';
 import { sakugabooruMediaProxyUrl, uniqueSakugabooruClipOptions } from './sakugabooru-clips.js';
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
@@ -508,7 +509,7 @@ function App() {
   const [copiedTaskActivityId, setCopiedTaskActivityId] = useState('');
   const [historyVideoUrls, setHistoryVideoUrls] = useState({});
   const isGeneralMode = true;
-  const archivedHistory = generationHistory.filter((entry) => entry.hasVideo === true || Boolean(entry.snapshot || entry.renderJob));
+  const archivedHistory = selectArchivedProjectHistory(generationHistory, activeGenerationId.current);
   const philosophyMode = isPhilosophyProject({ contentMode, editorialTheme });
   const requiredVoiceProfile = philosophyMode ? PHILOSOPHY_VOICE_PROFILE : 'standard';
   const selectedVoiceProvider = effectiveVoiceProvider({ contentMode, editorialTheme }, voiceProvider);
@@ -938,9 +939,7 @@ function App() {
       if (saved) {
         const savedHistory = Array.isArray(saved.generationHistory) ? saved.generationHistory.slice(0, 15) : [];
         const activeDraft = saved.activeGeneration?.id && saved.activeGeneration?.snapshot ? saved.activeGeneration : null;
-        const restoredHistory = activeDraft && !savedHistory.some((entry) => entry.id === activeDraft.id)
-          ? [activeDraft, ...savedHistory].slice(0, 15)
-          : savedHistory;
+        const restoredHistory = restoreActiveProjectHistory(savedHistory, activeDraft);
         setGenerationHistory(restoredHistory);
         // Keep completed work in the history, but never reopen the previous studio draft.
         setImageUseHistory(saved.imageUseHistory && typeof saved.imageUseHistory === 'object' ? saved.imageUseHistory : {});
@@ -1935,12 +1934,39 @@ function App() {
     setVoicePaused(false);
   }
 
+  function persistActiveProjectSnapshot(overrides = {}) {
+    const id = activeGenerationId.current;
+    if (!hydrated || !id || !scriptReady) return;
+    const snapshot = createProjectSnapshot({
+      query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, scriptReady, scriptValidated,
+      anime, contentMode, editorialTheme, targetDurationSeconds, stage, wizardStep, voiceReady, voiceValidated, voiceTimeline,
+      voicedScript, voiceArchiveSaved, voiceProvider, imagesValidated, imageSearchDone, scenes, videoTitle,
+      youtubeKit, renderedMusicVolume, musicVolume: renderMusicVolume, voiceProfile: generatedVoiceProfile,
+      ...overrides,
+    });
+    const nextHistory = generationHistory.map((entry) => entry.id === id ? { ...entry, snapshot } : entry);
+    const activeEntry = nextHistory.find((entry) => entry.id === id);
+    if (!activeEntry) return;
+    setGenerationHistory(nextHistory);
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || '{}');
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        ...saved,
+        generationHistory: selectArchivedProjectHistory(nextHistory, id),
+        activeGeneration: activeEntry,
+      }));
+    } catch {
+      // La génération vocale reste disponible même si le navigateur bloque le stockage local.
+    }
+  }
+
   async function generateVoice() {
     if (busy) return;
     const spokenText = cleanNarration(script);
     const groups = narrationGroups(spokenText)
       .flatMap((group) => splitNarrationByCharacterLimit(group, MAX_NARRATION_REQUEST_CHARACTERS));
     if (!groups.length) return notify('Écrivez la narration avant de générer la voix off.');
+    persistActiveProjectSnapshot({ voiceReady: false, voiceValidated: false, voiceArchiveSaved: false });
     const epoch = imageEpoch.current;
     const controller = new AbortController();
     let audioContext;
