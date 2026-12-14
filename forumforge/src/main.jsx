@@ -29,7 +29,7 @@ import { filenameForMime, shareOrDownloadFile } from './file-sharing.js';
 import { sortArticleResults } from './article-results.js';
 import { findPersonalGrowthTheme, PERSONAL_GROWTH_THEMES } from '../lib/personal-growth-themes.js';
 import { effectiveMusicVolume, effectiveVoiceProvider, isPhilosophyProject, PHILOSOPHY_VOICE_PROFILE, requiresPhilosophyMediaRefresh } from '../lib/production-policy.js';
-import { isKnownVoiceProvider, normalizeVoiceProviderPreference, resolveVoiceProviderForProject } from '../lib/voice-preferences.js';
+import { isKnownVoiceProvider, migrateDefaultVoiceProvider, normalizeVoiceProviderPreference, resolveVoiceProviderForProject } from '../lib/voice-preferences.js';
 import { prepareBackgroundMusic } from './background-music.js';
 import { createLocalRenderClock } from './local-render-visibility.js';
 import { disableProjectPush, enableProjectPush, readPushSettings, updateProjectPushPreferences } from './push-notifications.js';
@@ -502,8 +502,8 @@ function App() {
   const previousPhilosophyMode = useRef(false);
   const [musicVolume, setMusicVolume] = useState(0.08);
   const [renderedMusicVolume, setRenderedMusicVolume] = useState(null);
-  const [voiceProvider, setVoiceProvider] = useState('auto');
-  const [defaultVoiceProvider, setDefaultVoiceProvider] = useState('auto');
+  const [voiceProvider, setVoiceProvider] = useState('imported-file');
+  const [defaultVoiceProvider, setDefaultVoiceProvider] = useState('imported-file');
   const [generatedVoiceProfile, setGeneratedVoiceProfile] = useState('');
   const [debugLogs, setDebugLogs] = useState([]);
   const [debugLogsCopied, setDebugLogsCopied] = useState(false);
@@ -940,6 +940,7 @@ function App() {
       const currentSnapshot = window.localStorage.getItem(STORAGE_KEY);
       const legacySnapshot = currentSnapshot ? null : window.localStorage.getItem(LEGACY_STORAGE_KEY);
       const saved = JSON.parse(currentSnapshot || legacySnapshot || 'null');
+      const voiceDefaultMigrationComplete = saved?.voiceDefaultMigrationVersion === 1;
       if (saved) {
         const savedHistory = Array.isArray(saved.generationHistory) ? saved.generationHistory.slice(0, 15) : [];
         const activeDraft = saved.activeGeneration?.id && saved.activeGeneration?.snapshot ? saved.activeGeneration : null;
@@ -957,7 +958,7 @@ function App() {
         setMusicVolume(Math.min(0.2, Math.max(0, Number(saved.musicVolume ?? 0.08))));
         const savedDuration = Number(saved.targetDurationSeconds);
         setTargetDurationSeconds(VIDEO_DURATION_OPTIONS.includes(savedDuration) ? savedDuration : 60);
-        const normalizedDefaultVoiceProvider = normalizeVoiceProviderPreference(saved.defaultVoiceProvider, saved.voiceProvider);
+        const normalizedDefaultVoiceProvider = migrateDefaultVoiceProvider(saved.defaultVoiceProvider, saved.voiceProvider, voiceDefaultMigrationComplete);
         setDefaultVoiceProvider(normalizedDefaultVoiceProvider);
         setVoiceProvider(resolveVoiceProviderForProject(normalizedDefaultVoiceProvider, { contentMode: 'general', editorialTheme: '' }));
       }
@@ -1182,7 +1183,7 @@ function App() {
     if (!hydrated) return;
     try {
       const activeGeneration = generationHistory.find((entry) => entry.id === activeGenerationId.current && entry.snapshot) || null;
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, promptDraft, pendingPrompt, view, section, tab, wizardStep, editorialTheme, contentMode, scenes: scenes.map(safeSceneVideo), stage, anime, animeManuallySelected: animeManuallySelected.current, scriptReady, targetDurationSeconds, voiceProvider, defaultVoiceProvider, generationHistory: archivedHistory.slice(0, 15), activeGeneration, sakugabooruAlternates, imageUseHistory, musicVolume }));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ voiceDefaultMigrationVersion: 1, query, sources, articleImages, articleContext, selectedIds: [...selectedIds], analysis, script, promptDraft, pendingPrompt, view, section, tab, wizardStep, editorialTheme, contentMode, scenes: scenes.map(safeSceneVideo), stage, anime, animeManuallySelected: animeManuallySelected.current, scriptReady, targetDurationSeconds, voiceProvider, defaultVoiceProvider, generationHistory: archivedHistory.slice(0, 15), activeGeneration, sakugabooruAlternates, imageUseHistory, musicVolume }));
     } catch {
       // Le studio reste utilisable même si le navigateur bloque le stockage local.
     }

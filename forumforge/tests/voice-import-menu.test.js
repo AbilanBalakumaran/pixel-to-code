@@ -20,4 +20,7 @@ test('voice file import and its guidance are grouped in the voice options dropdo
   assert.ok(app.includes("selectedVoiceProvider !== 'imported-file' && <details className=\"voice-import-menu\">"));
   assert.ok(app.includes("voiceReady ? 'Remplacer la voix off' : 'Importer une voix off'"));
   assert.ok(app.includes("defaultVoiceProvider === 'imported-file' && <p>La méthode « Voix importée »"));
+  assert.ok(app.includes("const [defaultVoiceProvider, setDefaultVoiceProvider] = useState('imported-file')"));
+  assert.ok(app.includes('const voiceDefaultMigrationComplete = saved?.voiceDefaultMigrationVersion === 1'));
+  assert.ok(app.includes('voiceDefaultMigrationVersion: 1'));
 });

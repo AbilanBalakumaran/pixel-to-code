@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isKnownVoiceProvider, normalizeVoiceProviderPreference, resolveVoiceProviderForProject } from '../lib/voice-preferences.js';
+import { isKnownVoiceProvider, migrateDefaultVoiceProvider, normalizeVoiceProviderPreference, resolveVoiceProviderForProject } from '../lib/voice-preferences.js';
 
 const philosophyProject = { contentMode: 'general', editorialTheme: '' };
 const seriesProject = { contentMode: 'series', editorialTheme: '' };
@@ -32,6 +32,13 @@ test('imported voice remains a valid default method for every project type', () 
   assert.equal(normalizeVoiceProviderPreference('imported-file'), 'imported-file');
   assert.equal(resolveVoiceProviderForProject('imported-file', philosophyProject), 'imported-file');
   assert.equal(resolveVoiceProviderForProject('imported-file', seriesProject), 'imported-file');
+});
+
+test('one-time default migration replaces Google TTS but preserves later explicit choices', () => {
+  assert.equal(migrateDefaultVoiceProvider('google-translate-free', 'google-translate-free'), 'imported-file');
+  assert.equal(migrateDefaultVoiceProvider(undefined, 'google-translate-free'), 'imported-file');
+  assert.equal(migrateDefaultVoiceProvider('gemini', 'gemini'), 'gemini');
+  assert.equal(migrateDefaultVoiceProvider('google-translate-free', 'google-translate-free', true), 'google-translate-free');
 });
 
 test('philosophy projects fall back from incompatible voices and only Groq Troy remains available', () => {

@@ -24,6 +24,11 @@ export function normalizeVoiceProviderPreference(savedDefault, legacyVoiceProvid
   return isKnownVoiceProvider(candidate) ? candidate : 'auto';
 }
 
+export function migrateDefaultVoiceProvider(savedDefault, legacyVoiceProvider, migrationComplete = false) {
+  if (!migrationComplete && (savedDefault == null || savedDefault === 'google-translate-free')) return 'imported-file';
+  return normalizeVoiceProviderPreference(savedDefault, legacyVoiceProvider);
+}
+
 export function resolveVoiceProviderForProject(provider, project = {}, elevenLabsVoices = []) {
   if (!isKnownVoiceProvider(provider)) return 'auto';
   if (provider === 'imported-file') return provider;
