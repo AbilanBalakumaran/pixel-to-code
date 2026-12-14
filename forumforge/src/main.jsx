@@ -1227,9 +1227,9 @@ function App() {
     });
   }, [generatedVoiceProfile, renderMusicVolume, analysis, anime, articleContext, articleImages, contentMode, editorialTheme, hydrated, imageSearchDone, imagesValidated, musicVolume, query, renderedMusicVolume, scenes, script, scriptReady, scriptValidated, selectedIds, sources, stage, targetDurationSeconds, videoTitle, voiceArchiveSaved, voiceProvider, voiceReady, voiceTimeline, voiceValidated, voicedScript, wizardStep, youtubeKit]);
 
-  function notify(message) {
+  function notify(message, { failure = false } = {}) {
     const text = String(message || '');
-    const isFailure = /(impossible|indisponible|échec|erreur|échoué|bloqué|invalide|invalid|manquant|aucun|aucune)/i.test(text);
+    const isFailure = failure || /(impossible|indisponible|échec|erreur|échoué|bloqué|invalide|invalid|manquant|aucun|aucune)/i.test(text);
     setToast(isFailure ? text : '');
   }
 
@@ -2994,7 +2994,7 @@ function App() {
 
   async function makeScript(source, promptText = promptDraft, durationSeconds = targetDurationSeconds) {
     const epoch = imageEpoch.current;
-    if (!source) return notify('Choisissez une réflexion pour générer le script.');
+    if (!source) return notify('Choisissez une réflexion pour générer le script.', { failure: true });
     setEditorialTheme('');
     setBusy(true, 'Génération du script');
     const generatedAnime = 'Anime mixte';
@@ -3034,7 +3034,7 @@ function App() {
     } catch (error) {
       if (epoch === imageEpoch.current) {
         setScriptReady(false);
-        notify(error.message || 'Génération du script impossible pour cet article.');
+        notify(error.message || 'Génération du script impossible pour cet article.', { failure: true });
       }
     } finally {
       setBusy(false);
@@ -3044,7 +3044,7 @@ function App() {
   async function makeThematicScript(theme, promptText = promptDraft, durationSeconds = targetDurationSeconds) {
     const selectedTheme = findPersonalGrowthTheme(theme?.id);
     const epoch = imageEpoch.current;
-    if (!selectedTheme) return notify('Ce sujet de développement personnel n’est pas reconnu.');
+    if (!selectedTheme) return notify('Ce sujet de développement personnel n’est pas reconnu.', { failure: true });
     setEditorialTheme(selectedTheme.id);
     setSelectedIds(new Set());
     setArticleImages([]);
@@ -3090,7 +3090,7 @@ function App() {
     } catch (error) {
       if (epoch === imageEpoch.current) {
         setScriptReady(false);
-        notify(error.message || 'Génération de la réflexion impossible.');
+        notify(error.message || 'Génération de la réflexion impossible.', { failure: true });
       }
     } finally {
       setBusy(false);
@@ -3098,7 +3098,7 @@ function App() {
   }
   async function makeCustomScript(promptText, durationSeconds = targetDurationSeconds) {
     const epoch = imageEpoch.current;
-    if (!String(promptText || '').trim()) return notify('Écrivez un prompt pour générer le script.');
+    if (!String(promptText || '').trim()) return notify('Écrivez un prompt pour générer le script.', { failure: true });
     setEditorialTheme('');
     setSelectedIds(new Set());
     setArticleImages([]);
@@ -3141,16 +3141,16 @@ function App() {
     } catch (error) {
       if (epoch === imageEpoch.current) {
         setScriptReady(false);
-        notify(error.message || 'Génération du script impossible.');
+        notify(error.message || 'Génération du script impossible.', { failure: true });
       }
     } finally {
       setBusy(false);
     }
   }
   function generatePendingPrompt() {
-    if (!pendingPrompt && !promptDraft.trim()) return notify('Écrivez un prompt ou choisissez une suggestion.');
+    if (!pendingPrompt && !promptDraft.trim()) return notify('Écrivez un prompt ou choisissez une suggestion.', { failure: true });
     const minutes = Number(promptDurationMinutes);
-    if (!Number.isFinite(minutes) || minutes < 0.5 || minutes > 5) return notify('Choisissez une durée comprise entre 0,5 et 5 minutes dans Paramètres.');
+    if (!Number.isFinite(minutes) || minutes < 0.5 || minutes > 5) return notify('Choisissez une durée comprise entre 0,5 et 5 minutes dans Paramètres.', { failure: true });
     const durationSeconds = Math.round(minutes * 60);
     setTargetDurationSeconds(durationSeconds);
     if (!pendingPrompt) return void makeCustomScript(promptDraft, durationSeconds);
