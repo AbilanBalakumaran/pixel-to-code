@@ -15,4 +15,9 @@ test('voice file import and its guidance are grouped in the voice options dropdo
   assert.ok(menu.includes('voice-import-note'));
   assert.ok(menu.includes("removeAttribute('open')"));
   assert.ok(menu.includes('voiceImportInputRef.current?.click()'));
+  assert.ok(app.includes("id: 'imported-file', label: 'Voix importée · nouveau fichier par projet'"));
+  assert.ok(app.includes("if (selectedVoiceProvider === 'imported-file') {"));
+  assert.ok(app.includes("selectedVoiceProvider !== 'imported-file' && <details className=\"voice-import-menu\">"));
+  assert.ok(app.includes("voiceReady ? 'Remplacer la voix off' : 'Importer une voix off'"));
+  assert.ok(app.includes("defaultVoiceProvider === 'imported-file' && <p>La méthode « Voix importée »"));
 });

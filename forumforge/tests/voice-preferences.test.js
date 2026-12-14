@@ -27,6 +27,13 @@ test('known preset and account voice ids are accepted while invalid defaults fal
   assert.equal(normalizeVoiceProviderPreference('google-translate-free', 'gemini'), 'google-translate-free');
 });
 
+test('imported voice remains a valid default method for every project type', () => {
+  assert.equal(isKnownVoiceProvider('imported-file'), true);
+  assert.equal(normalizeVoiceProviderPreference('imported-file'), 'imported-file');
+  assert.equal(resolveVoiceProviderForProject('imported-file', philosophyProject), 'imported-file');
+  assert.equal(resolveVoiceProviderForProject('imported-file', seriesProject), 'imported-file');
+});
+
 test('philosophy projects fall back from incompatible voices and only Groq Troy remains available', () => {
   assert.equal(resolveVoiceProviderForProject('google-translate-free', philosophyProject), 'auto');
   assert.equal(resolveVoiceProviderForProject('groq-orpheus-diana', philosophyProject), 'auto');

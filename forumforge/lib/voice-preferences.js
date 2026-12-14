@@ -2,6 +2,7 @@ import { isPhilosophyMode } from './philosophy-mode.js';
 
 const VOICE_PROVIDER_IDS = new Set([
   'auto',
+  'imported-file',
   'google-translate-free',
   'gemini',
   'cloudflare-aura-2',
@@ -25,6 +26,7 @@ export function normalizeVoiceProviderPreference(savedDefault, legacyVoiceProvid
 
 export function resolveVoiceProviderForProject(provider, project = {}, elevenLabsVoices = []) {
   if (!isKnownVoiceProvider(provider)) return 'auto';
+  if (provider === 'imported-file') return provider;
   if (!isPhilosophyMode(project)) return provider;
 
   const elevenLabsVoice = provider.startsWith('elevenlabs:')
