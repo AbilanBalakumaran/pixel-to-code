@@ -44,6 +44,30 @@ test('analysis uses one current default text model without first fetching the fu
   assert.equal(callCount, 1);
 });
 
+test('script analysis returns five alternative openings and keeps the generated ending intact', async () => {
+  const openingVariants = [
+    'You know the moment when a small setback starts to feel like a verdict.',
+    'Picture putting in real effort and still watching one plan fall apart.',
+    'A setback can reveal a gap in your plan without defining your ability.',
+    'What if failure gave you information instead of a label?',
+    'Before you call yourself a failure, look closely at what actually went wrong.',
+  ];
+  const ending = 'Today, choose one small lesson from a setback and use it to adjust your next step.';
+  const script = `${openingVariants[0]} ${uniqueScript(minimumNarrationWords(45))} ${ending}`;
+  let prompt = '';
+  const response = await withFetch(async (_url, options) => {
+    prompt = JSON.parse(options.body).contents[0].parts[0].text;
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ anime: 'Naruto', angle: 'Learn from setbacks', ideas: [], tensions: [], openingVariants, script, suggestedTitle: 'Learn From Setbacks' }) }] } }] });
+  }, () => analyze({ request: request('/api/analyze', { anime: 'Naruto', durationSeconds: 45, sources: [{ title: 'Naruto and resilience', excerpt: 'A grounded discussion.' }] }), env: { GEMINI_API_KEY: 'test-key' } }));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.analysis.openingVariants, openingVariants);
+  assert.ok(body.analysis.script.startsWith(openingVariants[0]));
+  assert.ok(body.analysis.script.endsWith(ending));
+  assert.match(prompt, /exactly five distinct alternative openingVariants/);
+  assert.match(prompt, /Keep the rest of the script, especially its ending and final action, separate/);
+});
+
 test('analysis repairs one malformed Gemini JSON response before parsing the script', async () => {
   let callCount = 0;
   const validResponse = JSON.stringify({ anime: 'Demon Slayer', angle: 'A debate', ideas: [], tensions: [], script: uniqueScript(minimumNarrationWords(45)), suggestedTitle: 'A Demon Slayer Debate' });
