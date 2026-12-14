@@ -74,20 +74,24 @@ async function decodeVideoAudioNatively(file, audioContext, onProgress) {
 }
 
 async function decodeVideoAudio(file, audioContext, onProgress, videoAudioExtractor) {
+  let extractionError;
+  try {
+    onProgress('Extraction directe de la piste audio…');
+    return await videoAudioExtractor(file, audioContext, { onProgress });
+  } catch (error) {
+    if (/Aucune piste audio/u.test(error?.message || '')) throw error;
+    extractionError = error;
+  }
+
+  onProgress('Extraction directe indisponible · lecture audio de secours…');
   try {
     return await decodeVideoAudioNatively(file, audioContext, onProgress);
   } catch (nativeError) {
-    onProgress('Le navigateur ne lit pas directement cette vidéo · extraction audio locale…');
-    try {
-      return await videoAudioExtractor(file, audioContext, { onProgress });
-    } catch (extractionError) {
-      if (/Aucune piste audio/u.test(extractionError?.message || '')) throw extractionError;
-      if (typeof AudioDecoder === 'undefined') {
-        throw new Error('La lecture vidéo HEVC n’est pas prise en charge par ce navigateur et son décodeur audio local est indisponible. Essayez Chrome, Edge ou Safari à jour.');
-      }
-      const detail = extractionError?.message || nativeError?.message;
-      throw new Error(`L’extraction locale de l’audio a échoué. Vérifiez que la capture contient bien une piste sonore, puis réessayez avec un navigateur à jour.${detail ? ` Détail : ${detail}` : ''}`);
+    if (typeof AudioDecoder === 'undefined') {
+      throw new Error('Cette capture ne peut pas être lue ou extraite par ce navigateur. Essayez Chrome, Edge ou Safari à jour.');
     }
+    const detail = [extractionError?.message, nativeError?.message].filter(Boolean).join(' — ');
+    throw new Error(`Impossible d’extraire l’audio de cette capture. Vérifiez qu’elle contient une piste sonore, puis réessayez avec un navigateur à jour.${detail ? ` Détail : ${detail}` : ''}`);
   }
 }
 

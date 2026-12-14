@@ -31,7 +31,7 @@ test('rejects unsupported imports with an actionable format message', async () =
   await assert.rejects(decodeImportedVoiceFile(file, {}), /MP3, WAV, M4A/u);
 });
 
-test('falls back to local audio extraction for a video when native playback is unavailable', async () => {
+test('extracts the audio track directly before attempting real-time video playback', async () => {
   const file = { name: 'screen-recording-hevc.mov', type: 'video/quicktime', size: 10 };
   const decoded = { duration: 3 };
   const progress = [];
@@ -45,7 +45,7 @@ test('falls back to local audio extraction for a video when native playback is u
   });
   assert.equal(result, decoded);
   assert.equal(received.selectedFile, file);
-  assert.deepEqual(progress, ['Le navigateur ne lit pas directement cette vidéo · extraction audio locale…']);
+  assert.deepEqual(progress, ['Extraction directe de la piste audio…']);
   assert.equal(typeof received.options.onProgress, 'function');
 });
 
