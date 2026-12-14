@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { firstSakugabooruSuggestionAssignments, sakugabooruMediaProxyUrl, stableSakugabooruClipOrder } from './sakugabooru-clips.js';
 import { duplicateSakugabooruSceneIds as getDuplicateSceneIds } from './scene-videos.js';
-import { createBackgroundJob, dispatchBackgroundJob, pollBackgroundJob, readBackgroundJobs, removeBackgroundJob } from './background-jobs.js';
+import { dispatchBackgroundJob, pollBackgroundJob, readBackgroundJobs, removeBackgroundJob, runBackgroundRushSearchWithQuotaFallback } from './background-jobs.js';
 import { MAX_SAVED_CLIPS, readSakugabooruSnapshot, saveSakugabooruSnapshot, sakugabooruSnapshotKey } from './sakugabooru-search-storage.js';
 
 function readSavedSearchCount(generationId) {
@@ -314,10 +314,16 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
     let job;
     try {
       const params = new URLSearchParams(mixedMode ? { mode: 'mixed', all: '1', refresh: '1' } : { anime: String(anime || '').trim(), refresh: '1' });
-      job = await createBackgroundJob('rush-search', { query: Object.fromEntries(params.entries()) }, { scope: generationId, mode: mixedMode ? 'mixed' : 'series', searchCount: globalSearchCount });
-      const body = await pollBackgroundJob(job, { onUpdate: (update) => setProgress((current) => Math.max(current, Number(update.progress) || 0)) });
+      const { job: createdJob, result: body } = await runBackgroundRushSearchWithQuotaFallback(
+        Object.fromEntries(params.entries()),
+        { scope: generationId, mode: mixedMode ? 'mixed' : 'series', searchCount: globalSearchCount },
+        {
+          onFallback: () => setMessage('Plafond quotidien des tâches atteint · recherche Sakugabooru directe gratuite…'),
+        },
+      );
+      job = createdJob;
       if (epoch !== searchEpoch.current) return;
-      await finishGlobalSearch(body, epoch, mixedMode, globalSearchCount, job.id);
+      await finishGlobalSearch(body, epoch, mixedMode, globalSearchCount, job?.id);
     } catch (searchError) {
       if (epoch !== searchEpoch.current) return;
       if (searchError?.taskFailed && job?.id) removeBackgroundJob(job.id);
@@ -345,14 +351,20 @@ export default function SakugabooruClipSearch({ anime, mode = 'series', scenes, 
     let job;
     try {
       const params = new URLSearchParams({ mode: 'mixed', all: '1', refresh: sceneKey });
-      job = await createBackgroundJob('rush-search', { query: Object.fromEntries(params.entries()) }, {
-        scope: generationId,
-        mode: 'scene',
-        scene: { id: scene.id, narration: scene.narration, title: scene.title, description: scene.description, tag: scene.tag },
-      });
-      const body = await pollBackgroundJob(job, { onUpdate: (update) => setProgress((current) => Math.max(current, Number(update.progress) || 0)) });
+      const { job: createdJob, result: body } = await runBackgroundRushSearchWithQuotaFallback(
+        Object.fromEntries(params.entries()),
+        {
+          scope: generationId,
+          mode: 'scene',
+          scene: { id: scene.id, narration: scene.narration, title: scene.title, description: scene.description, tag: scene.tag },
+        },
+        {
+          onFallback: () => setMessage('Plafond quotidien des tâches atteint · recherche Sakugabooru directe gratuite…'),
+        },
+      );
+      job = createdJob;
       if (sceneRefreshEpoch.current[sceneKey] !== epoch) return;
-      await finishSceneSearch(body, scene, epoch, job.id);
+      await finishSceneSearch(body, scene, epoch, job?.id);
     } catch (searchError) {
       if (sceneRefreshEpoch.current[sceneKey] === epoch) {
         if (searchError?.taskFailed && job?.id) removeBackgroundJob(job.id);

@@ -287,6 +287,44 @@ test('analysis falls back to Groq after Gemini model failures and returns the ac
   assert.ok(countScriptWords(body.analysis.script) >= minimumNarrationWords(45));
 });
 
+test('analysis switches to Groq when Gemini returns an empty HTTP 200 response', async () => {
+  const geminiModels = [];
+  const response = await withFetch(async (url, options) => {
+    const target = String(url);
+    if (target.includes('generativelanguage.googleapis.com')) {
+      geminiModels.push(target.match(/models\/([^:]+)/)?.[1]);
+      return Response.json({ candidates: [{ content: { parts: [{ text: '  ' }] } }] });
+    }
+    assert.match(target, /api\.groq\.com\/openai\/v1\/chat\/completions/);
+    const parsed = JSON.stringify({ anime: 'One Piece', angle: 'A source-grounded debate', ideas: [], tensions: [], script: uniqueScript(minimumNarrationWords(45)), suggestedTitle: 'A One Piece Debate' });
+    return Response.json({ model: 'openai/gpt-oss-20b', choices: [{ message: { content: parsed } }] });
+  }, () => analyze({ request: request('/api/analyze', { anime: 'One Piece', durationSeconds: 45, sources: [{ title: 'One Piece debate', excerpt: 'A source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key', GROQ_API_KEY: 'groq-test-secret' } }));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.provider, 'groq');
+  assert.equal(geminiModels.length, 3);
+  assert.equal(new Set(geminiModels).size, 3);
+});
+
+test('analysis switches to Groq after Gemini and its JSON repair both return malformed JSON', async () => {
+  let geminiCalls = 0;
+  const response = await withFetch(async (url) => {
+    const target = String(url);
+    if (target.includes('generativelanguage.googleapis.com')) {
+      geminiCalls++;
+      return Response.json({ candidates: [{ content: { parts: [{ text: '{ malformed' }] } }] });
+    }
+    assert.match(target, /api\.groq\.com\/openai\/v1\/chat\/completions/);
+    const parsed = JSON.stringify({ anime: 'Demon Slayer', angle: 'A debate', ideas: [], tensions: [], script: uniqueScript(minimumNarrationWords(45)), suggestedTitle: 'A Demon Slayer Debate' });
+    return Response.json({ model: 'openai/gpt-oss-20b', choices: [{ message: { content: parsed } }] });
+  }, () => analyze({ request: request('/api/analyze', { anime: 'Demon Slayer', durationSeconds: 45, sources: [{ title: 'Demon Slayer debate', excerpt: 'A source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key', GROQ_API_KEY: 'groq-test-secret' } }));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(geminiCalls, 2);
+  assert.equal(body.provider, 'groq');
+  assert.ok(countScriptWords(body.analysis.script) >= minimumNarrationWords(45));
+});
+
 test('analysis does not retry an unavailable Gemini provider during Groq script revisions', async () => {
   let geminiCalls = 0;
   let groqCalls = 0;
@@ -433,7 +471,7 @@ test('personal-growth analysis accepts no article and keeps scene references ill
   assert.equal(body.analysis.anime, 'Naruto');
   assert.ok(countScriptWords(body.analysis.script) >= minimumNarrationWords(45));
   assert.equal(callCount, 2);
-  assert.match(prompts[0], /EDITORIAL TOPIC: Échouer sans se définir par l’échec/);
+  assert.match(prompts[0], /EDITORIAL TOPIC: This Pain Has a Purpose/);
   assert.match(prompts[0], /Do not invent or require exact episode, chapter, quote, timecode, or scene references/);
   assert.match(prompts[0], /Anime clips in the finished video are illustrative mood and theme only/);
   assert.doesNotMatch(prompts[0], /SOURCE EXCERPTS:/);
@@ -460,7 +498,7 @@ test('general personal-growth mode needs no anime and keeps teaching independent
   assert.match(prompts[0], /quality of its teaching at the center/i);
   assert.match(prompts[0], /multiple unrelated series/i);
   assert.match(prompts[0], /educational value must stand on its own/i);
-  assert.match(prompts[0], /EDITORIAL TOPIC: Agir malgré la peur/);
+  assert.match(prompts[0], /EDITORIAL TOPIC: Transform Your Fears into Power/);
   assert.match(prompts[1], /Keep the teaching central and self-contained/);
   assert.match(prompts[1], /multiple unrelated series/);
 });
@@ -470,7 +508,7 @@ test('thematic generation rejects an unknown theme, a missing anime, and mixed a
     [{ anime: 'Naruto', sources: [], editorialTheme: 'not-a-theme' }, /n’est pas reconnu/i],
     [{ anime: '', sources: [], editorialTheme: 'courage' }, /Choisissez un anime/i],
     [{ anime: 'Naruto', sources: [{ title: 'A Naruto article', excerpt: 'Text' }], editorialTheme: 'courage' }, /soit un article, soit/i],
-    [{ anime: 'Naruto', sources: [] }, /au moins une source/i],
+    [{ anime: 'Naruto', sources: [] }, /écrivez un prompt ou sélectionnez une source/i],
   ];
   for (const [payload, errorPattern] of cases) {
     const response = await analyze({ request: request('/api/analyze', payload), env: { GEMINI_API_KEY: 'test-key' } });

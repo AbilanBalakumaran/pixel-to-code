@@ -45,7 +45,7 @@ function makeRequest(body) {
   });
 }
 
-test('Requesty discovers accessible zero-price models and skips unavailable or paid models', async () => {
+test('Requesty discovers zero-price models, skips paid entries, and advances after a model 429', async () => {
   const sequence = [];
   const response = await withFetch(async (url, options) => {
     const endpoint = String(url);
@@ -76,7 +76,7 @@ test('Requesty discovers accessible zero-price models and skips unavailable or p
     assert.equal(payload.max_tokens, 8192);
     if (payload.model === 'google/gemma-4-31b-it') {
       sequence.push('requesty-gemma');
-      return Response.json({ error: { message: 'The requested model is no longer available.' } }, { status: 404 });
+      return Response.json({ error: { message: 'This free model is temporarily rate limited.' } }, { status: 429 });
     }
     if (payload.model === 'nvidia/nemotron-3.5-lightning-30b-a3b') {
       sequence.push('requesty-lightning');

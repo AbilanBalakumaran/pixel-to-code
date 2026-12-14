@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runBackgroundScriptWithQuotaFallback } from '../src/background-jobs.js';
+import { runBackgroundRushSearchWithQuotaFallback, runBackgroundScriptWithQuotaFallback } from '../src/background-jobs.js';
 
 const quotaMessage = 'Le quota gratuit de tâches quotidiennes est atteint. Réessayez demain.';
 
@@ -32,20 +32,47 @@ test('script generation switches to the free-only direct API when the daily back
   assert.equal(result.result.analysis.script, 'Generated with a configured free provider.');
 });
 
-test('background quota fallback does not run for other flows or unrelated errors', async () => {
-  let calls = 0;
-  await withFetch(async () => {
-    calls++;
-    return Response.json({ error: quotaMessage }, { status: 429 });
-  }, async () => {
-    await assert.rejects(
-      runBackgroundScriptWithQuotaFallback({ sources: [], prompt: 'test' }, { flow: 'source-analysis' }),
-      (error) => error.status === 429 && error.message === quotaMessage,
-    );
-  });
-  assert.equal(calls, 1);
+test('source analysis uses the configured free provider chain when the background quota is reached', async () => {
+  const calls = [];
+  const result = await withFetch(async (url, options) => {
+    calls.push({ url: String(url), options });
+    if (url === '/api/background-jobs') return Response.json({ error: quotaMessage }, { status: 429 });
+    assert.equal(url, '/api/analyze');
+    assert.equal(JSON.parse(options.body).fallbackMode, 'free');
+    return Response.json({ provider: 'openrouter', analysis: { script: 'A free fallback analysis.' } });
+  }, () => runBackgroundScriptWithQuotaFallback(
+    { sources: [{ title: 'Topic', excerpt: 'Source excerpt', url: 'https://example.com' }], anime: 'Test', durationSeconds: 60 },
+    { flow: 'source-analysis' },
+  ));
 
-  calls = 0;
+  assert.equal(calls.length, 2);
+  assert.equal(result.usedFreeFallback, true);
+  assert.equal(result.result.provider, 'openrouter');
+});
+
+test('rush searches bypass the exhausted background-task counter through the direct Sakugabooru API', async () => {
+  const calls = [];
+  const result = await withFetch(async (url, options) => {
+    calls.push({ url: String(url), options });
+    if (url === '/api/background-jobs') return Response.json({ error: quotaMessage }, { status: 429 });
+    assert.match(String(url), /^\/api\/anime-clips\?/);
+    assert.equal(options.cache, 'no-store');
+    return Response.json({ source: 'Sakugabooru', clips: [{ id: '42' }] });
+  }, () => runBackgroundRushSearchWithQuotaFallback(
+    { mode: 'mixed', all: '1', refresh: '1' },
+    { scope: 'generation-1', mode: 'mixed' },
+  ));
+
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].url, /mode=mixed.*all=1.*refresh=1/);
+  assert.equal(result.job, null);
+  assert.equal(result.usedDirectFallback, true);
+  assert.equal(result.usedFreeFallback, false);
+  assert.deepEqual(result.result.clips, [{ id: '42' }]);
+});
+
+test('unrelated background errors are not hidden by quota fallback', async () => {
+  let calls = 0;
   await withFetch(async () => {
     calls++;
     return Response.json({ error: 'Service unavailable.' }, { status: 503 });

@@ -82,27 +82,54 @@ export async function pollBackgroundJob(job, { onUpdate } = {}) {
 
 const DAILY_BACKGROUND_QUOTA_MESSAGE = /quota gratuit de tâches quotidiennes est atteint/i;
 
-export async function runBackgroundScriptWithQuotaFallback(requestBody, metadata = {}) {
+async function readFallbackResponse(response, fallbackMessage) {
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error([body.error, body.detail].filter(Boolean).join(' — ') || `${fallbackMessage} (${response.status}).`);
+    error.status = response.status;
+    throw error;
+  }
+  return body;
+}
+
+export async function runBackgroundTaskWithQuotaFallback(kind, payload, metadata = {}, { onFallback } = {}) {
   try {
-    const job = await createBackgroundJob('script', { request: requestBody }, metadata);
+    const job = await createBackgroundJob(kind, payload, metadata);
     const result = await pollBackgroundJob(job);
-    return { job, result, usedFreeFallback: false };
+    return { job, result, usedFreeFallback: false, usedDirectFallback: false };
   } catch (error) {
-    if (metadata.flow !== 'script' || error?.status !== 429 || !DAILY_BACKGROUND_QUOTA_MESSAGE.test(String(error?.message || ''))) {
-      throw error;
+    if (error?.status !== 429 || !DAILY_BACKGROUND_QUOTA_MESSAGE.test(String(error?.message || ''))) throw error;
+    onFallback?.(kind);
+
+    if (kind === 'script') {
+      const requestBody = payload?.request;
+      if (!requestBody || typeof requestBody !== 'object') throw error;
+      const body = await readFallbackResponse(await fetch('/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...requestBody, fallbackMode: 'free' }),
+      }), 'La génération directe gratuite a échoué');
+      return { job: null, result: body, usedFreeFallback: true, usedDirectFallback: true };
     }
 
-    const response = await fetch('/api/analyze', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...requestBody, fallbackMode: 'free' }),
-    });
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const fallbackError = new Error([body.error, body.detail].filter(Boolean).join(' — ') || `La génération directe gratuite a échoué (${response.status}).`);
-      fallbackError.status = response.status;
-      throw fallbackError;
+    if (kind === 'rush-search') {
+      const query = payload?.query;
+      if (!query || typeof query !== 'object' || Array.isArray(query)) throw error;
+      const params = new URLSearchParams(Object.entries(query).map(([key, value]) => [key, String(value)]));
+      const body = await readFallbackResponse(await fetch(`/api/anime-clips?${params.toString()}`, {
+        cache: params.has('refresh') ? 'no-store' : 'default',
+      }), 'La recherche directe Sakugabooru a échoué');
+      return { job: null, result: body, usedFreeFallback: false, usedDirectFallback: true };
     }
-    return { job: null, result: body, usedFreeFallback: true };
+
+    throw error;
   }
+}
+
+export function runBackgroundScriptWithQuotaFallback(requestBody, metadata = {}, options = {}) {
+  return runBackgroundTaskWithQuotaFallback('script', { request: requestBody }, metadata, options);
+}
+
+export function runBackgroundRushSearchWithQuotaFallback(query, metadata = {}, options = {}) {
+  return runBackgroundTaskWithQuotaFallback('rush-search', { query }, metadata, options);
 }
