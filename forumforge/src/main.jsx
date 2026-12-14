@@ -508,7 +508,7 @@ function App() {
   const [copiedTaskActivityId, setCopiedTaskActivityId] = useState('');
   const [historyVideoUrls, setHistoryVideoUrls] = useState({});
   const isGeneralMode = true;
-  const archivedHistory = generationHistory.filter((entry) => entry.hasVideo === true);
+  const archivedHistory = generationHistory.filter((entry) => entry.hasVideo === true || Boolean(entry.snapshot || entry.renderJob));
   const philosophyMode = isPhilosophyProject({ contentMode, editorialTheme });
   const requiredVoiceProfile = philosophyMode ? PHILOSOPHY_VOICE_PROFILE : 'standard';
   const selectedVoiceProvider = effectiveVoiceProvider({ contentMode, editorialTheme }, voiceProvider);
@@ -624,7 +624,7 @@ function App() {
     setGenerationHistory((current) => current.map((entry) => entry.id !== generationId ? entry : {
       ...entry,
       renderVersions: (entry.renderVersions || []).map((version) => version.id === versionId ? { ...version, ...patch } : version),
-      hasVideo: patch.status === 'completed' || entry.hasVideo,
+      hasVideo: (patch.status === 'completed' && patch.archiveSaved !== false) || entry.hasVideo,
       renderedAt: patch.status === 'completed' ? (patch.renderedAt || new Date().toISOString()) : entry.renderedAt,
       videoSize: patch.videoSize || entry.videoSize,
     }));
@@ -1098,7 +1098,7 @@ function App() {
 
   useEffect(() => {
     const saved = asyncRenderJob;
-    if (!saved?.id || !saved?.token) return undefined;
+    if (!hydrated || !saved?.id || !saved?.token) return undefined;
     let stopped = false;
     let finished = false;
     let polling = false;
@@ -1154,7 +1154,15 @@ function App() {
               setWizardStep('done');
               setStage('montage');
             }
-            if (saved.generationId) { try { await saveVideoArchive(saved.versionId || `${saved.generationId}:github:legacy`, blob); } catch {} updateGenerationRender(saved.generationId, saved.versionId, { status: 'completed', renderedAt: new Date().toISOString(), videoSize: blob.size }); setHistoryVideoUrls((current) => ({ ...current, [saved.versionId || saved.generationId]: renderedVideoUrl })); } addTaskLog('Rendu serveur · terminé', 'completed', { jobId: saved.id }, saved.versionId); try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} finished = true; window.clearInterval(timer); notify('Vidéo serveur prête · FFmpeg a terminé le rendu.');
+            let archiveSaved = false;
+            if (saved.generationId) {
+              try { await saveVideoArchive(saved.versionId || `${saved.generationId}:github:legacy`, blob); archiveSaved = true; }
+              catch (archiveError) { addTaskLog('Rendu serveur · archive locale à réessayer', 'error', { jobId: saved.id, message: archiveError?.message || 'Archive indisponible' }, saved.versionId); }
+              updateGenerationRender(saved.generationId, saved.versionId, { status: 'completed', renderedAt: new Date().toISOString(), videoSize: blob.size, archiveSaved });
+              setHistoryVideoUrls((current) => ({ ...current, [saved.versionId || saved.generationId]: renderedVideoUrl }));
+            }
+            addTaskLog('Rendu serveur · terminé', 'completed', { jobId: saved.id }, saved.versionId);
+            if (archiveSaved) { finished = true; window.clearInterval(timer); notify('Vidéo serveur prête · FFmpeg a terminé le rendu.'); }
           }
         } else if (status.status === 'failed') { addTaskLog('Rendu serveur · échec', 'error', { jobId: saved.id }, saved.versionId); if (saved.generationId) updateGenerationRender(saved.generationId, saved.versionId, { status: 'failed', error: status.error || 'Le rendu a échoué.' }); try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} finished = true; window.clearInterval(timer); notify('Le rendu serveur a échoué. Relancez-le depuis l’étape de rendu.'); }
       } catch { /* la prochaine session réessaiera le suivi */ }
@@ -1165,7 +1173,7 @@ function App() {
     void poll();
     timer = window.setInterval(poll, 5000);
     return () => { stopped = true; document.removeEventListener('visibilitychange', onVisibilityChange); window.clearInterval(timer); };
-  }, [asyncRenderJob?.id]);
+  }, [asyncRenderJob?.id, hydrated]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -1176,6 +1184,29 @@ function App() {
       // Le studio reste utilisable même si le navigateur bloque le stockage local.
     }
   }, [analysis, anime, articleContext, articleImages, contentMode, defaultVoiceProvider, editorialTheme, generationHistory, hydrated, imageUseHistory, musicVolume, pendingPrompt, promptDraft, query, sakugabooruAlternates, scenes, script, scriptReady, section, selectedIds, sources, stage, tab, targetDurationSeconds, view, voiceProvider, wizardStep]);
+
+  useEffect(() => {
+    const job = asyncRenderJob;
+    if (!hydrated || job?.status !== 'completed' || !job.generationId || !job.versionId) return undefined;
+    const entry = generationHistory.find((item) => item.id === job.generationId);
+    const version = entry?.renderVersions?.find((item) => item.id === job.versionId);
+    if (!entry?.hasVideo || version?.status !== 'completed') return undefined;
+    let cancelled = false;
+    void loadVideoArchive(job.versionId).then((blob) => {
+      if (cancelled || !blob?.size) return;
+      try {
+        const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || 'null');
+        const persisted = saved?.generationHistory?.find((item) => item.id === job.generationId);
+        const persistedVersion = persisted?.renderVersions?.find((item) => item.id === job.versionId);
+        if (!persisted?.hasVideo || persistedVersion?.status !== 'completed') return;
+        const currentJob = JSON.parse(window.localStorage.getItem('forumforge-async-render-job') || 'null');
+        if (currentJob?.id !== job.id) return;
+        window.localStorage.removeItem('forumforge-async-render-job');
+        setAsyncRenderJob((current) => current?.id === job.id ? null : current);
+      } catch { /* Keep the server recovery pointer if local persistence cannot be verified. */ }
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [asyncRenderJob, generationHistory, hydrated]);
 
   useEffect(() => {
     const id = activeGenerationId.current;
@@ -3234,17 +3265,18 @@ function App() {
     <header className="wizard-header"><div className="brand"><img className="brand-icon autopod-brand-icon" src="/branding/autopod-icon.svg" alt="" aria-hidden="true" /><strong>FormPage</strong></div><button type="button" className="back-link" onClick={() => navigateTo('studio')}>← Accueil</button></header>
     <main className="history-page">
       <div className="history-page-heading"><p>Tes générations précédentes, gardées dans ce navigateur (pas besoin de tout stocker sur ton téléphone).</p></div>
-      {!archivedHistory.length ? <p className="history-empty-message">Aucun rendu MP4 sauvegardé pour l'instant.</p> : <section className="history-project-grid" aria-label="Projets archivés">
+      {!archivedHistory.length ? <p className="history-empty-message">Aucun projet sauvegardé pour l'instant.</p> : <section className="history-project-grid" aria-label="Projets archivés">
         {archivedHistory.map((entry) => {
           const snapshot = readProjectSnapshot(entry);
           const date = entry.createdAt ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.createdAt)) : 'Date inconnue';
           const progress = [snapshot.scriptReady, snapshot.voiceValidated, snapshot.imagesValidated, Boolean(entry.hasVideo)].filter(Boolean).length;
           const isRestoring = historyRestoreId === entry.id;
-          return <button type="button" className="history-project" key={entry.id} disabled={!entry.hasVideo || Boolean(historyRestoreId)} onClick={() => entry.hasVideo && void restoreGeneration(entry)} aria-busy={isRestoring}>
+          const canRestore = Boolean(entry.hasVideo || entry.snapshot);
+          return <button type="button" className="history-project" key={entry.id} disabled={!canRestore || Boolean(historyRestoreId)} onClick={() => canRestore && void restoreGeneration(entry, { readOnly: Boolean(entry.hasVideo) })} aria-busy={isRestoring}>
             <span className="history-project-date">{date}</span><strong>{entry.editorialThemeTitle || entry.sourceTitle || 'Projet vidéo'}</strong>
             <span className="history-project-theme">PHILOSOPHIE · DÉVELOPPEMENT PERSONNEL</span>
-            <span className="history-project-meta">{progress}/4 étapes · {entry.hasVideo ? 'vidéo complète' : entry.renderJob ? `rendu ${entry.renderJob.status === 'failed' ? 'échoué' : 'en cours'}` : 'rendu incomplet'}</span>
-            <span className="history-project-open">{isRestoring ? 'Ouverture du rendu…' : entry.hasVideo ? 'Voir le rendu' : 'Disponible après le rendu MP4'} {entry.hasVideo && !isRestoring && <Icon name="arrow" size={14}/>}</span>
+            <span className="history-project-meta">{progress}/4 étapes · {entry.hasVideo ? 'vidéo complète' : entry.renderJob ? `rendu ${entry.renderJob.status === 'failed' ? 'échoué' : 'en cours'}` : 'brouillon sauvegardé'}</span>
+            <span className="history-project-open">{isRestoring ? 'Restauration…' : entry.hasVideo ? 'Voir le rendu' : 'Reprendre le projet'} {canRestore && !isRestoring && <Icon name="arrow" size={14}/>}</span>
           </button>;
         })}
       </section>}
