@@ -38,7 +38,11 @@ export async function createBackgroundJob(kind, payload, metadata = {}) {
     body: JSON.stringify({ kind, payload }),
   });
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error([body.error, body.detail].filter(Boolean).join(' — ') || `Impossible de démarrer la tâche (${response.status}).`);
+  if (!response.ok) {
+    const error = new Error([body.error, body.detail].filter(Boolean).join(' — ') || `Impossible de démarrer la tâche (${response.status}).`);
+    error.status = response.status;
+    throw error;
+  }
   const job = { id: body.jobId, token: body.token, kind, metadata, status: body.status, savedAt: new Date().toISOString() };
   saveBackgroundJob(job);
   return dispatchBackgroundJob(job);
@@ -73,5 +77,32 @@ export async function pollBackgroundJob(job, { onUpdate } = {}) {
       delayMs = Math.min(15_000, 2000 * networkFailures);
     }
     await wait(delayMs);
+  }
+}
+
+const DAILY_BACKGROUND_QUOTA_MESSAGE = /quota gratuit de tâches quotidiennes est atteint/i;
+
+export async function runBackgroundScriptWithQuotaFallback(requestBody, metadata = {}) {
+  try {
+    const job = await createBackgroundJob('script', { request: requestBody }, metadata);
+    const result = await pollBackgroundJob(job);
+    return { job, result, usedFreeFallback: false };
+  } catch (error) {
+    if (metadata.flow !== 'script' || error?.status !== 429 || !DAILY_BACKGROUND_QUOTA_MESSAGE.test(String(error?.message || ''))) {
+      throw error;
+    }
+
+    const response = await fetch('/api/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...requestBody, fallbackMode: 'free' }),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const fallbackError = new Error([body.error, body.detail].filter(Boolean).join(' — ') || `La génération directe gratuite a échoué (${response.status}).`);
+      fallbackError.status = response.status;
+      throw fallbackError;
+    }
+    return { job: null, result: body, usedFreeFallback: true };
   }
 }

@@ -31,7 +31,7 @@ import { isKnownVoiceProvider, normalizeVoiceProviderPreference, resolveVoicePro
 import { prepareBackgroundMusic } from './background-music.js';
 import { createLocalRenderClock } from './local-render-visibility.js';
 import { disableProjectPush, enableProjectPush, readPushSettings, updateProjectPushPreferences } from './push-notifications.js';
-import { createBackgroundJob, dispatchBackgroundJob, pollBackgroundJob, readBackgroundJobs, removeBackgroundJob } from './background-jobs.js';
+import { dispatchBackgroundJob, pollBackgroundJob, readBackgroundJobs, removeBackgroundJob, runBackgroundScriptWithQuotaFallback } from './background-jobs.js';
 import { isRenderJobActive, isRenderJobStale } from './render-job-state.js';
 
 const VIDEO_DURATION_OPTIONS = [20, 30, 45, 60, 90, 120, 180, 240, 300];
@@ -1850,12 +1850,10 @@ function App() {
   }
 
   async function runBackgroundScript(requestBody, metadata = {}) {
-    const job = await createBackgroundJob('script', { request: requestBody }, {
+    return runBackgroundScriptWithQuotaFallback(requestBody, {
       ...metadata,
       parentGenerationId: activeGenerationId.current || '',
     });
-    const result = await pollBackgroundJob(job);
-    return { job, result };
   }
 
   async function collectSources() {
@@ -1892,7 +1890,7 @@ function App() {
     try {
       const { job, result: data } = await runBackgroundScript({ sources: selectedSources, anime: anime.title.trim(), durationSeconds: targetDurationSeconds }, { flow: 'source-analysis' });
       if (epoch !== imageEpoch.current) return;
-      removeBackgroundJob(job.id);
+      if (job?.id) removeBackgroundJob(job.id);
       setAnalysis(data.analysis || DEMO_ANALYSIS);
       editScript(cleanNarration(data.analysis?.script || DEMO_ANALYSIS.script));
       updateProviderState(data);
@@ -3015,7 +3013,7 @@ function App() {
         flow: 'script', entry: entryBase, selectedIds: [source.id], articleContext: `${source.title || ''}\n${source.excerpt || ''}`.trim(),
       });
       if (epoch !== imageEpoch.current) return;
-      removeBackgroundJob(job.id);
+      if (job?.id) removeBackgroundJob(job.id);
       setSelectedIds(new Set([source.id]));
       setAnalysis(result.analysis || DEMO_ANALYSIS);
       const generatedScript = cleanNarration(result.analysis?.script || DEMO_ANALYSIS.script);
@@ -3070,7 +3068,7 @@ function App() {
         flow: 'script', entry: entryBase, selectedIds: [], articleContext: '', editorialTheme: selectedTheme.id, contentMode,
       });
       if (epoch !== imageEpoch.current) return;
-      removeBackgroundJob(job.id);
+      if (job?.id) removeBackgroundJob(job.id);
       const generatedScript = cleanNarration(result.analysis?.script || '');
       if (!generatedScript) throw new Error('Le fournisseur IA n’a pas renvoyé de narration exploitable.');
       setSelectedIds(new Set());
@@ -3122,7 +3120,7 @@ function App() {
         flow: 'script', entry: entryBase, selectedIds: [], articleContext: '', editorialTheme: '', contentMode: 'general',
       });
       if (epoch !== imageEpoch.current) return;
-      removeBackgroundJob(job.id);
+      if (job?.id) removeBackgroundJob(job.id);
       const generatedScript = cleanNarration(result.analysis?.script || '');
       if (!generatedScript) throw new Error('Le fournisseur IA n’a pas renvoyé de narration exploitable.');
       setAnalysis(result.analysis);

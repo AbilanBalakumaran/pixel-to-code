@@ -6,7 +6,7 @@ import { countScriptWords, hasRepeatedNarrationSentences, minimumNarrationWords 
 
 const request = (path, body) => new Request(`https://forumforge.test${path}`, {
   method: 'POST',
-  headers: { 'content-type': 'application/json' },
+  headers: { 'content-type': 'application/json', Origin: 'https://forumforge.test' },
   body: JSON.stringify(body),
 });
 
@@ -587,4 +587,76 @@ test('voice strips legacy headings even when a client submits them, but keeps a 
     assert.equal(payload.input[0].content[0].text, 'This story speaks to anime fans.\n\nIn conclusion, what would you choose?');
     return Response.json({ steps: [{ type: 'model_output', content: [{ type: 'audio', mime_type: 'audio/wav', data: Buffer.from('RIFFtest').toString('base64') }] }] });
   }, () => voice({ request: request('/api/voice', { text: '**HOOK**\nThis story speaks to anime fans.\n\n## CONCLUSION\nIn conclusion, what would you choose?' }), env: { GEMINI_API_KEY: 'test-key' } }));
+});
+
+
+test('free fallback mode skips OpenAI and proceeds to Cloudflare Workers AI', async () => {
+  const providerCalls = [];
+  let workersAiCalls = 0;
+  const response = await withFetch(async (url) => {
+    const target = String(url);
+    providerCalls.push(target);
+    if (target.includes('generativelanguage.googleapis.com')) {
+      return Response.json({ error: { message: 'Gemini temporarily overloaded.' } }, { status: 503 });
+    }
+    if (target.includes('api.groq.com')) {
+      return Response.json({ error: { message: 'Groq temporarily unavailable.' } }, { status: 503 });
+    }
+    assert.fail(`Unexpected provider request: ${target}`);
+  }, () => analyze({
+    request: request('/api/analyze', {
+      anime: 'One Piece',
+      durationSeconds: 45,
+      sources: [{ title: 'One Piece debate', excerpt: 'A source excerpt' }],
+      fallbackMode: 'free',
+    }),
+    env: {
+      GEMINI_API_KEY: 'test-key',
+      GROQ_API_KEY: 'groq-test-secret',
+      OPENAI_API_KEY: 'openai-test-secret',
+      AI: { async run() {
+        workersAiCalls++;
+        return { response: JSON.stringify({ anime: 'One Piece', angle: 'A source-grounded debate', ideas: [], tensions: [], script: uniqueScript(minimumNarrationWords(45)), suggestedTitle: 'A One Piece Debate' }) };
+      } },
+    },
+  }));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.provider, 'cloudflare-workers-ai');
+  assert.equal(workersAiCalls, 1);
+  assert.equal(providerCalls.some((url) => url.includes('api.openai.com')), false);
+});
+
+test('free fallback mode refuses to use OpenAI when no free provider is configured', async () => {
+  const response = await analyze({
+    request: request('/api/analyze', {
+      anime: 'One Piece',
+      durationSeconds: 45,
+      sources: [{ title: 'One Piece debate', excerpt: 'A source excerpt' }],
+      fallbackMode: 'free',
+    }),
+    env: { OPENAI_API_KEY: 'openai-test-secret' },
+  });
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.match(body.error, /Aucun fournisseur IA gratuit compatible/i);
+});
+
+
+test('free fallback mode rejects requests without the application origin', async () => {
+  const response = await analyze({
+    request: new Request('https://forumforge.test/api/analyze', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        anime: 'One Piece',
+        durationSeconds: 45,
+        sources: [{ title: 'One Piece debate', excerpt: 'A source excerpt' }],
+        fallbackMode: 'free',
+      }),
+    }),
+    env: {},
+  });
+  assert.equal(response.status, 403);
+  assert.match((await response.json()).error, /Origine non autorisée/i);
 });

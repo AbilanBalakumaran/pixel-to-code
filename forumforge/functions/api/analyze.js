@@ -54,6 +54,11 @@ function openAIResponseText(data) {
 
 export async function onRequestPost({ request, env }) {
   const body = await request.json().catch(() => ({}));
+  const freeFallbackMode = body.fallbackMode === 'free';
+  const allowOpenAI = !freeFallbackMode;
+  if (freeFallbackMode && request.headers.get('Origin') !== new URL(request.url).origin) {
+    return json({ error: 'Origine non autorisée pour le repli gratuit.' }, 403);
+  }
   const sources = Array.isArray(body.sources) ? body.sources : [];
   const anime = typeof body.anime === 'string' ? body.anime.trim().slice(0, 200) : '';
   const contentMode = body.contentMode === 'general' ? 'general' : 'series';
@@ -72,7 +77,8 @@ export async function onRequestPost({ request, env }) {
   const targetWords = targetWordCount(durationSeconds, DEFAULT_NARRATION_WPM);
   const minimumWords = minimumNarrationWords(durationSeconds);
   const maximumWords = targetWordCount(durationSeconds + 10, DEFAULT_NARRATION_WPM);
-  if (!env.GEMINI_API_KEY && !env.GROQ_API_KEY && !env.OPENAI_API_KEY && !env.AI?.run) {
+  if (!env.GEMINI_API_KEY && !env.GROQ_API_KEY && !(allowOpenAI && env.OPENAI_API_KEY) && !env.AI?.run) {
+    if (freeFallbackMode) return json({ error: 'Aucun fournisseur IA gratuit compatible n’est configuré pour cette génération.' }, 503);
     if (isPhilosophy) return json({ error: 'La génération de ce sujet de développement personnel nécessite un fournisseur IA configuré.' }, 503);
     const demoScript = adaptScriptToDuration(demoAnalysis.script, durationSeconds, DEFAULT_NARRATION_WPM);
     if (countScriptWords(demoScript) < minimumWords || hasRepeatedNarrationSentences(demoScript)) {
@@ -162,7 +168,7 @@ export async function onRequestPost({ request, env }) {
         providerErrors.push(error);
       }
     }
-    if (env.OPENAI_API_KEY && !unavailableProviders.has('openai')) {
+    if (allowOpenAI && env.OPENAI_API_KEY && !unavailableProviders.has('openai')) {
       try {
         const result = await requestJsonProvider('https://api.openai.com/v1/responses', 'OpenAI', env.OPENAI_API_KEY, {
           model: OPENAI_TEXT_MODEL,
@@ -272,7 +278,7 @@ export async function onRequestPost({ request, env }) {
     const invalidModelJson = error?.code === 'INVALID_MODEL_JSON';
     const status = scriptDurationInvalid ? 422 : timedOut ? 504 : temporarilyUnavailable ? 503 : 502;
     const message = error?.code === 'ALL_AI_PROVIDERS_UNAVAILABLE'
-      ? env.GROQ_API_KEY || env.OPENAI_API_KEY
+      ? env.GROQ_API_KEY || (allowOpenAI && env.OPENAI_API_KEY)
         ? 'Gemini et les fournisseurs de secours configurés sont indisponibles pour le moment. Réessayez dans quelques instants.'
         : 'Gemini et le secours Cloudflare AI sont indisponibles pour le moment. Réessayez dans quelques instants.'
       : timedOut
