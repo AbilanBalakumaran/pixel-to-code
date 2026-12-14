@@ -8,6 +8,7 @@ const TEMPORARY_GEMINI_STATUSES = new Set([429, 500, 502, 503, 504]);
 const CLOUDFLARE_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const GROQ_TEXT_MODEL = 'llama-3.3-70b-versatile';
 const OPENAI_TEXT_MODEL = 'gpt-6-luna';
+const OPENROUTER_FREE_MODEL = 'openrouter/free';
 
 async function requestJsonProvider(url, provider, apiKey, payload) {
   let response;
@@ -77,7 +78,7 @@ export async function onRequestPost({ request, env }) {
   const targetWords = targetWordCount(durationSeconds, DEFAULT_NARRATION_WPM);
   const minimumWords = minimumNarrationWords(durationSeconds);
   const maximumWords = targetWordCount(durationSeconds + 10, DEFAULT_NARRATION_WPM);
-  if (!env.GEMINI_API_KEY && !env.GROQ_API_KEY && !(allowOpenAI && env.OPENAI_API_KEY) && !env.AI?.run) {
+  if (!env.GEMINI_API_KEY && !env.GROQ_API_KEY && !(allowOpenAI && env.OPENAI_API_KEY) && !env.AI?.run && !env.OPENROUTER_API_KEY) {
     if (freeFallbackMode) return json({ error: 'Aucun fournisseur IA gratuit compatible n’est configuré pour cette génération.' }, 503);
     if (isPhilosophy) return json({ error: 'La génération de ce sujet de développement personnel nécessite un fournisseur IA configuré.' }, 503);
     const demoScript = adaptScriptToDuration(demoAnalysis.script, durationSeconds, DEFAULT_NARRATION_WPM);
@@ -210,6 +211,28 @@ export async function onRequestPost({ request, env }) {
         providerErrors.push(error);
       }
     }
+    if (env.OPENROUTER_API_KEY && !unavailableProviders.has('openrouter')) {
+      try {
+        const result = await requestJsonProvider('https://openrouter.ai/api/v1/chat/completions', 'OpenRouter', env.OPENROUTER_API_KEY, {
+          model: OPENROUTER_FREE_MODEL,
+          messages: [
+            { role: 'system', content: 'You are a careful script-writing assistant. Follow the user request exactly and return only the requested JSON.' },
+            { role: 'user', content: requestPrompt },
+          ],
+          max_tokens: 8192,
+          temperature: 0.35,
+          response_format: { type: 'json_object' },
+        });
+        const response = responseText(result?.choices?.[0]?.message?.content);
+        if (!response.trim()) throw new Error('OpenRouter a renvoyé une réponse vide.');
+        activeProvider = 'openrouter';
+        activeModel = OPENROUTER_FREE_MODEL;
+        return response;
+      } catch (error) {
+        unavailableProviders.add('openrouter');
+        providerErrors.push(error);
+      }
+    }
     // Preserve the existing Gemini-only error contract when no other provider is configured.
     if (!providerErrors.length) throw geminiError;
     const allErrors = [geminiError, ...providerErrors];
@@ -278,7 +301,7 @@ export async function onRequestPost({ request, env }) {
     const invalidModelJson = error?.code === 'INVALID_MODEL_JSON';
     const status = scriptDurationInvalid ? 422 : timedOut ? 504 : temporarilyUnavailable ? 503 : 502;
     const message = error?.code === 'ALL_AI_PROVIDERS_UNAVAILABLE'
-      ? env.GROQ_API_KEY || (allowOpenAI && env.OPENAI_API_KEY)
+      ? env.OPENROUTER_API_KEY || env.GROQ_API_KEY || (allowOpenAI && env.OPENAI_API_KEY)
         ? 'Gemini et les fournisseurs de secours configurés sont indisponibles pour le moment. Réessayez dans quelques instants.'
         : 'Gemini et le secours Cloudflare AI sont indisponibles pour le moment. Réessayez dans quelques instants.'
       : timedOut
