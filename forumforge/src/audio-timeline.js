@@ -4,7 +4,7 @@ export function trimSentenceAudio(samples, sampleRate) {
   let first = 0;
   let last = samples.length;
   while (first < last && Math.abs(samples[first]) < 0.001) first++;
-  if (first === last) throw new Error('Gemini a renvoyé une phrase silencieuse. Réessayez la voix off.');
+  if (first === last) throw new Error('La piste audio est silencieuse ou illisible. Vérifiez le fichier puis réessayez.');
   while (last > first && Math.abs(samples[last - 1]) < 0.001) last--;
   // Keep a generous guard around the detected speech: quiet consonants and
   // natural breaths must survive, while excessive leading/trailing silence is reduced.
@@ -22,19 +22,74 @@ export function trimSentenceAudio(samples, sampleRate) {
   return trimmed;
 }
 
-export function assembleSentenceAudio(tracks) {
+function normalizeVoiceLevel(samples, maxGain) {
+  let sumSquares = 0;
+  let peak = 0;
+  for (const sample of samples) {
+    sumSquares += sample * sample;
+    peak = Math.max(peak, Math.abs(sample));
+  }
+  const rms = Math.sqrt(sumSquares / Math.max(1, samples.length));
+  if (rms < 0.00001 || peak < 0.00001) return samples;
+  const gain = Math.min(0.085 / rms, maxGain, 0.94 / peak);
+  if (Math.abs(gain - 1) < 0.001) return samples;
+  const adjusted = new Float32Array(samples.length);
+  for (let index = 0; index < samples.length; index++) adjusted[index] = samples[index] * gain;
+  return adjusted;
+}
+
+function normalizeGoogleVoiceLevel(samples) {
+  return normalizeVoiceLevel(samples, 1.8);
+}
+
+export function prepareImportedVoiceAudio(samples, sampleRate) {
+  if (!sampleRate || !samples?.length) throw new Error('Piste audio importée invalide.');
+  return normalizeVoiceLevel(trimSentenceAudio(samples, sampleRate), 3);
+}
+
+export function estimateNarrationTimeline(groups, duration) {
+  const narration = (groups || []).map((text) => String(text || '').trim()).filter(Boolean);
+  const totalDuration = Number(duration);
+  if (!narration.length || !Number.isFinite(totalDuration) || totalDuration <= 0) throw new Error('Impossible d’estimer la timeline de narration.');
+  const weights = narration.map((text) => Math.max(1, (text.match(/\S+/gu) || []).length));
+  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+  let elapsed = 0;
+  let cumulativeWeight = 0;
+  return narration.map((text, index) => {
+    const start = elapsed;
+    cumulativeWeight += weights[index];
+    const end = index === narration.length - 1 ? totalDuration : totalDuration * cumulativeWeight / totalWeight;
+    elapsed = end;
+    return { text, start, end, seconds: end - start };
+  });
+}
+
+function googlePauseSamples(text, sampleRate) {
+  const ending = String(text || '').trim().replace(/["'’”»)}\]]+$/u, '');
+  const seconds = /[.!?…]+$/u.test(ending) ? 0.16 : /[,;:—–]$/u.test(ending) ? 0.09 : 0.045;
+  return Math.round(sampleRate * seconds);
+}
+
+export function assembleSentenceAudio(tracks, { provider = '' } = {}) {
   if (!tracks.length) throw new Error('Aucune phrase à assembler.');
   const sampleRate = tracks[0].sampleRate;
   if (!sampleRate || tracks.some((track) => track.sampleRate !== sampleRate)) throw new Error('Fréquences audio incompatibles.');
-  const prepared = tracks.map((track) => trimSentenceAudio(track.samples, sampleRate));
-  const length = prepared.reduce((sum, samples) => sum + samples.length, 0);
+  const googleFallback = provider === 'google-translate-free';
+  const prepared = tracks.map((track) => {
+    const trimmed = trimSentenceAudio(track.samples, sampleRate);
+    return googleFallback ? normalizeGoogleVoiceLevel(trimmed) : trimmed;
+  });
+  const pauses = tracks.map((track, index) => googleFallback && index < tracks.length - 1 ? googlePauseSamples(track.text, sampleRate) : 0);
+  const length = prepared.reduce((sum, samples, index) => sum + samples.length + pauses[index], 0);
   const samples = new Float32Array(length);
   let offset = 0;
   const timeline = prepared.map((chunk, index) => {
-    const start = offset / sampleRate;
+    const trackStart = offset;
+    const start = trackStart / sampleRate;
     samples.set(chunk, offset);
     offset += chunk.length;
-    return { text: tracks[index].text, start, end: offset / sampleRate, seconds: chunk.length / sampleRate };
+    offset += pauses[index];
+    return { text: tracks[index].text, start, end: offset / sampleRate, seconds: (offset - trackStart) / sampleRate };
   });
   return { samples, sampleRate, timeline, duration: length / sampleRate };
 }

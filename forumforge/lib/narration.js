@@ -148,29 +148,68 @@ export function splitNarrationGroup(text, maxWords = MAX_NARRATION_GROUP_WORDS) 
 }
 
 /** Split narration at word boundaries while respecting a provider character limit. */
-export function splitNarrationByCharacterLimit(text, maxCharacters = MAX_NARRATION_REQUEST_CHARACTERS) {
+export function splitNarrationByCharacterLimit(text, maxCharacters = MAX_NARRATION_REQUEST_CHARACTERS, { preferNaturalBoundaries = false } = {}) {
   const value = String(text || '').trim();
   const limit = Math.max(1, Math.floor(Number(maxCharacters) || MAX_NARRATION_REQUEST_CHARACTERS));
   if (!value) return [];
   const words = value.match(/\S+/gu) || [];
   const chunks = [];
-  let current = '';
-  for (const word of words) {
-    if (word.length > limit) {
-      if (current) chunks.push(current);
-      current = '';
-      for (let start = 0; start < word.length; start += limit) chunks.push(word.slice(start, start + limit));
+  if (!preferNaturalBoundaries) {
+    let current = '';
+    for (const word of words) {
+      if (word.length > limit) {
+        if (current) chunks.push(current);
+        current = '';
+        for (let offset = 0; offset < word.length; offset += limit) chunks.push(word.slice(offset, offset + limit));
+        continue;
+      }
+      const next = current ? `${current} ${word}` : word;
+      if (current && next.length > limit) {
+        chunks.push(current);
+        current = word;
+      } else current = next;
+    }
+    if (current) chunks.push(current);
+    return chunks;
+  }
+  let start = 0;
+  while (start < words.length) {
+    let end = start;
+    let length = 0;
+    while (end < words.length) {
+      const nextLength = length + (end > start ? 1 : 0) + words[end].length;
+      if (nextLength > limit) break;
+      length = nextLength;
+      end++;
+    }
+    if (end === words.length) {
+      chunks.push(words.slice(start).join(' '));
+      break;
+    }
+    if (end === start) {
+      const oversized = words[start];
+      for (let offset = 0; offset < oversized.length; offset += limit) chunks.push(oversized.slice(offset, offset + limit));
+      start++;
       continue;
     }
-    const next = current ? `${current} ${word}` : word;
-    if (current && next.length > limit) {
-      chunks.push(current);
-      current = word;
-    } else {
-      current = next;
+
+    const sentenceBreaks = [];
+    const clauseBreaks = [];
+    for (let index = start; index < end; index++) {
+      const token = words[index].replace(/["'’”»)}\]]+$/u, '');
+      const nextWord = words[index + 1] || '';
+      if (/[!?…]+$/u.test(token) || (/\.$/u.test(token) && !isAbbreviation(`${token} ${nextWord}`, token.length - 1, nextWord))) {
+        sentenceBreaks.push(index + 1);
+      } else if (/[,;:—–]$/u.test(token)) {
+        clauseBreaks.push(index + 1);
+      }
     }
+    const minimumNaturalChunkLength = Math.ceil(limit * 0.55);
+    const naturalBreak = [...sentenceBreaks.reverse(), ...clauseBreaks.reverse()].find((candidate) => words.slice(start, candidate).join(' ').length >= minimumNaturalChunkLength);
+    const boundary = naturalBreak || end;
+    chunks.push(words.slice(start, boundary).join(' '));
+    start = boundary;
   }
-  if (current) chunks.push(current);
   return chunks;
 }
 

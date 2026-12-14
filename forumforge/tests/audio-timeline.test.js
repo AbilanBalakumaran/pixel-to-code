@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assembleSentenceAudio, encodeMonoWav, shotAtTime, trimSentenceAudio } from '../src/audio-timeline.js';
+import { assembleSentenceAudio, encodeMonoWav, estimateNarrationTimeline, prepareImportedVoiceAudio, shotAtTime, trimSentenceAudio } from '../src/audio-timeline.js';
 
 const track = (text, seconds) => ({ text, sampleRate: 1000, samples: new Float32Array(seconds * 1000).fill(0.1) });
 
@@ -53,4 +53,40 @@ test('WAV metadata and PCM bytes match the measured mono timeline', () => {
 test('incompatible input cannot silently create a broken timeline', () => {
   assert.throws(() => assembleSentenceAudio([]), /Aucune phrase/);
   assert.throws(() => assembleSentenceAudio([track('A sentence.', 1), { ...track('Another sentence.', 1), sampleRate: 2000 }]), /incompatibles/);
+});
+
+test('Google fallback adds a measured pause after punctuation and keeps the timeline aligned', () => {
+  const result = assembleSentenceAudio([track('A complete sentence.', 1), track('A short clause,', 1), track('Last words.', 1)], { provider: 'google-translate-free' });
+  assert.equal(result.timeline[0].seconds, 1.16);
+  assert.equal(result.timeline[0].end, result.timeline[1].start);
+  assert.equal(result.timeline[1].seconds, 1.09);
+  assert.equal(result.timeline[1].end, result.timeline[2].start);
+  assert.equal(result.duration, 3.25);
+});
+
+test('Google fallback levels quiet phrases without exceeding the peak ceiling', () => {
+  const quiet = { ...track('A quiet phrase.', 1), samples: new Float32Array(1000).fill(0.025) };
+  const google = assembleSentenceAudio([quiet], { provider: 'google-translate-free' });
+  const other = assembleSentenceAudio([quiet], { provider: 'gemini' });
+  assert.ok(Math.abs(google.samples[60]) > Math.abs(other.samples[60]));
+  assert.ok(Math.max(...google.samples) <= 0.94);
+});
+
+test('imported voice trims edge silence and gently raises a quiet recording', () => {
+  const samples = new Float32Array(5000);
+  samples.fill(0.04, 1000, 3000);
+  const prepared = prepareImportedVoiceAudio(samples, 1000);
+  assert.equal(prepared.length, 2160);
+  assert.ok(prepared[100] > 0.07 && prepared[100] < 0.1);
+  assert.ok(Math.max(...prepared) <= 0.94);
+});
+
+test('imported narration scene durations are estimated by word count and end at the exact audio duration', () => {
+  const timeline = estimateNarrationTimeline(['A short line.', 'A longer sentence with more words.'], 12);
+  assert.deepEqual(timeline.map(({ start, end, seconds }) => ({ start, end, seconds })), [
+    { start: 0, end: 4, seconds: 4 },
+    { start: 4, end: 12, seconds: 8 },
+  ]);
+  assert.equal(timeline.at(-1).end, 12);
+  assert.throws(() => estimateNarrationTimeline([], 10), /timeline/);
 });

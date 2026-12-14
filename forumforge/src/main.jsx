@@ -17,7 +17,8 @@ import { MAX_NARRATION_REQUEST_CHARACTERS, MAX_NARRATION_SEGMENT_SECONDS, narrat
 import { synthesizeBoundedNarration } from '../lib/bounded-narration-audio.js';
 import { spokenNarration as cleanNarration } from '../lib/narration-text.js';
 import { countScriptWords, DEFAULT_NARRATION_WPM } from '../lib/script-duration.js';
-import { assembleSentenceAudio, encodeMonoWav, shotAtTime } from './audio-timeline.js';
+import { assembleSentenceAudio, encodeMonoWav, estimateNarrationTimeline, prepareImportedVoiceAudio, shotAtTime } from './audio-timeline.js';
+import { decodeImportedVoiceFile } from './voice-file-import.js';
 import { buildNarrationScenes, avoidAdjacentDuplicates } from './narration-scenes.js';
 import { imageMotionRect, motionForShot } from './image-motion.js';
 import { fallbackVideoTitle } from './thumbnail.js';
@@ -401,6 +402,7 @@ function App() {
   const [voiceArchiveSaved, setVoiceArchiveSaved] = useState(false);
   const [voiceAudioUrl, setVoiceAudioUrl] = useState('');
   const voiceAudioRef = useRef(null);
+  const voiceImportInputRef = useRef(null);
   const voiceCache = useRef(new Map());
   const [voiceTimeline, setVoiceTimeline] = useState([]);
   const [voiceProgress, setVoiceProgress] = useState('');
@@ -1963,8 +1965,9 @@ function App() {
   async function generateVoice() {
     if (busy) return;
     const spokenText = cleanNarration(script);
+    const preferNaturalTtsBoundaries = selectedVoiceProvider === 'auto' || selectedVoiceProvider === 'google-translate-free';
     const groups = narrationGroups(spokenText)
-      .flatMap((group) => splitNarrationByCharacterLimit(group, MAX_NARRATION_REQUEST_CHARACTERS));
+      .flatMap((group) => splitNarrationByCharacterLimit(group, MAX_NARRATION_REQUEST_CHARACTERS, { preferNaturalBoundaries: preferNaturalTtsBoundaries }));
     if (!groups.length) return notify('Écrivez la narration avant de générer la voix off.');
     persistActiveProjectSnapshot({ voiceReady: false, voiceValidated: false, voiceArchiveSaved: false });
     const epoch = imageEpoch.current;
@@ -2058,7 +2061,7 @@ function App() {
       if (boundedTracks.some((track) => track.samples.length / track.sampleRate > MAX_NARRATION_SEGMENT_SECONDS)) {
         throw new Error(`Une piste vocale dépasse la limite stricte de ${MAX_NARRATION_SEGMENT_SECONDS} secondes. Relancez la génération.`);
       }
-      let assembled = assembleSentenceAudio(boundedTracks);
+      let assembled = assembleSentenceAudio(boundedTracks, { provider: generationProvider });
       const blob = new Blob([encodeMonoWav(assembled.samples, assembled.sampleRate)], { type: 'audio/wav' });
       let archivedAudio = false;
       if (activeGenerationId.current) {
@@ -2101,6 +2104,73 @@ function App() {
         : `Génération vocale impossible : ${message}`);
     } finally {
       if (audioContext) await audioContext.close();
+      setVoiceProgress('');
+      setBusy(false);
+    }
+  }
+
+  async function importVoiceFile(file) {
+    if (busy || !file) return;
+    if (file.size > 500 * 1024 * 1024) return notify('Fichier trop volumineux (maximum 500 Mo). Convertissez la capture en MP3 ou réduisez sa taille.');
+    let audioContext;
+    setBusy(true, 'Importation de la voix off');
+    setVoiceProgress('Lecture du fichier audio…');
+    try {
+      audioContext = new AudioContext({ sampleRate: 24000 });
+      const decoded = await decodeImportedVoiceFile(file, audioContext, { onProgress: setVoiceProgress });
+      const monoSamples = new Float32Array(decoded.length);
+      for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
+        const channelSamples = decoded.getChannelData(channel);
+        for (let index = 0; index < monoSamples.length; index++) monoSamples[index] += channelSamples[index] / decoded.numberOfChannels;
+      }
+      const samples = prepareImportedVoiceAudio(monoSamples, decoded.sampleRate);
+      const duration = samples.length / decoded.sampleRate;
+      const spokenText = cleanNarration(script);
+      const timeline = estimateNarrationTimeline(narrationGroups(spokenText), duration);
+      const blob = new Blob([encodeMonoWav(samples, decoded.sampleRate)], { type: 'audio/wav' });
+      let archivedAudio = false;
+      if (activeGenerationId.current) {
+        try {
+          await saveVoiceArchive(activeGenerationId.current, blob);
+          archivedAudio = true;
+        } catch (archiveError) {
+          console.warn('[voice archive]', archiveError);
+        }
+      }
+      imageEpoch.current += 1;
+      const animeKey = animeIdentity(anime.title);
+      const previouslyUsedImages = imageUseHistory[animeKey] || [];
+      const generationSeed = previouslyUsedImages.length + generationHistory.filter((item) => animeIdentity(item.anime) === animeKey).length;
+      const nextScenes = buildNarrationScenes(timeline, scenes, anime.title, { excludeImageUrls: previouslyUsedImages, seed: generationSeed, strictNarrationMatch: philosophyMode });
+      const retainedVideoUrls = new Set(nextScenes.map((scene) => scene.videoUrl).filter(Boolean));
+      for (const url of sceneVideoObjectUrls.current) {
+        if (!retainedVideoUrls.has(url)) {
+          URL.revokeObjectURL(url);
+          sceneVideoObjectUrls.current.delete(url);
+        }
+      }
+      setVoiceAudioUrl(URL.createObjectURL(blob));
+      setVoiceTimeline(timeline);
+      setVoicedScript(spokenText);
+      setScenes(nextScenes);
+      setVoiceValidated(false);
+      setImagesValidated(false);
+      setImageSearchDone(false);
+      setVideoUrl('');
+      setVideoTitle('');
+      setThumbnailImages([]);
+      setGeneratedVoiceProfile(requiredVoiceProfile);
+      setVoiceReady(true);
+      setVoiceArchiveSaved(archivedAudio);
+      setVoicePlaying(false);
+      setVoicePaused(false);
+      setVoicePosition(0);
+      setWizardStep('voice');
+      notify(`Voix importée et préparée · ${Math.round(duration)} s. Les scènes sont réparties approximativement selon le script; vérifiez leur synchronisation.`);
+    } catch (error) {
+      notify(`Import de la voix impossible : ${error.message || 'format audio non pris en charge.'}`);
+    } finally {
+      if (audioContext && audioContext.state !== 'closed') await audioContext.close().catch(() => {});
       setVoiceProgress('');
       setBusy(false);
     }
@@ -3344,7 +3414,7 @@ function App() {
           <h2>Préparer et lisser la voix off</h2>
           {!scriptReady && <p className="step-note">Générez d’abord le script à l’étape 1.</p>}
           <div className="voice-settings-panel">
-          <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={selectedVoiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{voiceProviderOptions.map((option) => { const groqVoice = option.id.startsWith('groq-orpheus-') ? option.id.split('-').at(-1) : ''; const femaleGroqVoice = ['autumn', 'diana', 'hannah'].includes(groqVoice); const elevenLabsVoice = option.id.startsWith('elevenlabs:'); const masculineElevenLabs = ['male', 'masculine'].includes(option.elevenLabsGender); const disabled = (groqVoice && (!providers.groq || (philosophyMode && femaleGroqVoice))) || (elevenLabsVoice && (!providers.elevenlabs || (philosophyMode && !masculineElevenLabs))); const suffix = groqVoice && !providers.groq ? ' · clé GROQ_API_KEY requise' : philosophyMode && femaleGroqVoice ? ' · indisponible en philosophie' : elevenLabsVoice && !providers.elevenlabs ? ' · clé API ElevenLabs à configurer' : elevenLabsVoice && philosophyMode && !masculineElevenLabs ? ' · voix masculine requise en philosophie' : ''; return <option value={option.id} key={option.id} disabled={Boolean(disabled)}>{option.label}{suffix}</option>; })}</select></label>{elevenLabsVoicesLoading && <p className="step-note" role="status">Chargement des voix ElevenLabs…</p>}{elevenLabsVoicesError && <p className="step-note" role="status">{elevenLabsVoicesError}</p>}{!providers.elevenlabs && <p className="step-note">Ajoutez ELEVENLABS_API_KEY dans les secrets de production Cloudflare pour charger les voix de votre compte.</p>}<p className="step-note">Cloudflare Aura-2 est toujours verrouillé sur Orion. En mode automatique, le moteur choisi au premier segment reste le même pour toute la narration; aucun changement de voix ne survient en cours de génération. Google TTS ne permet pas de régler le timbre.</p><button className="voice-action voice-regenerate-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button>{voiceReady && <div className="voice-player" aria-label="Lecteur de la voix off"><button type="button" className="voice-control" onClick={toggleVoicePlayback} aria-label={voicePlaying ? 'Mettre en pause la voix off' : voicePaused ? 'Reprendre la voix off' : 'Lire la voix off'}><Icon name={voicePlaying ? 'pause' : 'play'} size={17}/></button><input type="range" min="0" max={voiceDuration || voiceTimeline.at(-1)?.end || 1} step="0.01" value={Math.min(voicePosition, voiceDuration || voiceTimeline.at(-1)?.end || 1)} onChange={(event) => { const next = Number(event.target.value); setVoicePosition(next); if (voiceAudioRef.current) voiceAudioRef.current.currentTime = next; }} aria-label="Position de lecture de la voix off"/><span className="voice-timeline-time">{formatTimeCode(voicePosition)} / {formatTimeCode(voiceDuration || voiceTimeline.at(-1)?.end || 0)}</span><span className="voice-word-count">Anglais · {wordCount} mots</span></div>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onLoadedMetadata={(event) => setVoiceDuration(Number(event.currentTarget.duration) || 0)} onTimeUpdate={(event) => setVoicePosition(Number(event.currentTarget.currentTime) || 0)} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); setVoicePosition(0); if (voiceAudioRef.current) voiceAudioRef.current.currentTime = 0; }} preload="auto" /></div></div>
+          <div className="voice-card"><label className="voice-provider-picker" htmlFor="voice-provider"><span>Modèle vocal</span><select id="voice-provider" value={selectedVoiceProvider} disabled={busy || renderingVideo} onChange={(event) => { setVoiceProvider(event.target.value); editScript(script); }} aria-label="Choisir le modèle vocal">{voiceProviderOptions.map((option) => { const groqVoice = option.id.startsWith('groq-orpheus-') ? option.id.split('-').at(-1) : ''; const femaleGroqVoice = ['autumn', 'diana', 'hannah'].includes(groqVoice); const elevenLabsVoice = option.id.startsWith('elevenlabs:'); const masculineElevenLabs = ['male', 'masculine'].includes(option.elevenLabsGender); const disabled = (groqVoice && (!providers.groq || (philosophyMode && femaleGroqVoice))) || (elevenLabsVoice && (!providers.elevenlabs || (philosophyMode && !masculineElevenLabs))); const suffix = groqVoice && !providers.groq ? ' · clé GROQ_API_KEY requise' : philosophyMode && femaleGroqVoice ? ' · indisponible en philosophie' : elevenLabsVoice && !providers.elevenlabs ? ' · clé API ElevenLabs à configurer' : elevenLabsVoice && philosophyMode && !masculineElevenLabs ? ' · voix masculine requise en philosophie' : ''; return <option value={option.id} key={option.id} disabled={Boolean(disabled)}>{option.label}{suffix}</option>; })}</select></label>{elevenLabsVoicesLoading && <p className="step-note" role="status">Chargement des voix ElevenLabs…</p>}{elevenLabsVoicesError && <p className="step-note" role="status">{elevenLabsVoicesError}</p>}{!providers.elevenlabs && <p className="step-note">Ajoutez ELEVENLABS_API_KEY dans les secrets de production Cloudflare pour charger les voix de votre compte.</p>}<p className="step-note">Cloudflare Aura-2 est toujours verrouillé sur Orion. En mode automatique, le moteur choisi au premier segment reste le même pour toute la narration; aucun changement de voix ne survient en cours de génération. Google TTS ne permet pas de régler le timbre.</p><div className="voice-import-row"><button className="voice-action voice-regenerate-action" onClick={generateVoice} disabled={busy || !scriptReady}>{busy ? (voiceProgress || 'Génération…') : voiceReady ? 'Régénérer la voix off' : 'Générer la voix off'}</button><button type="button" className="secondary-action voice-import-action" onClick={() => voiceImportInputRef.current?.click()} disabled={busy || renderingVideo || !scriptReady}>Importer un fichier voix off</button><input ref={voiceImportInputRef} className="voice-import-input" type="file" accept="audio/*,video/mp4,video/quicktime,video/webm,.mp3,.wav,.m4a,.aac,.ogg,.mp4,.mov,.m4v,.webm" aria-label="Importer un fichier de voix off" onChange={(event) => { const input = event.currentTarget; const file = input.files?.[0]; input.value = ''; if (file) void importVoiceFile(file); }}/></div>{busy && voiceProgress && <p className="step-note voice-import-progress" role="status">{voiceProgress}</p>}<p className="step-note voice-import-note">Importez un MP3, WAV ou M4A, ou une capture vidéo MP4, MOV ou WebM avec le son. Import et nettoyage locaux : silences de début/fin raccourcis, volume égalisé; le bruit de fond n’est pas supprimé et l’alignement des scènes est estimé selon le script. En rendu serveur, seule la piste audio traitée est transmise; le rendu local reste dans le navigateur. Si la capture ne peut pas être lue, convertissez-la en MP3.</p>{voiceReady && <div className="voice-player" aria-label="Lecteur de la voix off"><button type="button" className="voice-control" onClick={toggleVoicePlayback} aria-label={voicePlaying ? 'Mettre en pause la voix off' : voicePaused ? 'Reprendre la voix off' : 'Lire la voix off'}><Icon name={voicePlaying ? 'pause' : 'play'} size={17}/></button><input type="range" min="0" max={voiceDuration || voiceTimeline.at(-1)?.end || 1} step="0.01" value={Math.min(voicePosition, voiceDuration || voiceTimeline.at(-1)?.end || 1)} onChange={(event) => { const next = Number(event.target.value); setVoicePosition(next); if (voiceAudioRef.current) voiceAudioRef.current.currentTime = next; }} aria-label="Position de lecture de la voix off"/><span className="voice-timeline-time">{formatTimeCode(voicePosition)} / {formatTimeCode(voiceDuration || voiceTimeline.at(-1)?.end || 0)}</span><span className="voice-word-count">Anglais · {wordCount} mots</span></div>}<audio ref={voiceAudioRef} src={voiceAudioUrl} onLoadedMetadata={(event) => setVoiceDuration(Number(event.currentTarget.duration) || 0)} onTimeUpdate={(event) => setVoicePosition(Number(event.currentTarget.currentTime) || 0)} onEnded={() => { setVoicePlaying(false); setVoicePaused(false); setVoicePosition(0); if (voiceAudioRef.current) voiceAudioRef.current.currentTime = 0; }} preload="auto" /></div></div>
           {voiceReady && <button className="main-action" onClick={validateVoice} disabled={busy}>Valider la voix et continuer <Icon name="arrow"/></button>}
         </section>}
         {voiceValidated && <section id="production-step-visuals" className={`wizard-step ${wizardStep === 'visuals' ? 'step-current' : ''}`}>

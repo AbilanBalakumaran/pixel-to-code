@@ -1,4 +1,5 @@
 import { spokenNarration as cleanNarration } from '../../lib/narration-text.js';
+import { splitNarrationByCharacterLimit } from '../../lib/narration.js';
 import { CLOUDFLARE_AURA_SPEAKER, PHILOSOPHY_GEMINI_VOICE, PHILOSOPHY_VOICE_PROFILE, PHILOSOPHY_VOICE_STYLE, WARM_ENGLISH_VOICE_STYLE, resolveVoiceProfile } from '../../lib/philosophy-mode.js';
 import { findOrbitLikeVoice } from './elevenlabs-voices.js';
 import { json } from './_lib.js';
@@ -127,25 +128,8 @@ async function generateElevenLabs(text, env, profile, voiceId) {
   return audioResponse(new Uint8Array(await response.arrayBuffer()), contentType, provider, profile, voiceId);
 }
 
-function splitFreeTtsText(text, maxLength = 180) {
-  const words = text.split(/\s+/u).filter(Boolean);
-  const chunks = [];
-  let current = '';
-  for (const word of words) {
-    const next = current ? `${current} ${word}` : word;
-    if (current && next.length > maxLength) {
-      chunks.push(current);
-      current = word;
-    } else {
-      current = next;
-    }
-  }
-  if (current) chunks.push(current);
-  return chunks.length ? chunks : [text];
-}
-
 async function generateFreeGoogle(text, profile) {
-  const chunks = splitFreeTtsText(text);
+  const chunks = splitNarrationByCharacterLimit(text, 180, { preferNaturalBoundaries: true });
   const audioParts = await Promise.all(chunks.map(async (chunk) => {
     const endpoint = new URL('https://translate.google.com/translate_tts');
     endpoint.searchParams.set('ie', 'UTF-8');

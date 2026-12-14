@@ -165,3 +165,12 @@ test('default TTS chunks stay within the safe provider request character limit',
   assert.ok(pieces.length > 1);
   assert.ok(pieces.every((piece) => piece.length <= MAX_NARRATION_REQUEST_CHARACTERS));
 });
+
+test('character-limited narration prefers a nearby sentence boundary without changing words', () => {
+  const source = `${'A complete thought is spoken clearly. '.repeat(5)}${'A final explanation continues naturally. '.repeat(3)}`;
+  const pieces = splitNarrationByCharacterLimit(source, 90, { preferNaturalBoundaries: true });
+  assert.ok(pieces.length > 1);
+  assert.ok(pieces.every((piece) => piece.length <= 90));
+  assert.match(pieces[0], /[.!?]$/u);
+  assert.deepEqual(pieces.join(' ').match(/[\p{L}\p{N}]+/gu), source.match(/[\p{L}\p{N}]+/gu));
+});
