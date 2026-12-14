@@ -19,10 +19,11 @@ export function applyOpeningVariant(script, openingVariants, selectedIndex) {
   const text = String(script || '').trim();
   const variants = normalizeOpeningVariants(openingVariants);
   const replacement = variants[Number(selectedIndex)];
-  const original = variants[0];
-  if (!text || !replacement || !original) return text;
-  if (replacement === original || !isOpeningVariantSelected(text, variants, 0)) return text;
-  const flexiblePrefix = original.split(/\s+/u).map((word) => word.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('\\s+');
+  const currentIndex = variants.findIndex((_variant, index) => isOpeningVariantSelected(text, variants, index));
+  const currentOpening = variants[currentIndex];
+  if (!text || !replacement || !currentOpening) return text;
+  if (replacement === currentOpening) return text;
+  const flexiblePrefix = currentOpening.split(/\s+/u).map((word) => word.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('\\s+');
   return text.replace(new RegExp(`^${flexiblePrefix}`, 'u'), () => replacement).trim();
 }
 

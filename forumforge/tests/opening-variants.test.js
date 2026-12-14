@@ -21,6 +21,13 @@ test('applying another opening preserves every character after the original open
   assert.equal(changed, `${variants[3]}${bodyAndEnding}`);
 });
 
+test('a second selection can replace the variant that is already active', () => {
+  const bodyAndEnding = '\n\nThe body stays here.\n\nToday, take one step.';
+  const firstChoice = applyOpeningVariant(`${variants[0]}${bodyAndEnding}`, variants, 1);
+  const secondChoice = applyOpeningVariant(firstChoice, variants, 4);
+  assert.equal(secondChoice, `${variants[4]}${bodyAndEnding}`);
+});
+
 test('opening selection handles narration that separates sentences with paragraph breaks', () => {
   const script = `${variants[0]}\n\nThe body continues.\n\nToday, take one step.`;
   assert.equal(isOpeningVariantSelected(script, variants, 0), true);
