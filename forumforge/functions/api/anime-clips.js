@@ -1,4 +1,4 @@
-import { isChillSakugabooruClip } from '../../src/sakugabooru-clips.js';
+import { isChillSakugabooruClip, sceneSearchTags } from '../../src/sakugabooru-clips.js';
 
 const API_BASE = 'https://www.sakugabooru.com';
 const USER_AGENT = 'ForumForge/0.2 (+https://forumforge.pages.dev)';
@@ -214,6 +214,47 @@ export async function searchMixedAnimeClips(fetchImpl = fetch, { exhaustive = fa
   };
 }
 
+export async function searchSceneAnimeClips(scene = {}, fetchImpl = fetch, { refresh = false } = {}) {
+  const sceneTags = sceneSearchTags(scene).filter(safeTag).slice(0, 6);
+  if (!sceneTags.length) {
+    return { status: 400, body: { error: 'Le texte de cette phase ne contient pas encore de sujet visuel identifiable. Ajoutez une description plus précise.' } };
+  }
+
+  const order = refresh ? 'order:random' : 'order:score';
+  const searches = await Promise.allSettled(sceneTags.map(async (tag) => {
+    const tags = `${tag} ${UPSTREAM_EXCLUSIONS.map((excluded) => `-${excluded}`).join(' ')} ${order}`;
+    const posts = await api('/post.json', { tags, limit: 100, page: 1 }, fetchImpl);
+    return { tag, posts: Array.isArray(posts) ? posts : [] };
+  }));
+  const successfulSearches = searches.filter((result) => result.status === 'fulfilled').map((result) => result.value);
+  if (!successfulSearches.length) throw searches.find((result) => result.status === 'rejected')?.reason || new Error('Aucune recherche Sakugabooru adaptée à cette phase n’a abouti.');
+
+  const seenIds = new Set();
+  const clips = [];
+  for (const { tag: searchTag, posts } of successfulSearches) {
+    for (const post of posts) {
+      const id = String(post?.id ?? '');
+      if (!id || seenIds.has(id) || !usablePost(post) || !isChillSakugabooruClip({ tags: post.tags })) continue;
+      seenIds.add(id);
+      clips.push({ ...toClip(post), searchTag });
+    }
+  }
+  clips.sort((left, right) => right.score - left.score || left.id.localeCompare(right.id));
+  clips.splice(MAX_CLIPS);
+  return {
+    status: 200,
+    body: {
+      mode: 'scene',
+      sceneTags,
+      total: clips.length,
+      source: 'Sakugabooru',
+      searchTags: successfulSearches.map(({ tag }) => tag),
+      rightsNotice: 'La licence de réutilisation n’est pas vérifiée par Sakugabooru ni par ForumForge. Vérifiez la source avant chaque utilisation.',
+      clips,
+    },
+  };
+}
+
 export async function searchThumbnailClips(fetchImpl = fetch, { refresh = false } = {}) {
   const order = refresh ? 'order:random' : 'order:score';
   const pages = await Promise.all(EXTENDED_RESULT_PAGES.map((page) => api('/post.json', { tags: order, limit: 100, page }, fetchImpl)));
@@ -245,13 +286,21 @@ export async function onRequestGet({ request }) {
   const url = new URL(request.url);
   try {
     const mode = url.searchParams.get('mode');
+    let scene = {};
+    if (mode === 'scene') {
+      try { scene = JSON.parse(url.searchParams.get('scene') || '{}'); }
+      catch { return json({ error: 'Les données de texte de la phase sont invalides.' }, 400); }
+      if (!scene || typeof scene !== 'object' || Array.isArray(scene)) return json({ error: 'Les données de texte de la phase sont invalides.' }, 400);
+    }
     const result = mode === 'thumbnail'
       ? await searchThumbnailClips(fetch, { refresh: Boolean(url.searchParams.get('refresh')) })
+      : mode === 'scene'
+        ? await searchSceneAnimeClips(scene, fetch, { refresh: Boolean(url.searchParams.get('refresh')) })
       : mode === 'mixed'
         ? await searchMixedAnimeClips(fetch, { exhaustive: url.searchParams.get('all') === '1', refresh: Boolean(url.searchParams.get('refresh')) })
         : await searchAnimeClips(url.searchParams.get('anime'));
     const response = json(result.body, result.status);
-    if (mode === 'thumbnail' && url.searchParams.has('refresh')) response.headers.set('Cache-Control', 'no-store');
+    if (['thumbnail', 'scene'].includes(mode) && url.searchParams.has('refresh')) response.headers.set('Cache-Control', 'no-store');
     return response;
   } catch (error) {
     console.error('[anime-clips]', String(error?.message || error).slice(0, 220));

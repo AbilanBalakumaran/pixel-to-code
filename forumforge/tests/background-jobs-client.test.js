@@ -50,8 +50,9 @@ test('source analysis uses the configured free provider chain when the backgroun
   assert.equal(result.result.provider, 'openrouter');
 });
 
-test('rush searches bypass the exhausted background-task counter through the direct Sakugabooru API', async () => {
+test('phase-specific rush searches preserve their text when bypassing the exhausted background-task counter', async () => {
   const calls = [];
+  const scene = JSON.stringify({ narration: 'La pluie tombe sur la ville.', title: 'Une rue sous la pluie' });
   const result = await withFetch(async (url, options) => {
     calls.push({ url: String(url), options });
     if (url === '/api/background-jobs') return Response.json({ error: quotaMessage }, { status: 429 });
@@ -59,12 +60,13 @@ test('rush searches bypass the exhausted background-task counter through the dir
     assert.equal(options.cache, 'no-store');
     return Response.json({ source: 'Sakugabooru', clips: [{ id: '42' }] });
   }, () => runBackgroundRushSearchWithQuotaFallback(
-    { mode: 'mixed', all: '1', refresh: '1' },
-    { scope: 'generation-1', mode: 'mixed' },
+    { mode: 'scene', scene, refresh: '2' },
+    { scope: 'generation-1', mode: 'scene' },
   ));
 
   assert.equal(calls.length, 2);
-  assert.match(calls[1].url, /mode=mixed.*all=1.*refresh=1/);
+  assert.match(calls[1].url, /mode=scene.*refresh=2/);
+  assert.equal(new URL(`https://forumforge.test${calls[1].url}`).searchParams.get('scene'), scene);
   assert.equal(result.job, null);
   assert.equal(result.usedDirectFallback, true);
   assert.equal(result.usedFreeFallback, false);

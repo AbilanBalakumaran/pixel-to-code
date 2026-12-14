@@ -71,6 +71,24 @@ test('job creation stores a queued task and recovery token before any runner dis
   assert.ok(bucket.values.has(backgroundInputKey(created.jobId)));
 });
 
+test('rush job validation preserves the scene text used for personalized Sakugabooru searches', async () => {
+  const bucket = fakeBucket();
+  const scene = JSON.stringify({ id: 4, title: 'Rue sous la pluie', narration: 'La pluie tombe sur la ville.' });
+  const response = await createJob({
+    request: new Request('https://forumforge.pages.dev/api/background-jobs', {
+      method: 'POST',
+      headers: { Origin: 'https://forumforge.pages.dev', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'rush-search', payload: { query: { mode: 'scene', refresh: '4', scene } } }),
+    }),
+    env: { RENDER_BUCKET: bucket },
+  });
+  assert.equal(response.status, 201);
+  const { jobId } = await response.json();
+  const input = await (await bucket.get(backgroundInputKey(jobId))).json();
+  assert.equal(input.payload.query.mode, 'scene');
+  assert.equal(input.payload.query.scene, scene);
+});
+
 test('job creation rejects cross-origin browser submissions', async () => {
   const response = await createJob({
     request: new Request('https://forumforge.pages.dev/api/background-jobs', {

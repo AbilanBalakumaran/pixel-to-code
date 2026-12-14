@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateUniqueSakugabooruSuggestions, firstSakugabooruSuggestionAssignments, stableSakugabooruClipOrder, uniqueSakugabooruClipOptions } from '../src/sakugabooru-clips.js';
+import { allocateUniqueSakugabooruSuggestions, firstSakugabooruSuggestionAssignments, rankSakugabooruClips, sceneSearchTags, stableSakugabooruClipOrder, uniqueSakugabooruClipOptions } from '../src/sakugabooru-clips.js';
 import { readSakugabooruSnapshot, saveSakugabooruSnapshot, sakugabooruSnapshotKey } from '../src/sakugabooru-search-storage.js';
 
 test('search snapshots restore the same catalog and proposals for a generation without replacing them with empty state', () => {
@@ -104,4 +104,24 @@ test('each phase receives three eligible clips when the catalog has enough, prio
 
   assert.equal(suggestions['1'].length, 3);
   assert.equal(suggestions['1'][0].id, 'school');
+});
+
+test('scene text produces visual search tags and strict suggestions omit unrelated defaults', () => {
+  const scene = { id: 2, narration: 'La pluie tombe sur la ville pendant que les rues se vident.' };
+  const tags = sceneSearchTags(scene);
+  assert.ok(tags.includes('rain'));
+  assert.ok(tags.includes('cityscape'));
+
+  const ranked = rankSakugabooruClips([
+    { id: 'rainy-city', tags: ['rain', 'cityscape', 'background_animation'], durationSeconds: 12, score: 1 },
+    { id: 'generic-talk', tags: ['character_acting', 'dialogue'], durationSeconds: 12, score: 9999 },
+  ], scene, { limit: 3, requireSceneMatch: true });
+  assert.deepEqual(ranked.map((candidate) => candidate.id), ['rainy-city']);
+  assert.ok(ranked[0].visualRelevance >= 2);
+
+  const allocated = allocateUniqueSakugabooruSuggestions([scene], [
+    { id: 'rainy-city', tags: ['rain', 'cityscape', 'background_animation'], durationSeconds: 12 },
+    { id: 'generic-talk', tags: ['character_acting', 'dialogue'], durationSeconds: 12 },
+  ], { limit: 3, requireSceneMatch: true });
+  assert.deepEqual(allocated['2'].map((candidate) => candidate.id), ['rainy-city']);
 });

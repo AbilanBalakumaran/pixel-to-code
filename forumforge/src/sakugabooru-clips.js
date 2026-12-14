@@ -18,8 +18,38 @@ export function stableSakugabooruClipOrder(clip = {}) {
 }
 
 const SCENE_THEMES = [
-  { words: /\b(sport|sports|football|soccer|basketball|volleyball|baseball|tennis|match|team|teamwork|athlete|athletic|sportif|sportive|équipe|entraînement|entrainement|joueur|joueuse|terrain|course)\b/u, tags: ['sports', 'soccer', 'football', 'basketball', 'volleyball', 'baseball', 'tennis', 'swimming', 'track_and_field', 'athletics', 'sports_anime'] },
+  { words: /\b(sport|sports|football|soccer|basketball|volleyball|baseball|tennis|match|team|teamwork|athlete|athletic|sportif|sportive|equipe|entraînement|entrainement|joueur|joueuse|terrain|course)\b/u, tags: ['sports', 'soccer', 'football', 'basketball', 'volleyball', 'baseball', 'tennis', 'swimming', 'track_and_field', 'athletics', 'sports_anime'] },
   { words: /\b(school|schoollife|school[- ]life|classroom|student|students|teacher|lesson|homework|campus|école|ecole|scolaire|lycée|lycee|collège|college|classe|classes|élève|eleve|élèves|eleves|étudiant|etudiant|étudiants|etudiants|professeur|professeurs|devoirs|cours)\b/u, tags: ['school', 'school_life', 'student', 'students', 'classroom', 'school_uniform', 'school_rooftop', 'desk', 'teacher'] },
+];
+
+const SCENE_VISUAL_RULES = [
+  { words: /\b(football|soccer|foot|footballer|footballeur|footballeuse)\b/u, tags: ['soccer', 'football'] },
+  { words: /\b(basketball|basket|basketeur|basketballeur)\b/u, tags: ['basketball'] },
+  { words: /\b(volleyball|volley)\b/u, tags: ['volleyball'] },
+  { words: /\b(baseball|base-ball)\b/u, tags: ['baseball'] },
+  { words: /\b(tennis)\b/u, tags: ['tennis'] },
+  { words: /\b(sport|sports|athlete|athletic|sportif|sportive|equipe|team|match|entraînement|entrainement|joueur|joueuse|terrain)\b/u, tags: ['sports', 'sports_anime'] },
+  { words: /\b(classroom|class|school|student|teacher|lesson|homework|campus|école|ecole|scolaire|lycée|lycee|collège|college|classe|élève|eleve|étudiant|etudiant|professeur|devoirs|cours)\b/u, tags: ['school_life', 'school', 'classroom'] },
+  { words: /\b(rain|rainy|pluie|pluvieux|averse|storm|tempête|tempete)\b/u, tags: ['rain', 'umbrella', 'weather'] },
+  { words: /\b(snow|snowfall|snowing|neige|neiger|neigeux|hiver|winter)\b/u, tags: ['snow', 'snowfall', 'winter'] },
+  { words: /\b(ocean|sea|beach|waves?|river|lake|water|mer|océan|plage|vague|vagues|rivière|riviere|lac|eau|marin)\b/u, tags: ['ocean', 'sea', 'water', 'waves', 'beach', 'river'] },
+  { words: /\b(city|cityscape|urban|street|town|ville|urbain|urbaine|rue|quartier|immeuble|bâtiment|batiment)\b/u, tags: ['cityscape', 'city', 'street', 'urban'] },
+  { words: /\b(night|nighttime|dark|darkness|nocturne|nuit|sombre|obscurité|obscurite)\b/u, tags: ['night', 'night_sky'] },
+  { words: /\b(sunset|sunrise|dawn|coucher de soleil|lever de soleil|crépuscule|crepuscule|aube)\b/u, tags: ['sunset', 'sunrise', 'sky'] },
+  { words: /\b(forest|tree|trees|flower|flowers|garden|park|nature|forêt|foret|arbre|arbres|fleur|fleurs|jardin|parc)\b/u, tags: ['nature', 'forest', 'trees', 'flowers', 'landscape'] },
+  { words: /\b(food|eat|eating|meal|cook|cooking|drink|drinking|repas|manger|mange|mangent|cuisine|cuisiner|boire|boit|nourriture|plat)\b/u, tags: ['food', 'eating', 'cooking', 'drinking'] },
+  { words: /\b(dance|dancing|dancer|danse|danser|danseur|danseuse)\b/u, tags: ['dancing', 'dance'] },
+  { words: /\b(music|musician|sing|singing|song|instrument|musique|musicien|musicienne|chanter|chanson)\b/u, tags: ['music', 'singing', 'musical_instrument'] },
+  { words: /\b(animal|animals|cat|cats|dog|dogs|bird|birds|horse|fox|pet|animaux|chat|chats|chien|chiens|oiseau|oiseaux|cheval|renard)\b/u, tags: ['animals', 'cat', 'dog', 'bird'] },
+  { words: /\b(train|railway|station|metro|subway|bus|car|vehicle|voyage|gare|métro|metro|voiture|véhicule|vehicule|transport)\b/u, tags: ['train', 'railway', 'station', 'vehicle'] },
+  { words: /\b(walk|walking|walks|stroll|marche|marcher|marcheur|promenade|se promène|se promene)\b/u, tags: ['walking', 'walk_cycle'] },
+  { words: /\b(sit|sitting|seat|assis|assise|s'asseoir|s’assoit|assied)\b/u, tags: ['sitting', 'sitting_on_floor'] },
+  { words: /\b(sleep|sleeping|dream|rest|dormir|dort|sommeil|rêve|reve|se reposer|repos)\b/u, tags: ['sleeping', 'resting', 'dream'] },
+  { words: /\b(read|reading|book|write|writing|letter|phone|telephone|téléphone|lire|lecture|livre|écrire|ecrire|lettre|appel)\b/u, tags: ['reading', 'book', 'writing', 'phone'] },
+  { words: /\b(talk|talking|speak|speaking|conversation|discuss|discussion|argue|argument|debate|dialogue|parler|parle|parlent|débat|debat|échange|echange)\b/u, tags: ['dialogue', 'character_acting'] },
+  { words: /\b(cry|crying|tear|tears|sad|grief|pleure|pleurer|larmes?|triste|chagrin|pleurs)\b/u, tags: ['crying', 'sad'] },
+  { words: /\b(smile|smiling|laugh|laughing|happy|joy|sourire|sourit|rire|rit|heureux|heureuse|joie)\b/u, tags: ['smiling', 'laughing'] },
+  { words: /\b(character|person|people|boy|girl|man|woman|friend|friends|ami|amie|amis|amies|personnage|personnages|garçon|garcon|fille|homme|femme)\b/u, tags: ['character_acting', 'portrait'] },
 ];
 
 const CHILL_CATEGORIES = [
@@ -55,6 +85,15 @@ export function sceneThemeTags(scene = {}) {
   return SCENE_THEMES.filter((theme) => theme.words.test(text)).flatMap((theme) => theme.tags);
 }
 
+export function sceneSearchTags(scene = {}) {
+  const text = normalizeText(`${scene.title || ''} ${scene.description || ''} ${scene.narration || ''} ${scene.tag || ''}`);
+  const found = new Set();
+  for (const rule of SCENE_VISUAL_RULES) {
+    if (rule.words.test(text)) for (const tag of rule.tags) found.add(tag);
+  }
+  return [...found];
+}
+
 export function isChillSakugabooruClip(clip = {}) {
   const tags = new Set(clipTags(clip));
   return [...tags].some((tag) => INTENSE_TAGS.has(tag)) === false
@@ -87,12 +126,13 @@ function durationPreference(clip, scene) {
   return difference <= tolerance ? difference / tolerance : 2 + difference / Math.max(target, 1);
 }
 
-export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], limit = 3, allowNearDuplicates = false, allowUnmeasuredDuration = false } = {}) {
+export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], limit = 3, allowNearDuplicates = false, allowUnmeasuredDuration = false, requireSceneMatch = false } = {}) {
   const excluded = new Set(excludeIds.map(String));
   const seenIds = new Set();
   const wanted = new Set(sceneActionTags(scene).filter((tag) => CHILL_TAGS.has(tag)));
   const themeTags = new Set(sceneThemeTags(scene));
-  const candidates = clips.filter((clip) => {
+  const visualTags = new Set(sceneSearchTags(scene));
+  let candidates = clips.filter((clip) => {
     const id = String(clip?.id ?? '');
     const duration = Number(clip?.durationSeconds);
     if (!id || excluded.has(id) || seenIds.has(id) || !isChillSakugabooruClip(clip)) return false;
@@ -108,9 +148,12 @@ export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], 
       matchedTags: tags.filter((tag) => wanted.has(tag) || themeTags.has(tag)),
       relevance: tags.filter((tag) => wanted.has(tag)).length,
       themeRelevance,
+      visualRelevance: tags.filter((tag) => visualTags.has(tag)).length,
       durationPreference: durationPreference(clip, scene),
     };
   });
+  const textMatches = candidates.filter((candidate) => candidate.visualRelevance > 0 || candidate.themeRelevance > 0);
+  if (requireSceneMatch && textMatches.length) candidates = textMatches;
 
   const requested = Number.isFinite(Number(limit)) ? Math.max(0, Math.floor(Number(limit))) : candidates.length;
   const selected = [];
@@ -121,11 +164,12 @@ export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], 
       const category = unusedCategories[0];
       const similarity = selected.reduce((maximum, previous) => Math.max(maximum, chillTagSimilarity(candidate.clip, previous)), 0);
       return { candidate, category, similarity };
-    }).filter((entry) => entry.category && entry.similarity <= MAX_TAG_SIMILARITY)
-      .sort((a, b) => b.candidate.themeRelevance - a.candidate.themeRelevance
+      }).filter((entry) => entry.category && entry.similarity <= MAX_TAG_SIMILARITY)
+      .sort((a, b) => b.candidate.visualRelevance - a.candidate.visualRelevance
+        || b.candidate.themeRelevance - a.candidate.themeRelevance
+        || b.candidate.relevance - a.candidate.relevance
         || a.candidate.durationPreference - b.candidate.durationPreference
         || (Number(a.candidate.clip.randomOrder) || 0) - (Number(b.candidate.clip.randomOrder) || 0)
-        || b.candidate.relevance - a.candidate.relevance
         || a.similarity - b.similarity
         || (Number(b.candidate.clip.score) || 0) - (Number(a.candidate.clip.score) || 0)
         || String(a.candidate.clip.id).localeCompare(String(b.candidate.clip.id)));
@@ -135,11 +179,12 @@ export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], 
     const fallback = ranked.length ? ranked : candidates.map((candidate) => {
       const similarity = selected.reduce((maximum, previous) => Math.max(maximum, chillTagSimilarity(candidate.clip, previous)), 0);
       return { candidate, category: candidate.options[0], similarity };
-    }).filter((entry) => entry.category && (allowNearDuplicates || entry.similarity <= MAX_TAG_SIMILARITY))
-      .sort((a, b) => b.candidate.themeRelevance - a.candidate.themeRelevance
+      }).filter((entry) => entry.category && (allowNearDuplicates || entry.similarity <= MAX_TAG_SIMILARITY))
+      .sort((a, b) => b.candidate.visualRelevance - a.candidate.visualRelevance
+        || b.candidate.themeRelevance - a.candidate.themeRelevance
+        || b.candidate.relevance - a.candidate.relevance
         || a.candidate.durationPreference - b.candidate.durationPreference
         || (Number(a.candidate.clip.randomOrder) || 0) - (Number(b.candidate.clip.randomOrder) || 0)
-        || b.candidate.relevance - a.candidate.relevance
         || a.similarity - b.similarity
         || (Number(b.candidate.clip.score) || 0) - (Number(a.candidate.clip.score) || 0)
         || String(a.candidate.clip.id).localeCompare(String(b.candidate.clip.id)));
@@ -151,6 +196,7 @@ export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], 
       matchedTags: next.candidate.matchedTags,
       relevance: next.candidate.relevance,
       themeRelevance: next.candidate.themeRelevance,
+      visualRelevance: next.candidate.visualRelevance,
       category: next.category.label,
     });
     candidates.splice(candidates.indexOf(next.candidate), 1);
@@ -158,7 +204,7 @@ export function rankSakugabooruClips(clips = [], scene = {}, { excludeIds = [], 
   return selected;
 }
 
-export function allocateUniqueSakugabooruSuggestions(scenes = [], clips = [], { excludeIds = [], excludedByScene = {}, limit = 3, allowUnmeasuredDuration = false } = {}) {
+export function allocateUniqueSakugabooruSuggestions(scenes = [], clips = [], { excludeIds = [], excludedByScene = {}, limit = 3, allowUnmeasuredDuration = false, requireSceneMatch = false } = {}) {
   const blocked = new Set(excludeIds.map(String));
   const allocations = Object.fromEntries(scenes.map((scene) => [String(scene.id), []]));
   const orderedScenes = [...scenes];
@@ -167,7 +213,7 @@ export function allocateUniqueSakugabooruSuggestions(scenes = [], clips = [], { 
     const rotatedIds = (excludedByScene[String(scene.id)] || []).map(String);
     return {
       scene,
-      candidates: rankSakugabooruClips(clips, scene, { excludeIds: [...blocked, ...rotatedIds], limit: rankLimit, allowNearDuplicates: true, allowUnmeasuredDuration }),
+      candidates: rankSakugabooruClips(clips, scene, { excludeIds: [...blocked, ...rotatedIds], limit: rankLimit, allowNearDuplicates: true, allowUnmeasuredDuration, requireSceneMatch }),
     };
   });
   const rounds = Number.isFinite(Number(limit)) ? Math.max(0, Math.floor(Number(limit))) : 3;

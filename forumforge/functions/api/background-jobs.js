@@ -9,7 +9,7 @@ import {
 
 const DAILY_JOB_LIMIT = 20;
 const JOB_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
-const ALLOWED_SEARCH_KEYS = new Set(['mode', 'anime', 'all', 'refresh']);
+const ALLOWED_SEARCH_KEYS = new Set(['mode', 'anime', 'all', 'refresh', 'scene']);
 
 function validatePayload(kind, payload) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Les données de la tâche sont invalides.');
@@ -42,9 +42,15 @@ function validatePayload(kind, payload) {
     const cleanQuery = {};
     for (const [key, value] of Object.entries(query)) {
       if (!ALLOWED_SEARCH_KEYS.has(key) || !['string', 'number'].includes(typeof value)) throw new Error('Les paramètres de recherche sont invalides.');
-      cleanQuery[key] = String(value).slice(0, 200);
+      cleanQuery[key] = String(value).slice(0, key === 'scene' ? 2000 : 200);
     }
-    if (cleanQuery.mode !== 'mixed' && !cleanQuery.anime) throw new Error('Un anime ou le mode multi-anime est requis.');
+    if (cleanQuery.mode === 'scene') {
+      let scene;
+      try { scene = JSON.parse(cleanQuery.scene || '{}'); } catch { throw new Error('Le texte de la phase est invalide.'); }
+      if (!scene || typeof scene !== 'object' || Array.isArray(scene)) throw new Error('Le texte de la phase est invalide.');
+    } else if (cleanQuery.mode !== 'mixed' && !cleanQuery.anime) {
+      throw new Error('Un anime ou le mode multi-anime est requis.');
+    }
     return { query: cleanQuery };
   }
   throw new Error('Type de tâche en arrière-plan non reconnu.');

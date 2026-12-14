@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { onRequestGet, searchAnimeClips, searchMixedAnimeClips, searchThumbnailClips } from '../functions/api/anime-clips.js';
+import { onRequestGet, searchAnimeClips, searchMixedAnimeClips, searchSceneAnimeClips, searchThumbnailClips } from '../functions/api/anime-clips.js';
 import { allocateUniqueSakugabooruSuggestions, isChillSakugabooruClip, rankSakugabooruClips, sakugabooruMediaProxyUrl, sceneActionTags } from '../src/sakugabooru-clips.js';
 
 const post = (overrides = {}) => ({
@@ -77,6 +77,22 @@ test('exhaustive phase refresh requests a fresh randomized catalogue', async () 
   assert.ok(calls.every((call) => call.url.searchParams.get('tags').endsWith('order:random')));
 });
 
+test('phase-specific search requests tags derived from its French narration and excludes generic/action results', async () => {
+  const { fetchImpl, calls } = mockFetch([
+    post({ id: 38, tags: 'animated character_acting rain cityscape background_animation' }),
+    post({ id: 39, tags: 'animated character_acting fighting' }),
+  ]);
+  const result = await searchSceneAnimeClips({ narration: 'La pluie tombe sur la ville.' }, fetchImpl, { refresh: true });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.mode, 'scene');
+  assert.ok(result.body.sceneTags.includes('rain'));
+  assert.ok(result.body.sceneTags.includes('cityscape'));
+  assert.ok(calls.length <= 6 && calls.length > 0);
+  assert.ok(calls.every((call) => call.url.searchParams.get('tags').endsWith('order:random')));
+  assert.ok(calls.some((call) => call.url.searchParams.get('tags').startsWith('rain ')));
+  assert.deepEqual(result.body.clips.map((candidate) => candidate.id), ['38']);
+});
+
 test('thumbnail catalogue search includes safe action clips outside the calm phase-search filter', async () => {
   const actionClip = post({ id: 77, tags: 'one_piece animated fighting portrait close_up' });
   const { fetchImpl, calls } = mockFetch([actionClip]);
@@ -104,6 +120,16 @@ test('mixed mode is available through the anime-clips route without an anime par
   assert.equal(response.status, 200);
   assert.equal(body.mode, 'mixed');
   assert.equal(body.anime, 'Anime mixte');
+});
+
+test('scene mode accepts phase text and disables caching for refreshed personalized searches', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json([post({ id: 48, tags: 'animated rain background_animation' })]));
+  const scene = encodeURIComponent(JSON.stringify({ narration: 'La pluie tombe en ville.' }));
+  const response = await onRequestGet({ request: new Request(`https://forumforge.test/api/anime-clips?mode=scene&refresh=2&scene=${scene}`) });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.mode, 'scene');
+  assert.equal(response.headers.get('cache-control'), 'no-store');
 });
 
 test('thumbnail mode is available through the anime-clips route without an anime parameter', async (t) => {
@@ -181,7 +207,7 @@ test('scene ranking prefers measured source clips whose duration is closest to t
   const scene = { narration: 'A character watches the ocean.', seconds: 12 };
   const ranked = rankSakugabooruClips([
     { ...clip(41, 'character_acting dialogue'), durationSeconds: 15, randomOrder: 0 },
-    { ...clip(42, 'background_animation wind'), durationSeconds: 12.2, randomOrder: 0.9 },
+    { ...clip(42, 'background_animation wind ocean'), durationSeconds: 12.2, randomOrder: 0.9 },
     { ...clip(43, 'food eating'), durationSeconds: 9.9, randomOrder: 0.1 },
   ], scene, { limit: 3 });
   assert.equal(ranked[0].id, '42');
@@ -205,24 +231,24 @@ test('sport and school narration prioritize matching anime-theme tags', () => {
   const sports = rankSakugabooruClips([
     clip(80, 'character_acting dialogue'),
     clip(81, 'sports soccer character_acting'),
-  ], { narration: 'L’équipe prépare son match de football.' });
+  ], { narration: 'L’équipe prépare son match de football.' }, { requireSceneMatch: true });
   assert.deepEqual(sports.map(({ id }) => id), ['81']);
   assert.ok(sceneActionTags({ narration: 'Match de sport.' }).length >= 0);
 
   const school = rankSakugabooruClips([
     clip(82, 'character_acting dialogue'),
     clip(83, 'school_life classroom character_acting'),
-  ], { narration: 'Les élèves arrivent dans leur salle de classe.' });
+  ], { narration: 'Les élèves arrivent dans leur salle de classe.' }, { requireSceneMatch: true });
   assert.deepEqual(school.map(({ id }) => id), ['83']);
 });
 
-test('random order changes the default choice even when another clip has a higher score', () => {
+test('text relevance beats random order when choosing the default clip', () => {
   const scene = { narration: 'Luffy parle face à l’océan.' };
   const ranked = rankSakugabooruClips([
     { ...clip(31, 'character_acting dialogue', 9999), randomOrder: 0.9 },
     { ...clip(32, 'background_animation wind', 1), randomOrder: 0.1 },
   ], scene, { limit: 1 });
-  assert.equal(ranked[0].id, '32');
+  assert.equal(ranked[0].id, '31');
 });
 
 test('ranking omits a near-duplicate rather than forcing three similar suggestions', () => {
