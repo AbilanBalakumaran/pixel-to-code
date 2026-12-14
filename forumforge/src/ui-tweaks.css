@@ -894,10 +894,7 @@ body,
 .voice-import-row{display:flex;flex:1 1 100%;flex-wrap:wrap;gap:10px;align-items:stretch}.voice-import-row>.voice-action,.voice-import-row>.voice-import-action{flex:1 1 220px;min-height:42px}.voice-import-input{display:none}.voice-import-note{flex:1 1 100%;margin:0}.voice-import-progress{flex:1 1 100%;margin:0}
 @media(max-width:600px){.voice-settings-panel .voice-import-row{display:grid;grid-template-columns:minmax(0,1fr);width:100%}.voice-settings-panel .voice-import-row>button{box-sizing:border-box;width:100%;max-width:100%;min-width:0}.voice-settings-panel .voice-import-note,.voice-settings-panel .voice-import-progress{overflow-wrap:anywhere}}
 
-/* Copy the approved script without selecting or changing its editor contents. */
+/* Position the copy action while keeping the shared secondary-button appearance. */
 .script-copy-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px}
 .script-copy-hint{color:var(--muted);font-size:11px;line-height:1.4}
-.script-copy-button{min-height:38px;padding:0 14px;border:1px solid var(--line-hi);background:transparent;color:var(--yellow);font-size:11px;white-space:nowrap}
-.script-copy-button:hover:not(:disabled){background:var(--yellow);color:#000}
-.script-copy-button:disabled{opacity:.5;cursor:not-allowed}
-@media(max-width:800px){.script-copy-row{align-items:stretch;flex-direction:column}.script-copy-button{justify-content:center}}
+@media(max-width:800px){.script-copy-row{align-items:stretch;flex-direction:column}.script-copy-row>.secondary-action{width:100%;justify-content:center}}
