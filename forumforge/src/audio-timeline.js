@@ -47,6 +47,67 @@ export function prepareImportedVoiceAudio(samples, sampleRate) {
   return normalizeVoiceLevel(trimSentenceAudio(samples, sampleRate), 3);
 }
 
+export function downmixAndResampleAudioBufferInto(audioBuffer, targetSampleRate, output, destinationOffset = 0) {
+  const sourceSampleRate = Number(audioBuffer?.sampleRate);
+  const channelCount = Number(audioBuffer?.numberOfChannels);
+  const frameCount = Number(audioBuffer?.length);
+  if (!sourceSampleRate || !channelCount || !frameCount || !targetSampleRate || !output) {
+    throw new Error('Piste audio importée invalide.');
+  }
+  const sourceChannels = Array.from({ length: channelCount }, (_, channel) => audioBuffer.getChannelData(channel));
+  const outputFrameCount = Math.ceil(frameCount * targetSampleRate / sourceSampleRate);
+  if (destinationOffset < 0 || destinationOffset + outputFrameCount > output.length) {
+    throw new Error('Le buffer audio de destination est trop court.');
+  }
+  if (sourceSampleRate === targetSampleRate && channelCount === 1) {
+    output.set(sourceChannels[0], destinationOffset);
+    return outputFrameCount;
+  }
+
+  const sourceFramesPerOutputFrame = sourceSampleRate / targetSampleRate;
+  if (Number.isInteger(sourceFramesPerOutputFrame) && sourceFramesPerOutputFrame >= 1) {
+    for (let outputIndex = 0; outputIndex < outputFrameCount; outputIndex++) {
+      const sourceStart = outputIndex * sourceFramesPerOutputFrame;
+      const sourceEnd = Math.min(frameCount, sourceStart + sourceFramesPerOutputFrame);
+      let sum = 0;
+      for (let sourceIndex = sourceStart; sourceIndex < sourceEnd; sourceIndex++) {
+        for (const channel of sourceChannels) sum += channel[sourceIndex];
+      }
+      output[destinationOffset + outputIndex] = sum / ((sourceEnd - sourceStart) * channelCount);
+    }
+    return outputFrameCount;
+  }
+
+  for (let outputIndex = 0; outputIndex < outputFrameCount; outputIndex++) {
+    const intervalStart = outputIndex * sourceFramesPerOutputFrame;
+    const intervalEnd = Math.min(frameCount, (outputIndex + 1) * sourceFramesPerOutputFrame);
+    const firstSourceIndex = Math.floor(intervalStart);
+    const lastSourceIndex = Math.ceil(intervalEnd);
+    let weightedSum = 0;
+    let totalWeight = 0;
+    for (let sourceIndex = firstSourceIndex; sourceIndex < lastSourceIndex; sourceIndex++) {
+      const weight = Math.min(intervalEnd, sourceIndex + 1) - Math.max(intervalStart, sourceIndex);
+      if (weight <= 0) continue;
+      let frameSum = 0;
+      for (const channel of sourceChannels) frameSum += channel[sourceIndex];
+      weightedSum += (frameSum / channelCount) * weight;
+      totalWeight += weight;
+    }
+    output[destinationOffset + outputIndex] = totalWeight ? weightedSum / totalWeight : 0;
+  }
+  return outputFrameCount;
+}
+
+export function downmixAndResampleAudioBuffer(audioBuffer, targetSampleRate = 24_000) {
+  const sourceSampleRate = Number(audioBuffer?.sampleRate);
+  const frameCount = Number(audioBuffer?.length);
+  if (!sourceSampleRate || !frameCount || !targetSampleRate) throw new Error('Piste audio importée invalide.');
+  if (sourceSampleRate === targetSampleRate && audioBuffer.numberOfChannels === 1) return audioBuffer.getChannelData(0);
+  const output = new Float32Array(Math.ceil(frameCount * targetSampleRate / sourceSampleRate));
+  downmixAndResampleAudioBufferInto(audioBuffer, targetSampleRate, output);
+  return output;
+}
+
 export function estimateNarrationTimeline(groups, duration) {
   const narration = (groups || []).map((text) => String(text || '').trim()).filter(Boolean);
   const totalDuration = Number(duration);

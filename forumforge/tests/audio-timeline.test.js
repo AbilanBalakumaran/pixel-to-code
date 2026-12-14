@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assembleSentenceAudio, encodeMonoWav, estimateNarrationTimeline, prepareImportedVoiceAudio, shotAtTime, trimSentenceAudio } from '../src/audio-timeline.js';
+import { assembleSentenceAudio, downmixAndResampleAudioBuffer, encodeMonoWav, estimateNarrationTimeline, prepareImportedVoiceAudio, shotAtTime, trimSentenceAudio } from '../src/audio-timeline.js';
 
 const track = (text, seconds) => ({ text, sampleRate: 1000, samples: new Float32Array(seconds * 1000).fill(0.1) });
 
@@ -70,6 +70,40 @@ test('Google fallback levels quiet phrases without exceeding the peak ceiling', 
   const other = assembleSentenceAudio([quiet], { provider: 'gemini' });
   assert.ok(Math.abs(google.samples[60]) > Math.abs(other.samples[60]));
   assert.ok(Math.max(...google.samples) <= 0.94);
+});
+
+test('downmixes stereo 48 kHz directly to mono 24 kHz and preserves existing mono buffers', () => {
+  const decoded = {
+    sampleRate: 48000,
+    numberOfChannels: 2,
+    length: 4,
+    getChannelData: (channel) => [new Float32Array([0.2, 0.4, 0.6, 0.8]), new Float32Array([0.4, 0.6, 0.8, 1])][channel],
+  };
+  const mono = downmixAndResampleAudioBuffer(decoded, 24000);
+  assert.equal(mono.length, 2);
+  assert.ok(Math.abs(mono[0] - 0.4) < 1e-6);
+  assert.ok(Math.abs(mono[1] - 0.8) < 1e-6);
+
+  const existingMono = new Float32Array([0.1, 0.2]);
+  const unchanged = downmixAndResampleAudioBuffer({
+    sampleRate: 24000,
+    numberOfChannels: 1,
+    length: existingMono.length,
+    getChannelData: () => existingMono,
+  }, 24000);
+  assert.equal(unchanged, existingMono);
+});
+
+test('fractional downsampling preserves a constant signal and exact duration', () => {
+  const source = new Float32Array(441).fill(0.35);
+  const output = downmixAndResampleAudioBuffer({
+    sampleRate: 44100,
+    numberOfChannels: 1,
+    length: source.length,
+    getChannelData: () => source,
+  }, 24000);
+  assert.equal(output.length, 240);
+  assert.ok(output.every((sample) => Math.abs(sample - 0.35) < 1e-6));
 });
 
 test('imported voice trims edge silence and gently raises a quiet recording', () => {

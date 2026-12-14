@@ -56,6 +56,29 @@ test('reports clearly when a video has no audio track', async () => {
   }), /Aucune piste audio n’a été trouvée/u);
 });
 
+test('assembles stereo high-rate video audio as a mono 24 kHz track', () => {
+  const stereo = makeAudioBuffer([
+    new Float32Array([0.2, 0.4, 0.6, 0.8]),
+    new Float32Array([0.4, 0.6, 0.8, 1]),
+  ], 48000);
+  let output;
+  const audioContext = {
+    createBuffer: (channels, length, sampleRate) => {
+      output = makeAudioBuffer(Array.from({ length: channels }, () => new Float32Array(length)), sampleRate);
+      return output;
+    },
+  };
+  const result = combineDecodedAudioChunks([
+    { buffer: stereo, timestamp: 0, duration: stereo.length / stereo.sampleRate },
+  ], audioContext);
+  assert.equal(result, output);
+  assert.equal(result.sampleRate, 24000);
+  assert.equal(result.numberOfChannels, 1);
+  assert.equal(result.length, 2);
+  assert.ok(Math.abs(result.getChannelData(0)[0] - 0.4) < 1e-6);
+  assert.ok(Math.abs(result.getChannelData(0)[1] - 0.8) < 1e-6);
+});
+
 test('combines locally decoded audio chunks in timestamp order and preserves gaps', () => {
   const first = makeAudioBuffer([new Float32Array([0.1, 0.2, 0.3, 0.4])], 1000);
   const second = makeAudioBuffer([new Float32Array([0.7, 0.8])], 1000);

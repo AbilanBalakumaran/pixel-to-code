@@ -17,7 +17,7 @@ import { MAX_NARRATION_REQUEST_CHARACTERS, MAX_NARRATION_SEGMENT_SECONDS, narrat
 import { synthesizeBoundedNarration } from '../lib/bounded-narration-audio.js';
 import { spokenNarration as cleanNarration } from '../lib/narration-text.js';
 import { countScriptWords, DEFAULT_NARRATION_WPM } from '../lib/script-duration.js';
-import { assembleSentenceAudio, encodeMonoWav, estimateNarrationTimeline, prepareImportedVoiceAudio, shotAtTime } from './audio-timeline.js';
+import { assembleSentenceAudio, downmixAndResampleAudioBuffer, encodeMonoWav, estimateNarrationTimeline, prepareImportedVoiceAudio, shotAtTime } from './audio-timeline.js';
 import { decodeImportedVoiceFile } from './voice-file-import.js';
 import { buildNarrationScenes, avoidAdjacentDuplicates } from './narration-scenes.js';
 import { imageMotionRect, motionForShot } from './image-motion.js';
@@ -2118,23 +2118,26 @@ function App() {
 
   async function importVoiceFile(file) {
     if (busy || !file) return;
-    if (file.size > 500 * 1024 * 1024) return notify('Fichier trop volumineux (maximum 500 Mo). Convertissez la capture en MP3 ou réduisez sa taille.');
+    if (file.size > 500 * 1024 * 1024) return notify('Fichier trop volumineux (maximum 500 Mo). Choisissez une capture plus courte ou moins volumineuse.');
     let audioContext;
     setBusy(true, 'Importation de la voix off');
     setVoiceProgress('Lecture du fichier audio…');
     try {
       audioContext = new AudioContext({ sampleRate: 24000 });
       const decoded = await decodeImportedVoiceFile(file, audioContext, { onProgress: setVoiceProgress });
-      const monoSamples = new Float32Array(decoded.length);
-      for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
-        const channelSamples = decoded.getChannelData(channel);
-        for (let index = 0; index < monoSamples.length; index++) monoSamples[index] += channelSamples[index] / decoded.numberOfChannels;
-      }
-      const samples = prepareImportedVoiceAudio(monoSamples, decoded.sampleRate);
-      const duration = samples.length / decoded.sampleRate;
+      const sampleRate = Math.min(24000, decoded.sampleRate);
+      setVoiceProgress('Optimisation audio en mono…');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const monoSamples = downmixAndResampleAudioBuffer(decoded, sampleRate);
+      setVoiceProgress('Nettoyage et équilibrage de la voix…');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const samples = prepareImportedVoiceAudio(monoSamples, sampleRate);
+      const duration = samples.length / sampleRate;
       const spokenText = cleanNarration(script);
       const timeline = estimateNarrationTimeline(narrationGroups(spokenText), duration);
-      const blob = new Blob([encodeMonoWav(samples, decoded.sampleRate)], { type: 'audio/wav' });
+      setVoiceProgress('Préparation de la piste audio…');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const blob = new Blob([encodeMonoWav(samples, sampleRate)], { type: 'audio/wav' });
       let archivedAudio = false;
       if (activeGenerationId.current) {
         try {

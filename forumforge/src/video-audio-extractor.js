@@ -1,33 +1,76 @@
-export function combineDecodedAudioChunks(chunks, audioContext) {
-  if (!chunks.length) throw new Error('Aucune piste audio n’a pu être décodée dans la capture vidéo.');
+import { downmixAndResampleAudioBufferInto } from './audio-timeline.js';
 
-  const sampleRate = chunks[0].buffer.sampleRate;
-  const channelCount = chunks[0].buffer.numberOfChannels;
+function createAudioAccumulator(audioContext, targetSampleRate = 24_000, expectedDuration = null) {
+  let sourceSampleRate = 0;
+  let outputSampleRate = 0;
+  let firstTimestamp = 0;
+  let finalFrame = 0;
+  let samples = null;
+
+  function ensureCapacity(requiredFrames) {
+    if (requiredFrames <= samples.length) return;
+    const capacity = Math.max(requiredFrames, samples.length * 2);
+    const expanded = new Float32Array(capacity);
+    expanded.set(samples);
+    samples = expanded;
+  }
+
+  function append(chunk) {
+    if (!chunk?.buffer?.length) return;
+    const buffer = chunk.buffer;
+    const timestamp = Number(chunk.timestamp);
+    if (!Number.isFinite(timestamp)) throw new Error('Horodatage audio illisible dans la capture vidéo.');
+
+    if (!samples) {
+      sourceSampleRate = Number(buffer.sampleRate);
+      if (!sourceSampleRate) throw new Error('Fréquence audio illisible dans la capture vidéo.');
+      outputSampleRate = Math.min(sourceSampleRate, targetSampleRate);
+      firstTimestamp = timestamp;
+      const expectedFrames = Number.isFinite(expectedDuration) && expectedDuration > 0
+        ? Math.ceil(expectedDuration * outputSampleRate)
+        : Math.ceil(buffer.length * outputSampleRate / sourceSampleRate) * 8;
+      samples = new Float32Array(Math.max(1, expectedFrames));
+    }
+    if (buffer.sampleRate !== sourceSampleRate) throw new Error('Les blocs audio extraits ont des formats incompatibles.');
+
+    if (timestamp < firstTimestamp) {
+      const prependFrames = Math.round((firstTimestamp - timestamp) * outputSampleRate);
+      const expanded = new Float32Array(samples.length + prependFrames);
+      expanded.set(samples, prependFrames);
+      samples = expanded;
+      finalFrame += prependFrames;
+      firstTimestamp = timestamp;
+    }
+
+    const destinationOffset = Math.max(0, Math.round((timestamp - firstTimestamp) * outputSampleRate));
+    const outputFrames = Math.ceil(buffer.length * outputSampleRate / sourceSampleRate);
+    ensureCapacity(destinationOffset + outputFrames);
+    const writtenFrames = downmixAndResampleAudioBufferInto(buffer, outputSampleRate, samples, destinationOffset);
+    finalFrame = Math.max(finalFrame, destinationOffset + writtenFrames);
+  }
+
+  function finish() {
+    if (!samples || finalFrame < 1) throw new Error('Aucune piste audio n’a pu être décodée dans la capture vidéo.');
+    const output = audioContext.createBuffer(1, finalFrame, outputSampleRate);
+    output.getChannelData(0).set(samples.subarray(0, finalFrame));
+    samples = null;
+    return output;
+  }
+
+  return { append, finish };
+}
+
+export function combineDecodedAudioChunks(chunks, audioContext, targetSampleRate = 24_000) {
+  if (!chunks.length) throw new Error('Aucune piste audio n’a pu être décodée dans la capture vidéo.');
   let firstTimestamp = Infinity;
   let finalTimestamp = -Infinity;
   for (const chunk of chunks) {
-    if (chunk.buffer.sampleRate !== sampleRate || chunk.buffer.numberOfChannels !== channelCount) {
-      throw new Error('Les blocs audio extraits ont des formats incompatibles.');
-    }
     firstTimestamp = Math.min(firstTimestamp, chunk.timestamp);
-    finalTimestamp = Math.max(finalTimestamp, chunk.timestamp + chunk.buffer.length / sampleRate);
+    finalTimestamp = Math.max(finalTimestamp, chunk.timestamp + chunk.buffer.length / chunk.buffer.sampleRate);
   }
-
-  const frameCount = Math.ceil((finalTimestamp - firstTimestamp) * sampleRate);
-  if (!Number.isFinite(frameCount) || frameCount < 1) throw new Error('La durée de la piste audio est illisible.');
-
-  const output = audioContext.createBuffer(channelCount, frameCount, sampleRate);
-  for (const chunk of chunks) {
-    const sourceOffset = Math.max(0, Math.round((firstTimestamp - chunk.timestamp) * sampleRate));
-    const destinationOffset = Math.max(0, Math.round((chunk.timestamp - firstTimestamp) * sampleRate));
-    for (let channel = 0; channel < channelCount; channel++) {
-      const source = chunk.buffer.getChannelData(channel).subarray(sourceOffset);
-      const destination = output.getChannelData(channel);
-      const availableFrames = Math.max(0, Math.min(source.length, destination.length - destinationOffset));
-      if (availableFrames) destination.set(source.subarray(0, availableFrames), destinationOffset);
-    }
-  }
-  return output;
+  const accumulator = createAudioAccumulator(audioContext, targetSampleRate, finalTimestamp - firstTimestamp);
+  for (const chunk of chunks) accumulator.append(chunk);
+  return accumulator.finish();
 }
 
 export async function extractVideoAudioLocally(file, audioContext, { onProgress = () => {} } = {}) {
@@ -46,12 +89,14 @@ export async function extractVideoAudioLocally(file, audioContext, { onProgress 
     const totalDuration = await audioTrack.getDurationFromMetadata().catch(() => null);
     const startTimestamp = await audioTrack.getFirstTimestampOrNull().catch(() => null);
     const sink = new AudioBufferSink(audioTrack);
-    const chunks = [];
+    const accumulator = createAudioAccumulator(audioContext, 24_000, totalDuration);
     let decodedUntil = 0;
+    let hasDecodedAudio = false;
 
     for await (const chunk of sink.buffers(startTimestamp ?? undefined, totalDuration ?? undefined)) {
       if (!chunk?.buffer?.length) continue;
-      chunks.push(chunk);
+      accumulator.append(chunk);
+      hasDecodedAudio = true;
       decodedUntil = Math.max(decodedUntil, chunk.timestamp + chunk.duration);
       const percent = Number.isFinite(totalDuration) && totalDuration > 0
         ? Math.max(0, Math.min(100, Math.floor((decodedUntil / totalDuration) * 100)))
@@ -61,9 +106,9 @@ export async function extractVideoAudioLocally(file, audioContext, { onProgress 
         : `Extraction audio locale de la capture vidéo · ${percent} %`);
     }
 
-    onProgress('Assemblage de la piste audio extraite…');
-    const output = combineDecodedAudioChunks(chunks, audioContext);
-    chunks.length = 0;
+    if (!hasDecodedAudio) throw new Error('Aucune piste audio n’a pu être décodée dans la capture vidéo.');
+    onProgress('Finalisation de la piste audio…');
+    const output = accumulator.finish();
     onProgress('Piste audio extraite · préparation de la voix off…');
     return output;
   } finally {
