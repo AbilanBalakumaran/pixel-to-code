@@ -48,16 +48,23 @@ function makeRequest(body) {
   });
 }
 
-test('free fallback tries OpenRouter before Requesty when both free keys are configured', async () => {
+test('free fallback uses OpenRouter Responses API before Requesty', async () => {
   const sequence = [];
   const response = await withFetch(async (url, options) => {
     sequence.push('openrouter');
-    assert.equal(String(url), 'https://openrouter.ai/api/v1/chat/completions');
+    assert.equal(String(url), 'https://openrouter.ai/api/v1/responses');
+    assert.equal(options.method, 'POST');
     assert.equal(options.headers.Authorization, 'Bearer test-openrouter-key');
     const payload = JSON.parse(options.body);
     assert.equal(payload.model, 'openrouter/free');
-    assert.deepEqual(payload.response_format, { type: 'json_object' });
-    return Response.json({ choices: [{ message: { content: JSON.stringify(generatedAnalysis) } }] });
+    assert.equal(typeof payload.instructions, 'string');
+    assert.match(payload.input, /Write about resilience/);
+    assert.equal(payload.max_output_tokens, 8192);
+    assert.equal(payload.response_format, undefined);
+    return Response.json({
+      model: 'google/gemma-4-31b-it:free',
+      output: [{ content: [{ type: 'output_text', text: JSON.stringify(generatedAnalysis) }] }],
+    });
   }, () => onRequestPost({
     request: makeRequest({ fallbackMode: 'free', contentMode: 'general', prompt: 'Write about resilience.', durationSeconds: 20 }),
     env: {
@@ -79,9 +86,56 @@ test('free fallback tries OpenRouter before Requesty when both free keys are con
   assert.equal(response.status, 200);
   const result = await response.json();
   assert.equal(result.provider, 'openrouter');
-  assert.equal(result.model, 'openrouter/free');
+  assert.equal(result.model, 'google/gemma-4-31b-it:free');
   assert.equal(result.modelFallback, true);
   assert.equal(result.analysis.script.replace(/\s+/g, ' ').trim(), generatedScript);
+});
+
+test('Groq free fallback uses gpt-oss-20b and structured JSON', async () => {
+  const response = await withFetch(async (url, options) => {
+    assert.equal(String(url), 'https://api.groq.com/openai/v1/chat/completions');
+    assert.equal(options.headers.Authorization, 'Bearer test-groq-key');
+    const payload = JSON.parse(options.body);
+    assert.equal(payload.model, 'openai/gpt-oss-20b');
+    assert.equal(payload.max_tokens, 4096);
+    assert.deepEqual(payload.response_format, { type: 'json_object' });
+    return Response.json({
+      model: 'openai/gpt-oss-20b',
+      choices: [{ message: { content: JSON.stringify(generatedAnalysis) } }],
+    });
+  }, () => onRequestPost({
+    request: makeRequest({ fallbackMode: 'free', contentMode: 'general', prompt: 'Write about resilience.', durationSeconds: 20 }),
+    env: {
+      GEMINI_API_KEY: '',
+      GROQ_API_KEY: 'test-groq-key',
+      OPENAI_API_KEY: 'must-not-be-used-in-free-mode',
+      OPENROUTER_API_KEY: '',
+      REQUESTY_API_KEY: '',
+      AI: null,
+    },
+  }));
+
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.provider, 'groq');
+  assert.equal(result.model, 'openai/gpt-oss-20b');
+  assert.equal(result.analysis.script.replace(/\s+/g, ' ').trim(), generatedScript);
+});
+
+test('free mode never uses a configured OpenAI key as a paid fallback', async () => {
+  let calls = 0;
+  const response = await withFetch(async () => {
+    calls++;
+    throw new Error('Unexpected provider call.');
+  }, () => onRequestPost({
+    request: makeRequest({ fallbackMode: 'free', contentMode: 'general', prompt: 'Write about resilience.', durationSeconds: 20 }),
+    env: { OPENAI_API_KEY: 'must-not-be-used', GEMINI_API_KEY: '', GROQ_API_KEY: '', OPENROUTER_API_KEY: '', REQUESTY_API_KEY: '', AI: null },
+  }));
+
+  assert.equal(calls, 0);
+  assert.equal(response.status, 503);
+  const result = await response.json();
+  assert.match(result.error, /Aucun fournisseur IA gratuit compatible/);
 });
 
 test('free fallback does not call OpenRouter when its key is not configured', async () => {

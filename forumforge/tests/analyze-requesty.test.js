@@ -45,23 +45,48 @@ function makeRequest(body) {
   });
 }
 
-test('Requesty is the final free fallback after OpenRouter and uses only an explicitly free model ID', async () => {
+test('Requesty discovers accessible zero-price models and skips unavailable or paid models', async () => {
   const sequence = [];
   const response = await withFetch(async (url, options) => {
     const endpoint = String(url);
-    if (endpoint === 'https://openrouter.ai/api/v1/chat/completions') {
+    if (endpoint === 'https://openrouter.ai/api/v1/responses') {
       sequence.push('openrouter');
       assert.equal(JSON.parse(options.body).model, 'openrouter/free');
       return Response.json({ error: { message: 'No free OpenRouter endpoint available.' } }, { status: 503 });
     }
 
-    sequence.push('requesty');
+    if (endpoint === 'https://router.requesty.ai/v1/models') {
+      sequence.push('requesty-catalog');
+      assert.equal(options.method, 'GET');
+      assert.equal(options.headers.Authorization, 'Bearer test-requesty-key');
+      assert.equal(options.body, undefined);
+      return Response.json({
+        data: [
+          { id: 'google/gemma-4-31b-it', api: 'chat', pricing: [{ input_price: 0, output_price: 0 }] },
+          { id: 'nvidia/nemotron-3.5-lightning-30b-a3b', api: 'chat', pricing: [{ input_price: '0', output_price: '0' }] },
+          { id: 'paid/expensive-model', api: 'chat', pricing: [{ input_price: 0.01, output_price: 0.02 }] },
+          { id: 'free/embeddings-only', api: 'embeddings', pricing: [{ input_price: 0, output_price: 0 }] },
+        ],
+      });
+    }
+
     assert.equal(endpoint, 'https://router.requesty.ai/v1/chat/completions');
     assert.equal(options.headers.Authorization, 'Bearer test-requesty-key');
     const payload = JSON.parse(options.body);
-    assert.equal(payload.model, 'nvidia/nemotron-3-super-120b-a12b');
     assert.equal(payload.max_tokens, 8192);
-    return Response.json({ choices: [{ message: { content: JSON.stringify(generatedAnalysis) } }] });
+    if (payload.model === 'google/gemma-4-31b-it') {
+      sequence.push('requesty-gemma');
+      return Response.json({ error: { message: 'The requested model is no longer available.' } }, { status: 404 });
+    }
+    if (payload.model === 'nvidia/nemotron-3.5-lightning-30b-a3b') {
+      sequence.push('requesty-lightning');
+      return Response.json({
+        model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+        choices: [{ message: { content: JSON.stringify(generatedAnalysis) } }],
+      });
+    }
+
+    assert.fail(`Unexpected Requesty model: ${payload.model}`);
   }, () => onRequestPost({
     request: makeRequest({ fallbackMode: 'free', contentMode: 'general', prompt: 'Write about resilience.', durationSeconds: 20 }),
     env: {
@@ -79,11 +104,11 @@ test('Requesty is the final free fallback after OpenRouter and uses only an expl
     },
   }));
 
-  assert.deepEqual(sequence, ['cloudflare-ai', 'openrouter', 'requesty']);
+  assert.deepEqual(sequence, ['cloudflare-ai', 'openrouter', 'requesty-catalog', 'requesty-gemma', 'requesty-lightning']);
   assert.equal(response.status, 200);
   const result = await response.json();
   assert.equal(result.provider, 'requesty');
-  assert.equal(result.model, 'nvidia/nemotron-3-super-120b-a12b');
+  assert.equal(result.model, 'nvidia/nemotron-3.5-lightning-30b-a3b');
   assert.equal(result.modelFallback, true);
   assert.equal(result.analysis.script.replace(/\s+/g, ' ').trim(), generatedScript);
 });

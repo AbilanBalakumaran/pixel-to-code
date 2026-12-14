@@ -272,15 +272,15 @@ test('analysis falls back to Groq after Gemini model failures and returns the ac
     }
     assert.match(target, /api\.groq\.com\/openai\/v1\/chat\/completions/);
     const payload = JSON.parse(options.body);
-    assert.equal(payload.model, 'llama-3.3-70b-versatile');
+    assert.equal(payload.model, 'openai/gpt-oss-20b');
     assert.equal(payload.response_format.type, 'json_object');
-    return Response.json({ choices: [{ message: { content: JSON.stringify({ anime: 'One Piece', angle: 'A source-grounded debate', ideas: [], tensions: [], script: uniqueScript(minimumNarrationWords(45)), suggestedTitle: 'A One Piece Debate' }) } }] });
+    return Response.json({ model: 'openai/gpt-oss-20b', choices: [{ message: { content: JSON.stringify({ anime: 'One Piece', angle: 'A source-grounded debate', ideas: [], tensions: [], script: uniqueScript(minimumNarrationWords(45)), suggestedTitle: 'A One Piece Debate' }) } }] });
   }, () => analyze({ request: request('/api/analyze', { anime: 'One Piece', durationSeconds: 45, sources: [{ title: 'One Piece debate', excerpt: 'A source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key', GROQ_API_KEY: 'groq-test-secret', OPENAI_API_KEY: 'openai-test-secret' } }));
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.mode, 'fallback-ai');
   assert.equal(body.provider, 'groq');
-  assert.equal(body.model, 'llama-3.3-70b-versatile');
+  assert.equal(body.model, 'openai/gpt-oss-20b');
   assert.equal(body.providerFallback, 'groq');
   assert.equal(calls.filter((url) => url.includes('api.groq.com')).length, 1);
   assert.equal(calls.some((url) => url.includes('api.openai.com')), false);
@@ -311,31 +311,35 @@ test('analysis does not retry an unavailable Gemini provider during Groq script 
   assert.ok(countScriptWords(body.analysis.script) >= minimumNarrationWords(45));
 });
 
-test('analysis proceeds from a failed Groq call to OpenAI Responses API', async () => {
+test('analysis proceeds from failed Groq to free Cloudflare AI and never calls OpenAI', async () => {
   const providerCalls = [];
+  const cloudflareCalls = [];
   const response = await withFetch(async (url, options) => {
     const target = String(url);
-    if (target.includes('generativelanguage.googleapis.com')) {
-      return Response.json({ error: { message: 'Gemini temporarily overloaded.' } }, { status: 503 });
-    }
     providerCalls.push(target);
-    if (target.includes('api.groq.com')) {
-      return Response.json({ error: { message: 'Groq temporarily unavailable.' } }, { status: 503 });
-    }
-    assert.equal(target, 'https://api.openai.com/v1/responses');
-    assert.equal(options.headers.Authorization, 'Bearer openai-test-secret');
-    const payload = JSON.parse(options.body);
-    assert.equal(payload.model, 'gpt-6-luna');
-    assert.equal(payload.max_output_tokens, 8192);
-    assert.match(payload.input, /One Piece/);
-    return Response.json({ output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ anime: 'One Piece', angle: 'A source-grounded debate', ideas: [], tensions: [], script: uniqueScript(minimumNarrationWords(45)), suggestedTitle: 'A One Piece Debate' }) }] }] });
-  }, () => analyze({ request: request('/api/analyze', { anime: 'One Piece', durationSeconds: 45, sources: [{ title: 'One Piece debate', excerpt: 'A source excerpt' }] }), env: { GEMINI_API_KEY: 'test-key', GROQ_API_KEY: 'groq-test-secret', OPENAI_API_KEY: 'openai-test-secret' } }));
+    assert.equal(target, 'https://api.groq.com/openai/v1/chat/completions');
+    assert.equal(JSON.parse(options.body).model, 'openai/gpt-oss-20b');
+    return Response.json({ error: { message: 'Groq temporarily unavailable.' } }, { status: 503 });
+  }, () => analyze({
+    request: request('/api/analyze', { anime: 'One Piece', durationSeconds: 45, sources: [{ title: 'One Piece debate', excerpt: 'A source excerpt' }] }),
+    env: {
+      GEMINI_API_KEY: '',
+      GROQ_API_KEY: 'groq-test-secret',
+      OPENAI_API_KEY: 'openai-test-secret',
+      AI: { async run(model, input) {
+        cloudflareCalls.push({ model, input });
+        return { response: JSON.stringify({ anime: 'One Piece', angle: 'A source-grounded debate', ideas: [], tensions: [], script: uniqueScript(minimumNarrationWords(45)), suggestedTitle: 'A One Piece Debate' }) };
+      } },
+    },
+  }));
   const body = await response.json();
   assert.equal(response.status, 200);
-  assert.deepEqual(providerCalls.map((url) => url.includes('api.groq.com') ? 'groq' : 'openai'), ['groq', 'openai']);
-  assert.equal(body.provider, 'openai');
-  assert.equal(body.model, 'gpt-6-luna');
-  assert.equal(body.providerFallback, 'openai');
+  assert.deepEqual(providerCalls, ['https://api.groq.com/openai/v1/chat/completions']);
+  assert.equal(cloudflareCalls.length, 1);
+  assert.equal(cloudflareCalls[0].model, '@cf/meta/llama-3.3-70b-instruct-fp8-fast');
+  assert.equal(body.provider, 'cloudflare-workers-ai');
+  assert.equal(body.model, '@cf/meta/llama-3.3-70b-instruct-fp8-fast');
+  assert.equal(body.providerFallback, 'cloudflare-workers-ai');
   assert.ok(countScriptWords(body.analysis.script) >= minimumNarrationWords(45));
 });
 

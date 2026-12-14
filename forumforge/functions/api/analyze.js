@@ -6,20 +6,32 @@ import { demoAnalysis, geminiGenerate, inferAnimeFromSources, json, normalizeAna
 
 const TEMPORARY_GEMINI_STATUSES = new Set([429, 500, 502, 503, 504]);
 const CLOUDFLARE_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
-const GROQ_TEXT_MODEL = 'llama-3.3-70b-versatile';
-const OPENAI_TEXT_MODEL = 'gpt-6-luna';
+const GROQ_TEXT_MODEL = 'openai/gpt-oss-20b';
 const OPENROUTER_FREE_MODEL = 'openrouter/free';
-const REQUESTY_FREE_MODEL = 'nvidia/nemotron-3-super-120b-a12b';
+const REQUESTY_FREE_MODEL_PREFERENCE = [
+  'google/gemma-4-31b-it',
+  'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'nvidia/nemotron-3-nano-30b-a3b',
+  'nvidia/nemotron-3-ultra-550b-a55b',
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+  'poolside/laguna-m.1',
+  'poolside/laguna-xs.2',
+  'mistral/leanstral-1-5',
+  'nvidia/muse-glimmer-30b',
+  'novita/ling-3.1-flash',
+  'novita/inclusionai/ling-3.0-tiny',
+];
 
-async function requestJsonProvider(url, provider, apiKey, payload) {
+async function requestJsonProvider(url, provider, apiKey, payload, { method = 'POST' } = {}) {
   let response;
   try {
-    response = await fetch(url, {
-      method: 'POST',
+    const options = {
+      method,
       signal: AbortSignal.timeout(30_000),
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
+    };
+    if (payload !== null && payload !== undefined) options.body = JSON.stringify(payload);
+    response = await fetch(url, options);
   } catch (cause) {
     const timedOut = cause?.name === 'TimeoutError' || cause?.name === 'AbortError';
     const safeCause = String(cause?.message || cause).split(apiKey).join('[clé masquée]');
@@ -54,10 +66,18 @@ function openAIResponseText(data) {
     .join('\n');
 }
 
+function isFreeRequestyChatModel(model) {
+  if (!model?.id || model.api !== 'chat') return false;
+  const pricing = Array.isArray(model.pricing) && model.pricing.length ? model.pricing : [model];
+  return pricing.every((tier) => tier?.input_price != null
+    && tier?.output_price != null
+    && Number(tier.input_price) === 0
+    && Number(tier.output_price) === 0);
+}
+
 export async function onRequestPost({ request, env }) {
   const body = await request.json().catch(() => ({}));
   const freeFallbackMode = body.fallbackMode === 'free';
-  const allowOpenAI = !freeFallbackMode;
   if (freeFallbackMode && request.headers.get('Origin') !== new URL(request.url).origin) {
     return json({ error: 'Origine non autorisée pour le repli gratuit.' }, 403);
   }
@@ -79,7 +99,7 @@ export async function onRequestPost({ request, env }) {
   const targetWords = targetWordCount(durationSeconds, DEFAULT_NARRATION_WPM);
   const minimumWords = minimumNarrationWords(durationSeconds);
   const maximumWords = targetWordCount(durationSeconds + 10, DEFAULT_NARRATION_WPM);
-  if (!env.GEMINI_API_KEY && !env.GROQ_API_KEY && !(allowOpenAI && env.OPENAI_API_KEY) && !env.AI?.run && !env.OPENROUTER_API_KEY && !env.REQUESTY_API_KEY) {
+  if (!env.GEMINI_API_KEY && !env.GROQ_API_KEY && !env.AI?.run && !env.OPENROUTER_API_KEY && !env.REQUESTY_API_KEY) {
     if (freeFallbackMode) return json({ error: 'Aucun fournisseur IA gratuit compatible n’est configuré pour cette génération.' }, 503);
     if (isPhilosophy) return json({ error: 'La génération de ce sujet de développement personnel nécessite un fournisseur IA configuré.' }, 503);
     const demoScript = adaptScriptToDuration(demoAnalysis.script, durationSeconds, DEFAULT_NARRATION_WPM);
@@ -156,35 +176,17 @@ export async function onRequestPost({ request, env }) {
             { role: 'system', content: 'You are a careful script-writing assistant. Follow the user request exactly and return only the requested JSON.' },
             { role: 'user', content: requestPrompt },
           ],
-          max_tokens: 8192,
+          max_tokens: 4096,
           temperature: 0.35,
           response_format: { type: 'json_object' },
         });
         const response = responseText(result?.choices?.[0]?.message?.content);
         if (!response.trim()) throw new Error('Groq a renvoyé une réponse vide.');
         activeProvider = 'groq';
-        activeModel = GROQ_TEXT_MODEL;
+        activeModel = result?.model || GROQ_TEXT_MODEL;
         return response;
       } catch (error) {
         unavailableProviders.add('groq');
-        providerErrors.push(error);
-      }
-    }
-    if (allowOpenAI && env.OPENAI_API_KEY && !unavailableProviders.has('openai')) {
-      try {
-        const result = await requestJsonProvider('https://api.openai.com/v1/responses', 'OpenAI', env.OPENAI_API_KEY, {
-          model: OPENAI_TEXT_MODEL,
-          instructions: 'You are a careful script-writing assistant. Follow the user request exactly and return only the requested JSON.',
-          input: requestPrompt,
-          max_output_tokens: 8192,
-        });
-        const response = openAIResponseText(result);
-        if (!response.trim()) throw new Error('OpenAI a renvoyé une réponse vide.');
-        activeProvider = 'openai';
-        activeModel = OPENAI_TEXT_MODEL;
-        return response;
-      } catch (error) {
-        unavailableProviders.add('openai');
         providerErrors.push(error);
       }
     }
@@ -214,20 +216,16 @@ export async function onRequestPost({ request, env }) {
     }
     if (env.OPENROUTER_API_KEY && !unavailableProviders.has('openrouter')) {
       try {
-        const result = await requestJsonProvider('https://openrouter.ai/api/v1/chat/completions', 'OpenRouter', env.OPENROUTER_API_KEY, {
+        const result = await requestJsonProvider('https://openrouter.ai/api/v1/responses', 'OpenRouter', env.OPENROUTER_API_KEY, {
           model: OPENROUTER_FREE_MODEL,
-          messages: [
-            { role: 'system', content: 'You are a careful script-writing assistant. Follow the user request exactly and return only the requested JSON.' },
-            { role: 'user', content: requestPrompt },
-          ],
-          max_tokens: 8192,
-          temperature: 0.35,
-          response_format: { type: 'json_object' },
+          instructions: 'You are a careful script-writing assistant. Follow the user request exactly and return only the requested JSON.',
+          input: requestPrompt,
+          max_output_tokens: 8192,
         });
-        const response = responseText(result?.choices?.[0]?.message?.content);
+        const response = openAIResponseText(result) || responseText(result?.choices?.[0]?.message?.content);
         if (!response.trim()) throw new Error('OpenRouter a renvoyé une réponse vide.');
         activeProvider = 'openrouter';
-        activeModel = OPENROUTER_FREE_MODEL;
+        activeModel = result?.model || OPENROUTER_FREE_MODEL;
         return response;
       } catch (error) {
         unavailableProviders.add('openrouter');
@@ -236,20 +234,41 @@ export async function onRequestPost({ request, env }) {
     }
     if (env.REQUESTY_API_KEY && !unavailableProviders.has('requesty')) {
       try {
-        const result = await requestJsonProvider('https://router.requesty.ai/v1/chat/completions', 'Requesty', env.REQUESTY_API_KEY, {
-          model: REQUESTY_FREE_MODEL,
-          messages: [
-            { role: 'system', content: 'You are a careful script-writing assistant. Follow the user request exactly and return only the requested JSON.' },
-            { role: 'user', content: requestPrompt },
-          ],
-          max_tokens: 8192,
-          temperature: 0.35,
-        });
-        const response = responseText(result?.choices?.[0]?.message?.content);
-        if (!response.trim()) throw new Error('Requesty a renvoyé une réponse vide.');
-        activeProvider = 'requesty';
-        activeModel = REQUESTY_FREE_MODEL;
-        return response;
+        const catalog = await requestJsonProvider('https://router.requesty.ai/v1/models', 'Requesty', env.REQUESTY_API_KEY, null, { method: 'GET' });
+        const catalogModels = Array.isArray(catalog?.data) ? catalog.data.filter(isFreeRequestyChatModel) : [];
+        const availableIds = new Set(catalogModels.map((model) => model.id));
+        const orderedModels = [
+          ...REQUESTY_FREE_MODEL_PREFERENCE.filter((id) => availableIds.has(id)),
+          ...catalogModels.map((model) => model.id).filter((id) => !REQUESTY_FREE_MODEL_PREFERENCE.includes(id)),
+        ].slice(0, 4);
+        if (!orderedModels.length) throw new Error('Requesty ne présente aucun modèle de chat explicitement gratuit et accessible dans son catalogue.');
+
+        const modelFailures = [];
+        for (const model of orderedModels) {
+          try {
+            const result = await requestJsonProvider('https://router.requesty.ai/v1/chat/completions', 'Requesty', env.REQUESTY_API_KEY, {
+              model,
+              messages: [
+                { role: 'system', content: 'You are a careful script-writing assistant. Follow the user request exactly and return only the requested JSON.' },
+                { role: 'user', content: requestPrompt },
+              ],
+              max_tokens: 8192,
+              temperature: 0.35,
+            });
+            const response = responseText(result?.choices?.[0]?.message?.content);
+            if (!response.trim()) throw new Error('Requesty a renvoyé une réponse vide.');
+            activeProvider = 'requesty';
+            activeModel = result?.model || model;
+            return response;
+          } catch (error) {
+            modelFailures.push(error);
+            if (![404, 502, 503].includes(Number(error?.status)) && !/réponse vide/i.test(error?.message || '')) throw error;
+          }
+        }
+        const lastFailure = modelFailures.at(-1);
+        const error = new Error(`Aucun modèle Requesty gratuit accessible n’a répondu : ${modelFailures.map((failure) => failure.message).join(' | ')}`);
+        if (lastFailure?.status) error.status = lastFailure.status;
+        throw error;
       } catch (error) {
         unavailableProviders.add('requesty');
         providerErrors.push(error);
@@ -323,7 +342,7 @@ export async function onRequestPost({ request, env }) {
     const invalidModelJson = error?.code === 'INVALID_MODEL_JSON';
     const status = scriptDurationInvalid ? 422 : timedOut ? 504 : temporarilyUnavailable ? 503 : 502;
     const message = error?.code === 'ALL_AI_PROVIDERS_UNAVAILABLE'
-      ? env.REQUESTY_API_KEY || env.OPENROUTER_API_KEY || env.GROQ_API_KEY || (allowOpenAI && env.OPENAI_API_KEY)
+      ? env.REQUESTY_API_KEY || env.OPENROUTER_API_KEY || env.GROQ_API_KEY
         ? 'Gemini et les fournisseurs de secours configurés sont indisponibles pour le moment. Réessayez dans quelques instants.'
         : 'Gemini et le secours Cloudflare AI sont indisponibles pour le moment. Réessayez dans quelques instants.'
       : timedOut
