@@ -6,7 +6,7 @@ const philosophyProject = { contentMode: 'general', editorialTheme: '' };
 const seriesProject = { contentMode: 'series', editorialTheme: '' };
 
 test('known preset and account voice ids are accepted while invalid defaults fall back to auto', () => {
-  assert.equal(isKnownVoiceProvider('mistral-voxtral'), true);
+  assert.equal(isKnownVoiceProvider('mistral-voxtral'), false);
   assert.equal(isKnownVoiceProvider('elevenlabs:voice_123'), true);
   assert.equal(isKnownVoiceProvider('elevenlabs:bad id'), false);
   assert.equal(isKnownVoiceProvider('groq-orpheus-troy'), true);
@@ -20,7 +20,7 @@ test('known preset and account voice ids are accepted while invalid defaults fal
     assert.equal(normalizeVoiceProviderPreference(provider), 'groq-orpheus-troy');
     assert.equal(resolveVoiceProviderForProject(provider, seriesProject), 'auto');
   }
-  assert.equal(normalizeVoiceProviderPreference('mistral-voxtral', 'gemini'), 'mistral-voxtral');
+  assert.equal(normalizeVoiceProviderPreference('mistral-voxtral', 'gemini'), 'auto');
   assert.equal(normalizeVoiceProviderPreference(undefined, 'gemini'), 'gemini');
   assert.equal(normalizeVoiceProviderPreference('unknown', 'also-unknown'), 'auto');
   assert.equal(normalizeVoiceProviderPreference(undefined, 'google-translate-free'), 'auto');
@@ -34,7 +34,7 @@ test('philosophy projects fall back from incompatible voices and only Groq Troy 
   assert.equal(resolveVoiceProviderForProject('groq-orpheus-diana', seriesProject), 'auto');
   assert.equal(resolveVoiceProviderForProject('groq-orpheus-troy', philosophyProject), 'groq-orpheus-troy');
   assert.equal(resolveVoiceProviderForProject('groq-orpheus-troy', seriesProject), 'groq-orpheus-troy');
-  assert.equal(resolveVoiceProviderForProject('mistral-voxtral', philosophyProject), 'mistral-voxtral');
+  assert.equal(resolveVoiceProviderForProject('mistral-voxtral', philosophyProject), 'auto');
 });
 
 test('philosophy projects require a known masculine ElevenLabs voice', () => {

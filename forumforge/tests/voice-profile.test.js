@@ -335,17 +335,13 @@ test('auto falls back to Groq Orpheus Troy after Gemini and Aura-2 fail in philo
   assertPhilosophyHeaders(response, 'groq-orpheus-troy', 'troy');
 });
 
-test('auto tries the Orbit-like masculine ElevenLabs voice after Gemini, Voxtral, Aura-2 and Groq but before Google', async () => {
+test('auto tries the Orbit-like masculine ElevenLabs voice after Gemini, Aura-2 and Groq but before Google', async () => {
   const order = [];
   const response = await withFetch(async (url, options) => {
     const endpoint = new URL(url);
     if (endpoint.hostname === 'generativelanguage.googleapis.com') {
       order.push('gemini');
       return Response.json({ error: { message: 'Gemini unavailable.' } }, { status: 503 });
-    }
-    if (endpoint.hostname === 'api.mistral.ai') {
-      order.push('mistral');
-      return Response.json({ error: { message: 'Mistral unavailable.' } }, { status: 503 });
     }
     if (endpoint.hostname === 'api.groq.com') {
       order.push('groq');
@@ -365,11 +361,11 @@ test('auto tries the Orbit-like masculine ElevenLabs voice after Gemini, Voxtral
   }, () => voice({
     request: request({ contentMode: 'series', provider: 'auto' }),
     env: {
-      GEMINI_API_KEY: 'gemini-key', MISTRAL_API_KEY: 'mistral-key', GROQ_API_KEY: 'groq-key', ELEVENLABS_API_KEY: 'eleven-key',
+      GEMINI_API_KEY: 'gemini-key', GROQ_API_KEY: 'groq-key', ELEVENLABS_API_KEY: 'eleven-key',
       AI: { async run() { order.push('cloudflare'); throw new Error('Aura unavailable.'); } },
     },
   }));
-  assert.deepEqual(order, ['gemini', 'mistral', 'cloudflare', 'groq', 'elevenlabs-list', 'elevenlabs-tts']);
+  assert.deepEqual(order, ['gemini', 'cloudflare', 'groq', 'elevenlabs-list', 'elevenlabs-tts']);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('x-voice-provider'), 'elevenlabs:charlie-voice');
   assert.equal(response.headers.get('x-voice-speaker'), 'charlie-voice');
@@ -461,53 +457,23 @@ test('ElevenLabs account voice list fails closed when its API key is missing', a
 });
 
 
-test('Mistral Voxtral uses the official speech endpoint, Rob, warm pacing tags and decodes returned WAV base64', async () => {
-  const response = await withFetch(async (url, options) => {
-    assert.equal(String(url), 'https://api.mistral.ai/v1/audio/speech');
-    assert.equal(options.method, 'POST');
-    assert.equal(options.headers.Authorization, 'Bearer mistral-key');
-    assert.ok(options.signal);
-    assert.deepEqual(JSON.parse(options.body), {
-      model: 'voxtral-mini-tts-3-0',
-      input: `[emotion=warm][pace=moderate] ${expectedText}`,
-      voice_id: 'voice_485',
-      response_format: 'wav',
-    });
-    return Response.json({ audio_data: Buffer.from(audioBytes).toString('base64') });
-  }, () => voice({ request: request({ voiceProfile: PHILOSOPHY_VOICE_PROFILE, provider: 'mistral-voxtral' }), env: { MISTRAL_API_KEY: 'mistral-key' } }));
-  assert.equal(response.status, 200);
-  assert.equal(response.headers.get('content-type'), 'audio/wav');
-  assertPhilosophyHeaders(response, 'mistral-voxtral', 'voice_485');
-  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), audioBytes);
-});
-
-test('Mistral Voxtral reports an explicit missing-key configuration error without making a request', async () => {
-  const response = await withFetch(noFetch, () => voice({ request: request({ provider: 'mistral-voxtral' }), env: {} }));
-  assert.equal(response.status, 503);
-  assert.match((await response.json()).error, /MISTRAL_API_KEY/);
-});
-
-test('Mistral provider failures redact the API key', async () => {
-  const key = 'mistral-private/key+value';
-  const response = await withFetch(async () => { throw new Error(`Rejected ${key}`); }, () => voice({
+test('legacy Mistral requests are rejected and never call the paid provider', async () => {
+  const response = await withFetch(noFetch, () => voice({
     request: request({ provider: 'mistral-voxtral' }),
-    env: { MISTRAL_API_KEY: key },
+    env: { MISTRAL_API_KEY: 'unused-key', AI: { async run() { throw new Error('Explicit legacy provider must not fall through.'); } } },
   }));
-  assert.equal(response.status, 502);
-  const payload = JSON.stringify(await response.json());
-  assert.doesNotMatch(payload, /mistral-private\/key\+value|mistral-private%2Fkey%2Bvalue/);
-  assert.match(payload, /clé masquée/);
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /Fournisseur vocal invalide/);
 });
 
-test('auto voice prefers configured Voxtral over Aura-2 when Gemini is not configured', async () => {
+test('auto ignores a legacy Mistral key and uses the fixed Aura-2 Orion speaker when Gemini is absent', async () => {
   let calls = 0;
-  const response = await withFetch(async (url, options) => {
-    calls++;
-    assert.equal(String(url), 'https://api.mistral.ai/v1/audio/speech');
-    assert.equal(JSON.parse(options.body).voice_id, 'voice_485');
-    return Response.json({ audio_data: Buffer.from(audioBytes).toString('base64') });
-  }, () => voice({ request: request({ contentMode: 'series', provider: 'auto' }), env: { MISTRAL_API_KEY: 'mistral-key', AI: { async run() { throw new Error('Aura should not be tried'); } } } }));
+  const response = await withFetch(noFetch, () => voice({
+    request: request({ contentMode: 'series', provider: 'auto' }),
+    env: { MISTRAL_API_KEY: 'unused-key', AI: { async run(model, input) { calls++; assert.equal(input.speaker, 'orion'); return streamAudio(); } } },
+  }));
   assert.equal(calls, 1);
   assert.equal(response.status, 200);
-  assert.equal(response.headers.get('x-voice-provider'), 'mistral-voxtral');
+  assert.equal(response.headers.get('x-voice-provider'), 'cloudflare-aura-2');
+  assert.equal(response.headers.get('x-voice-speaker'), 'orion');
 });

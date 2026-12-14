@@ -1,11 +1,9 @@
 import { spokenNarration as cleanNarration } from '../../lib/narration-text.js';
-import { PHILOSOPHY_CLOUDFLARE_SPEAKER, PHILOSOPHY_GEMINI_VOICE, PHILOSOPHY_VOICE_PROFILE, PHILOSOPHY_VOICE_STYLE, WARM_ENGLISH_VOICE_STYLE, resolveVoiceProfile } from '../../lib/philosophy-mode.js';
+import { CLOUDFLARE_AURA_SPEAKER, PHILOSOPHY_GEMINI_VOICE, PHILOSOPHY_VOICE_PROFILE, PHILOSOPHY_VOICE_STYLE, WARM_ENGLISH_VOICE_STYLE, resolveVoiceProfile } from '../../lib/philosophy-mode.js';
 import { findOrbitLikeVoice } from './elevenlabs-voices.js';
 import { json } from './_lib.js';
 
 const DEFAULT_VOICE_STYLE = WARM_ENGLISH_VOICE_STYLE;
-const MISTRAL_VOXTRAL_MODEL = 'voxtral-mini-tts-3-0';
-const MISTRAL_VOXTRAL_VOICE = 'voice_485';
 const GROQ_ORPHEUS_VOICES = Object.freeze({ troy: 'masculine' });
 const GROQ_MAX_INPUT_CHARACTERS = 200;
 
@@ -49,7 +47,7 @@ function voiceError(payload, status, profile) {
 
 function safeErrorDetail(error, env) {
   let detail = String(error?.message || 'Erreur vocale inconnue');
-  for (const value of [env.GEMINI_API_KEY, env.GROQ_API_KEY, env.OPENAI_API_KEY, env.ELEVENLABS_API_KEY, env.MISTRAL_API_KEY]) {
+  for (const value of [env.GEMINI_API_KEY, env.GROQ_API_KEY, env.OPENAI_API_KEY, env.ELEVENLABS_API_KEY]) {
     if (!value) continue;
     for (const secret of new Set([String(value), encodeURIComponent(value)])) {
       detail = detail.split(secret).join('[clé masquée]');
@@ -84,31 +82,10 @@ async function generateGemini(text, env, profile) {
 
 async function generateCloudflare(text, env, profile) {
   if (!env.AI?.run) throw new Error('Le binding Cloudflare Workers AI (AI) n’est pas configuré.');
-  const speaker = PHILOSOPHY_CLOUDFLARE_SPEAKER;
+  const speaker = CLOUDFLARE_AURA_SPEAKER;
   const audio = await env.AI.run('@cf/deepgram/aura-2-en', { text, speaker, encoding: 'mp3' });
   if (!audio) throw new Error('Cloudflare Aura-2 n’a renvoyé aucune piste audio.');
   return audioResponse(audio, 'audio/mpeg', 'cloudflare-aura-2', profile, speaker);
-}
-
-async function generateMistralVoxtral(text, env, profile) {
-  const response = await fetch('https://api.mistral.ai/v1/audio/speech', {
-    method: 'POST',
-    signal: AbortSignal.timeout(55_000),
-    headers: { Authorization: `Bearer ${env.MISTRAL_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: MISTRAL_VOXTRAL_MODEL,
-      input: `[emotion=warm][pace=moderate] ${text}`,
-      voice_id: MISTRAL_VOXTRAL_VOICE,
-      response_format: 'wav',
-    }),
-  });
-  if (!response.ok) throw await providerError(response, 'Mistral Voxtral TTS');
-  const data = await response.json().catch(() => ({}));
-  if (typeof data.audio_data !== 'string' || !data.audio_data) throw new Error('Mistral Voxtral n’a renvoyé aucune piste audio encodée.');
-  let bytes;
-  try { bytes = Uint8Array.from(atob(data.audio_data), (char) => char.charCodeAt(0)); }
-  catch { throw new Error('Mistral Voxtral a renvoyé un audio base64 invalide.'); }
-  return audioResponse(bytes, 'audio/wav', 'mistral-voxtral', profile, MISTRAL_VOXTRAL_VOICE);
 }
 
 async function generateGroqOrpheus(text, env, profile, voice) {
@@ -209,7 +186,7 @@ export async function onRequestPost({ request, env }) {
   if (body.voiceProfile != null && !['', 'standard', 'default', PHILOSOPHY_VOICE_PROFILE].includes(body.voiceProfile)) {
     return voiceError({ error: 'Profil vocal invalide. Utilisez philosophy-deep ou standard.' }, 400, profile);
   }
-  if (requestedProvider && !['auto', 'gemini', 'cloudflare-aura-2', 'google-translate-free', 'elevenlabs', 'mistral-voxtral'].includes(requestedProvider) && !groqVoiceMatch) {
+  if (requestedProvider && !['auto', 'gemini', 'cloudflare-aura-2', 'google-translate-free', 'elevenlabs'].includes(requestedProvider) && !groqVoiceMatch) {
     return voiceError({ error: 'Fournisseur vocal invalide.' }, 400, profile);
   }
   if (elevenLabsVoiceSelected && !/^[A-Za-z0-9_-]{1,128}$/u.test(elevenLabsVoiceId)) {
@@ -230,10 +207,6 @@ export async function onRequestPost({ request, env }) {
   if (requestedProvider === 'gemini') {
     if (!env.GEMINI_API_KEY) return voiceError({ error: 'Gemini n’est pas configuré pour cette génération.' }, 503, profile);
     try { return await generateGemini(text, env, profile); } catch (error) { return voiceError({ error: 'Le fournisseur vocal sélectionné est indisponible.', detail: safeErrorDetail(error, env) }, Number(error?.status) || 502, profile); }
-  }
-  if (requestedProvider === 'mistral-voxtral') {
-    if (!env.MISTRAL_API_KEY) return voiceError({ error: 'Mistral Voxtral n’est pas configuré pour cette génération. Ajoutez MISTRAL_API_KEY aux secrets de production Cloudflare Pages.' }, 503, profile);
-    try { return await generateMistralVoxtral(text, env, profile); } catch (error) { return voiceError({ error: 'Mistral Voxtral TTS est indisponible.', detail: safeErrorDetail(error, env) }, Number(error?.status) || 502, profile); }
   }
   if (groqVoiceMatch) {
     if (!env.GROQ_API_KEY) return voiceError({ error: 'Groq Orpheus n’est pas configuré pour cette génération. Ajoutez GROQ_API_KEY.' }, 503, profile);
@@ -257,15 +230,6 @@ export async function onRequestPost({ request, env }) {
       return await generateGemini(text, env, profile);
     } catch (error) {
       geminiError = error;
-    }
-  }
-
-  let mistralError = null;
-  if (env.MISTRAL_API_KEY) {
-    try {
-      return await generateMistralVoxtral(text, env, profile);
-    } catch (fallbackError) {
-      mistralError = fallbackError;
     }
   }
 
@@ -303,16 +267,16 @@ export async function onRequestPost({ request, env }) {
 
   // Fail closed: never label an uncontrolled Google voice as philosophy-deep.
   if (philosophyVoice) {
-    const configured = Boolean(env.GEMINI_API_KEY || env.MISTRAL_API_KEY || env.AI?.run || env.GROQ_API_KEY || env.ELEVENLABS_API_KEY);
-    const detail = [geminiError, mistralError, cloudflareError, groqError, elevenLabsError].filter(Boolean).map((error) => safeErrorDetail(error, env)).join(' — ');
+    const configured = Boolean(env.GEMINI_API_KEY || env.AI?.run || env.GROQ_API_KEY || env.ELEVENLABS_API_KEY);
+    const detail = [geminiError, cloudflareError, groqError, elevenLabsError].filter(Boolean).map((error) => safeErrorDetail(error, env)).join(' — ');
     return voiceError({
       error: configured
-        ? 'Les fournisseurs compatibles avec le profil voix philosophie sont indisponibles. Réessayez avec Gemini (Puck), Mistral Voxtral (Rob), Cloudflare Aura-2 (Orion), Groq Orpheus (Troy) ou ElevenLabs (voix masculine) ; aucun repli Google générique n’a été utilisé.'
-        : 'Le profil voix philosophie nécessite GEMINI_API_KEY pour Puck, MISTRAL_API_KEY pour Voxtral (Rob), le binding Cloudflare Workers AI (AI) pour Orion, GROQ_API_KEY pour Orpheus Troy ou ELEVENLABS_API_KEY pour la voix masculine Orbit-like. Google TTS gratuit ne garantit pas ce profil.',
+        ? 'Les fournisseurs compatibles avec le profil voix philosophie sont indisponibles. Réessayez avec Gemini (Puck), Cloudflare Aura-2 (Orion), Groq Orpheus (Troy) ou ElevenLabs (voix masculine) ; aucun repli Google générique n’a été utilisé.'
+        : 'Le profil voix philosophie nécessite GEMINI_API_KEY pour Puck, le binding Cloudflare Workers AI (AI) pour Orion, GROQ_API_KEY pour Orpheus Troy ou ELEVENLABS_API_KEY pour la voix masculine Orbit-like. Google TTS gratuit ne garantit pas ce profil.',
       code: configured ? 'DEEP_VOICE_UNAVAILABLE' : 'DEEP_VOICE_NOT_CONFIGURED',
       voiceProfile: profile,
       ...(detail ? { detail } : {}),
-      compatibleProviders: ['gemini', 'mistral-voxtral', 'cloudflare-aura-2', 'groq-orpheus-troy'],
+      compatibleProviders: ['gemini', 'cloudflare-aura-2', 'groq-orpheus-troy'],
     }, configured ? 502 : 503, profile);
   }
 
@@ -321,7 +285,6 @@ export async function onRequestPost({ request, env }) {
   } catch (freeError) {
     const detail = [
       geminiError && safeErrorDetail(geminiError, env),
-      mistralError && `Mistral Voxtral : ${safeErrorDetail(mistralError, env)}`,
       cloudflareError && `Cloudflare Aura-2 : ${safeErrorDetail(cloudflareError, env)}`,
       groqError && `Groq Orpheus : ${safeErrorDetail(groqError, env)}`,
       elevenLabsError && `ElevenLabs : ${safeErrorDetail(elevenLabsError, env)}`,

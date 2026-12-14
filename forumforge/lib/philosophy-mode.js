@@ -32,4 +32,4 @@ export const PHILOSOPHY_VOICE_STYLE = 'Speak in English with a warm, clear, ener
 // https://developers.cloudflare.com/workers-ai/models/aura-2-en/
 // https://developers.deepgram.com/docs/tts-models
 // orion: English US, masculine, "Approachable, Comfortable, Calm, Polite".
-export const PHILOSOPHY_CLOUDFLARE_SPEAKER = 'orion';
+export const CLOUDFLARE_AURA_SPEAKER = 'orion';

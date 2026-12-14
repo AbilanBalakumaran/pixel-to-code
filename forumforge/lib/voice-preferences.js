@@ -4,7 +4,6 @@ const VOICE_PROVIDER_IDS = new Set([
   'auto',
   'google-translate-free',
   'gemini',
-  'mistral-voxtral',
   'cloudflare-aura-2',
   'groq-orpheus-troy',
 ]);
