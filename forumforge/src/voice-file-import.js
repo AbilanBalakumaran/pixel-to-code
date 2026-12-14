@@ -1,9 +1,9 @@
 const AUDIO_EXTENSION = /\.(?:mp3|wav|m4a|aac|ogg|oga|opus|flac)$/iu;
 const VIDEO_EXTENSION = /\.(?:mp4|m4v|mov|webm|ogv)$/iu;
 
-async function decodeVideoAudio(file, audioContext, onProgress) {
+async function decodeVideoAudioNatively(file, audioContext, onProgress) {
   if (typeof document === 'undefined' || typeof MediaRecorder === 'undefined') {
-    throw new Error('Ce navigateur ne peut pas extraire la piste d’une vidéo. Convertissez la capture en MP3 puis importez-la.');
+    throw new Error('La lecture vidéo native n’est pas disponible dans ce navigateur.');
   }
   const sourceUrl = URL.createObjectURL(file);
   const video = document.createElement('video');
@@ -18,7 +18,7 @@ async function decodeVideoAudio(file, audioContext, onProgress) {
     video.playsInline = true;
     const metadataReady = new Promise((resolve, reject) => {
       video.addEventListener('loadedmetadata', resolve, { once: true });
-      video.addEventListener('error', () => reject(new Error('Le navigateur ne peut pas lire cette capture vidéo. Convertissez-la en MP3 puis importez-la.')), { once: true });
+      video.addEventListener('error', () => reject(new Error('Le navigateur ne peut pas lire le codec vidéo de cette capture.')), { once: true });
     });
     video.src = sourceUrl;
     video.load();
@@ -73,7 +73,25 @@ async function decodeVideoAudio(file, audioContext, onProgress) {
   }
 }
 
-export async function decodeImportedVoiceFile(file, audioContext, { onProgress = () => {} } = {}) {
+async function decodeVideoAudio(file, audioContext, onProgress, videoAudioExtractor) {
+  try {
+    return await decodeVideoAudioNatively(file, audioContext, onProgress);
+  } catch (nativeError) {
+    onProgress('Le navigateur ne lit pas directement cette vidéo · extraction audio locale…');
+    try {
+      return await videoAudioExtractor(file, audioContext, { onProgress });
+    } catch (extractionError) {
+      if (/Aucune piste audio/u.test(extractionError?.message || '')) throw extractionError;
+      if (typeof AudioDecoder === 'undefined') {
+        throw new Error('La lecture vidéo HEVC n’est pas prise en charge par ce navigateur et son décodeur audio local est indisponible. Essayez Chrome, Edge ou Safari à jour.');
+      }
+      const detail = extractionError?.message || nativeError?.message;
+      throw new Error(`L’extraction locale de l’audio a échoué. Vérifiez que la capture contient bien une piste sonore, puis réessayez avec un navigateur à jour.${detail ? ` Détail : ${detail}` : ''}`);
+    }
+  }
+}
+
+export async function decodeImportedVoiceFile(file, audioContext, { onProgress = () => {}, videoAudioExtractor } = {}) {
   if (!file || !file.size) throw new Error('Le fichier choisi est vide.');
   const isAudio = String(file.type || '').startsWith('audio/') || AUDIO_EXTENSION.test(file.name || '');
   if (isAudio) {
@@ -87,6 +105,12 @@ export async function decodeImportedVoiceFile(file, audioContext, { onProgress =
   }
 
   const isVideo = String(file.type || '').startsWith('video/') || VIDEO_EXTENSION.test(file.name || '');
-  if (isVideo) return decodeVideoAudio(file, audioContext, onProgress);
+  if (isVideo) {
+    const extractor = videoAudioExtractor || (async (...args) => {
+      const { extractVideoAudioLocally } = await import('./video-audio-extractor.js');
+      return extractVideoAudioLocally(...args);
+    });
+    return decodeVideoAudio(file, audioContext, onProgress, extractor);
+  }
   throw new Error('Format non reconnu. Choisissez un fichier MP3, WAV, M4A ou une capture vidéo MP4, MOV ou WebM.');
 }

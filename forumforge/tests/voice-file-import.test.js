@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeImportedVoiceFile } from '../src/voice-file-import.js';
+import { combineDecodedAudioChunks } from '../src/video-audio-extractor.js';
+
+function makeAudioBuffer(channels, sampleRate) {
+  return {
+    sampleRate,
+    numberOfChannels: channels.length,
+    length: channels[0].length,
+    getChannelData: (channel) => channels[channel],
+  };
+}
 
 test('decodes supported audio files locally and reports preparation progress', async () => {
   const data = new ArrayBuffer(8);
@@ -21,7 +31,46 @@ test('rejects unsupported imports with an actionable format message', async () =
   await assert.rejects(decodeImportedVoiceFile(file, {}), /MP3, WAV, M4A/u);
 });
 
-test('explains how to proceed when the current browser cannot extract a video soundtrack', async () => {
-  const file = { name: 'screen-recording.mov', type: 'video/quicktime', size: 10 };
-  await assert.rejects(decodeImportedVoiceFile(file, {}), /Convertissez la capture en MP3/u);
+test('falls back to local audio extraction for a video when native playback is unavailable', async () => {
+  const file = { name: 'screen-recording-hevc.mov', type: 'video/quicktime', size: 10 };
+  const decoded = { duration: 3 };
+  const progress = [];
+  let received;
+  const result = await decodeImportedVoiceFile(file, {}, {
+    onProgress: (message) => progress.push(message),
+    videoAudioExtractor: async (selectedFile, audioContext, options) => {
+      received = { selectedFile, audioContext, options };
+      return decoded;
+    },
+  });
+  assert.equal(result, decoded);
+  assert.equal(received.selectedFile, file);
+  assert.deepEqual(progress, ['Le navigateur ne lit pas directement cette vidéo · extraction audio locale…']);
+  assert.equal(typeof received.options.onProgress, 'function');
+});
+
+test('reports clearly when a video has no audio track', async () => {
+  const file = { name: 'silent-capture.mp4', type: 'video/mp4', size: 10 };
+  await assert.rejects(decodeImportedVoiceFile(file, {}, {
+    videoAudioExtractor: async () => { throw new Error('Aucune piste audio n’a été trouvée dans la capture vidéo.'); },
+  }), /Aucune piste audio n’a été trouvée/u);
+});
+
+test('combines locally decoded audio chunks in timestamp order and preserves gaps', () => {
+  const first = makeAudioBuffer([new Float32Array([0.1, 0.2, 0.3, 0.4])], 1000);
+  const second = makeAudioBuffer([new Float32Array([0.7, 0.8])], 1000);
+  let output;
+  const audioContext = {
+    createBuffer: (channels, length, sampleRate) => {
+      output = makeAudioBuffer(Array.from({ length: channels }, () => new Float32Array(length)), sampleRate);
+      return output;
+    },
+  };
+  const result = combineDecodedAudioChunks([
+    { buffer: first, timestamp: 0, duration: 0.004 },
+    { buffer: second, timestamp: 0.006, duration: 0.002 },
+  ], audioContext);
+  assert.equal(result, output);
+  assert.equal(result.length, 8);
+  assert.deepEqual([...result.getChannelData(0)].map((value) => Math.round(value * 10) / 10), [0.1, 0.2, 0.3, 0.4, 0, 0, 0.7, 0.8]);
 });

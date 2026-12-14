@@ -12,9 +12,9 @@
   "dependencies": {
     "@vitejs/plugin-react": "latest",
     "express": "latest",
-    "vite": "latest",
+    "mediabunny": "^1.66.7",
     "react": "latest",
-    "react-dom": "latest"
-  },
-  "devDependencies": {}
+    "react-dom": "latest",
+    "vite": "latest"
+  }
 }
