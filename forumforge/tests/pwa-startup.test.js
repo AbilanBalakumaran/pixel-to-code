@@ -16,8 +16,9 @@ test('iPhone startup image is branded, has the expected dimensions, and is versi
   assert.equal(png.readUInt32BE(20), 2532);
   assert.ok(png.length > 20_000, 'a branded image must not be the highly-compressible all-black placeholder');
   assert.match(html, /apple-touch-startup-image" href="\/splash\/formpage-splash\.png\?v=2/);
-  assert.match(worker, /forumforge-shell-v10/);
+  assert.match(worker, /forumforge-shell-v11/);
   assert.match(worker, /\/splash\/formpage-splash\.png\?v=2/);
+  assert.match(html, /register\('\/service-worker\.js',\s*\{\s*updateViaCache:\s*'none'\s*\}\)/);
 });
 
 test('PWA precache contains no duplicate request URLs that would abort service-worker installation', () => {
