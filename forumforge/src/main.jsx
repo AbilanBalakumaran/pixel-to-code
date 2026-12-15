@@ -1154,6 +1154,9 @@ function App() {
           const result = await fetch(`/api/render/jobs/${encodeURIComponent(saved.id)}/result?token=${encodeURIComponent(saved.token)}`);
           if (result.ok && !stopped) {
             const blob = await result.blob();
+            if (stopped) return;
+            finished = true;
+            window.clearInterval(timer);
             const renderedVideoUrl = setRenderedVideo(blob, '', 'github', saved.versionId || '');
             setCompatiblePreviewUrl(`/api/render/jobs/${encodeURIComponent(saved.id)}/compat?token=${encodeURIComponent(saved.token)}&preview=1`);
             if (activeGenerationId.current === saved.generationId) {
@@ -1163,12 +1166,15 @@ function App() {
             let archiveSaved = false;
             if (saved.generationId) {
               try { await saveVideoArchive(saved.versionId || `${saved.generationId}:github:legacy`, blob); archiveSaved = true; }
-              catch (archiveError) { addTaskLog('Rendu serveur · archive locale à réessayer', 'error', { jobId: saved.id, message: archiveError?.message || 'Archive indisponible' }, saved.versionId); }
+              catch (archiveError) {
+                addTaskLog('Rendu serveur · archive locale à réessayer', 'error', { jobId: saved.id, message: archiveError?.message || 'Archive indisponible' }, saved.versionId);
+                notify('La vidéo est prête, mais sa copie d’historique n’a pas pu être enregistrée localement. Gardez cette page ouverte et réessayez depuis Historique après avoir libéré de l’espace.');
+              }
               updateGenerationRender(saved.generationId, saved.versionId, { status: 'completed', renderedAt: new Date().toISOString(), videoSize: blob.size, archiveSaved });
               setHistoryVideoUrls((current) => ({ ...current, [saved.versionId || saved.generationId]: renderedVideoUrl }));
             }
             addTaskLog('Rendu serveur · terminé', 'completed', { jobId: saved.id }, saved.versionId);
-            if (archiveSaved) { finished = true; window.clearInterval(timer); notify('Vidéo serveur prête · FFmpeg a terminé le rendu.'); }
+            if (archiveSaved) notify('Vidéo serveur prête · FFmpeg a terminé le rendu.');
           }
         } else if (status.status === 'failed') { addTaskLog('Rendu serveur · échec', 'error', { jobId: saved.id }, saved.versionId); if (saved.generationId) updateGenerationRender(saved.generationId, saved.versionId, { status: 'failed', error: status.error || 'Le rendu a échoué.' }); try { window.localStorage.removeItem('forumforge-async-render-job'); } catch {} finished = true; window.clearInterval(timer); notify('Le rendu serveur a échoué. Relancez-le depuis l’étape de rendu.'); }
       } catch { /* la prochaine session réessaiera le suivi */ }

@@ -5,7 +5,7 @@ import { onRequestGet, onRequestPut } from '../functions/api/render/jobs/[id]/me
 import { onRequestGet as getJob } from '../functions/api/render/jobs/[id].js';
 import { onRequestGet as getAudioInput } from '../functions/api/render/jobs/[id]/input.js';
 import { onRequestGet as getRenderResult, onRequestPost as saveRenderResult } from '../functions/api/render/jobs/[id]/result.js';
-import { onRequestGet as getCompatibleResult, onRequestPost as saveCompatibleResult } from '../functions/api/render/jobs/[id]/compat.js';
+import { onRequestGet as getCompatibleResult, onRequestHead as getCompatibleHead, onRequestPost as saveCompatibleResult } from '../functions/api/render/jobs/[id]/compat.js';
 
 const JOB_ID = 'render-job-1234567890';
 const TOKEN = 'a'.repeat(64);
@@ -19,10 +19,14 @@ function makeBucket() {
       const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : await new Response(value).arrayBuffer();
       objects.set(key, { bytes, options, uploaded: new Date() });
     },
-    async get(key) {
+    async get(key, options = {}) {
       const object = objects.get(key);
       if (!object) return null;
-      return { body: object.bytes, json: async () => JSON.parse(new TextDecoder().decode(object.bytes)) };
+      const bytes = new Uint8Array(object.bytes);
+      const body = options.range
+        ? bytes.slice(options.range.offset, options.range.offset + options.range.length)
+        : bytes;
+      return { body, size: bytes.byteLength, json: async () => JSON.parse(new TextDecoder().decode(object.bytes)) };
     },
     async head(key) { return objects.has(key) ? { size: objects.get(key).bytes.byteLength } : null; },
   };
@@ -281,4 +285,37 @@ test('compatible MP4 is stored separately and callback-protected without changin
   assert.match(fetched.headers.get('content-disposition'), /compatible\.mp4/);
   assert.deepEqual(new Uint8Array(await fetched.arrayBuffer()), mp4Bytes);
   assert.deepEqual(new Uint8Array(await bucket.get(resultKey(JOB_ID)).then((item) => item.body)), webmBytes);
+});
+
+test('compatible MP4 preview supports byte ranges and HEAD metadata for browser video playback', async () => {
+  const bucket = makeBucket();
+  await storeJob(bucket, { id: JOB_ID, token: TOKEN, status: 'completed' });
+  const bytes = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  await bucket.put(compatibleResultKey(JOB_ID), bytes, { httpMetadata: { contentType: 'video/mp4' } });
+  const env = { RENDER_BUCKET: bucket };
+  const base = `https://forumforge.pages.dev/api/render/jobs/${JOB_ID}/compat?token=${TOKEN}&preview=1`;
+  const params = { id: JOB_ID };
+
+  const partial = await getCompatibleResult({ request: new Request(base, { headers: { Range: 'bytes=2-5' } }), env, params });
+  assert.equal(partial.status, 206);
+  assert.equal(partial.headers.get('content-type'), 'video/mp4');
+  assert.equal(partial.headers.get('content-disposition').startsWith('inline;'), true);
+  assert.equal(partial.headers.get('accept-ranges'), 'bytes');
+  assert.equal(partial.headers.get('content-range'), 'bytes 2-5/10');
+  assert.equal(partial.headers.get('content-length'), '4');
+  assert.deepEqual(new Uint8Array(await partial.arrayBuffer()), new Uint8Array([2, 3, 4, 5]));
+
+  const suffix = await getCompatibleResult({ request: new Request(base, { headers: { Range: 'bytes=-3' } }), env, params });
+  assert.equal(suffix.status, 206);
+  assert.equal(suffix.headers.get('content-range'), 'bytes 7-9/10');
+  assert.deepEqual(new Uint8Array(await suffix.arrayBuffer()), new Uint8Array([7, 8, 9]));
+
+  const invalid = await getCompatibleResult({ request: new Request(base, { headers: { Range: 'bytes=10-' } }), env, params });
+  assert.equal(invalid.status, 416);
+  assert.equal(invalid.headers.get('content-range'), 'bytes */10');
+
+  const head = await getCompatibleHead({ request: new Request(base, { method: 'HEAD' }), env, params });
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get('content-length'), '10');
+  assert.equal(await head.text(), '');
 });

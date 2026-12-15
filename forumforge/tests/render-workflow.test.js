@@ -86,6 +86,17 @@ test('GitHub preview streams the AAC-compatible copy while retaining the WebM ma
   assert.match(app, /setHistoryVideoUrls\(\(current\) => \(\{ \.\.\.current, \[saved\.versionId \|\| saved\.generationId\]: renderedVideoUrl \}\)\)/);
 });
 
+test('completed server results stop polling after the WebM is recovered, even if local archiving fails', () => {
+  const resultFetch = app.indexOf('const result = await fetch(`/api/render/jobs/${encodeURIComponent(saved.id)}/result');
+  const blobRead = app.indexOf('const blob = await result.blob();', resultFetch);
+  const stopPolling = app.indexOf('window.clearInterval(timer);', blobRead);
+  const setVideo = app.indexOf("setRenderedVideo(blob, '', 'github'", blobRead);
+  const archive = app.indexOf('await saveVideoArchive(saved.versionId', setVideo);
+  assert.ok(resultFetch >= 0 && blobRead > resultFetch && stopPolling > blobRead);
+  assert.ok(setVideo > stopPolling && archive > setVideo);
+  assert.match(app, /copie d’historique n’a pas pu être enregistrée localement/);
+});
+
 test('GitHub render plays each video source once, pads its last frame, and writes exact CFR frame counts', () => {
   assert.ok(renderStep, 'the FFmpeg render step must exist');
   assert.match(renderStep, /ffmpeg -nostdin .* -loop 1/);
