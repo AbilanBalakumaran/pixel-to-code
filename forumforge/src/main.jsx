@@ -428,6 +428,8 @@ function App() {
   const [activeScene, setActiveScene] = useState(2);
   const [scenes, setScenes] = useState(SCENES);
   const [endedClipPreviews, setEndedClipPreviews] = useState({});
+  const [activeClipPreviewSceneId, setActiveClipPreviewSceneId] = useState('');
+  const [failedClipPreviewUrl, setFailedClipPreviewUrl] = useState('');
   const [youtubeSourceUrl, setYoutubeSourceUrl] = useState('');
   const [youtubeRightsConfirmed, setYoutubeRightsConfirmed] = useState(false);
   const [youtubeBusySceneId, setYoutubeBusySceneId] = useState(null);
@@ -3435,9 +3437,18 @@ function App() {
             const loading = false;
             const sceneTitle = String(scene.title || '').replace(/^\s*(?:phase|phrase)\s+\d+\s*[:—–-]?\s*/iu, '').trim();
             return <article className="visual-card" key={scene.id} aria-busy={loading}><div className="visual-preview">{scene.videoUrl
-              ? endedClipPreviews[scene.id] === scene.videoUrl
-                ? <div className="visual-clip-ended"><span>Extrait terminé</span><button type="button" onClick={() => setEndedClipPreviews((current) => { const next = { ...current }; delete next[scene.id]; return next; })}>Rejouer l’aperçu</button></div>
-                : <video key={scene.videoUrl} className="visual-clip-preview" src={scene.videoUrl} muted autoPlay playsInline onEnded={() => setEndedClipPreviews((current) => ({ ...current, [scene.id]: scene.videoUrl }))} aria-label={`Extrait muet du plan ${scene.id}`} />
+              ? scene.videoSource === 'sakugabooru'
+                ? activeClipPreviewSceneId === String(scene.id)
+                  ? endedClipPreviews[scene.id] === scene.videoUrl
+                    ? <div className="visual-clip-ended"><span>Extrait terminé</span><button type="button" onClick={() => setEndedClipPreviews((current) => { const next = { ...current }; delete next[scene.id]; return next; })}>Rejouer l’aperçu</button></div>
+                    : <video key={scene.videoUrl} className="visual-clip-preview" src={scene.videoUrl} muted controls playsInline preload="none" onEnded={() => setEndedClipPreviews((current) => ({ ...current, [scene.id]: scene.videoUrl }))} onError={() => { setFailedClipPreviewUrl(scene.videoUrl); setActiveClipPreviewSceneId(''); }} aria-label={`Extrait muet du plan ${scene.id}`} />
+                  : <button type="button" className="visual-clip-poster" onClick={() => { setFailedClipPreviewUrl(''); setActiveClipPreviewSceneId(String(scene.id)); }} aria-label={`${failedClipPreviewUrl === scene.videoUrl ? 'Réessayer' : 'Charger'} l’aperçu vidéo du plan ${scene.id}`}>
+                      {scene.videoPreviewUrl && <img src={scene.videoPreviewUrl} loading="lazy" alt="" />}
+                      <span>{failedClipPreviewUrl === scene.videoUrl ? 'Aperçu indisponible · réessayer' : 'Charger l’aperçu vidéo'}</span>
+                    </button>
+                : endedClipPreviews[scene.id] === scene.videoUrl
+                  ? <div className="visual-clip-ended"><span>Extrait terminé</span><button type="button" onClick={() => setEndedClipPreviews((current) => { const next = { ...current }; delete next[scene.id]; return next; })}>Rejouer l’aperçu</button></div>
+                  : <video key={scene.videoUrl} className="visual-clip-preview" src={scene.videoUrl} muted autoPlay playsInline onEnded={() => setEndedClipPreviews((current) => ({ ...current, [scene.id]: scene.videoUrl }))} aria-label={`Extrait muet du plan ${scene.id}`} />
               : <div className="visual-empty">Choisissez un extrait Sakugabooru pour ce plan.</div>}
               <span className="scene-number">{String(scene.id).padStart(2, '0')}</span>
               {scene.videoUrl && <div className="scene-text-overlay"><span>PHRASE NARRÉE</span><p>{scene.narration || scene.description}</p></div>}</div>
