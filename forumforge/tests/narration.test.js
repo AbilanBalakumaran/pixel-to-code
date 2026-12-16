@@ -89,15 +89,21 @@ test('sentence splitting supports question marks, exclamations, lowercase starts
   ]);
 });
 
-test('long sentences get one image group each, without arbitrary character chunking', () => {
+test('short scripts combine adjacent sentences instead of creating tiny image groups', () => {
   const script = 'This sentence has four words. This second sentence is deliberately much longer and must remain a single image group. Are you really sure?';
-  assert.deepEqual(narrationGroups(script), cleanNarration(script));
+  const groups = narrationGroups(script);
+  assert.equal(groups.join(' '), cleanNarration(script).join(' '));
+  assert.ok(groups.every((group) => (group.match(/\S+/gu) || []).length <= MAX_NARRATION_GROUP_WORDS));
+});
+
+test('an array of cleaned sentences is regrouped without adding commas between them', () => {
+  const sentences = ['Why does this matter?', 'The answer changes the whole discussion.'];
+  assert.deepEqual(narrationGroups(sentences), narrationGroups(sentences.join(' ')));
 });
 
 test('sentences of exactly three words or fewer merge with the following sentence', () => {
   assert.deepEqual(narrationGroups('Why? This ending divides the community. Not at all. Fans defend very different readings.'), [
-    'Why? This ending divides the community.',
-    'Not at all. Fans defend very different readings.',
+    'Why? This ending divides the community. Not at all. Fans defend very different readings.',
   ]);
 });
 
@@ -109,7 +115,7 @@ test('consecutive short sentences attach to the next long sentence', () => {
 
 test('a trailing short sentence or chain attaches to the preceding group', () => {
   assert.deepEqual(narrationGroups('Fans disagree about the ending. The debate will continue tomorrow. Why? Not today.'), [
-    'Fans disagree about the ending.', 'The debate will continue tomorrow. Why? Not today.',
+    'Fans disagree about the ending. The debate will continue tomorrow. Why? Not today.',
   ]);
 });
 
@@ -120,11 +126,22 @@ test('a script containing only short sentences retains every word in one group',
 
 test('word counting handles contractions, French apostrophes, acronyms and decimals', () => {
   assert.deepEqual(narrationGroups("Don't stop now. This argument deserves more context. L'histoire continue encore. Les lecteurs en parlent souvent. U.S. policy matters. The full report explains this. Only 3.14 dollars. The actual amount stays unchanged."), [
-    "Don't stop now. This argument deserves more context.",
-    "L'histoire continue encore. Les lecteurs en parlent souvent.",
-    'U.S. policy matters. The full report explains this.',
-    'Only 3.14 dollars. The actual amount stays unchanged.',
+    "Don't stop now. This argument deserves more context. L'histoire continue encore. Les lecteurs en parlent souvent.",
+    'U.S. policy matters. The full report explains this. Only 3.14 dollars. The actual amount stays unchanged.',
   ]);
+});
+
+test('uneven sentence lengths produce phases with similar character counts', () => {
+  const script = Array.from({ length: 16 }, (_, index) => index % 3 === 0
+    ? 'Une idée change tout.'
+    : 'Chaque nouvelle explication ajoute du contexte utile pour comprendre cette histoire vraiment complexe.').join(' ');
+  const groups = narrationGroups(script);
+  const lengths = groups.map((group) => group.length);
+  assert.ok(groups.length > 1);
+  assert.ok(groups.every((group) => group.length <= MAX_NARRATION_REQUEST_CHARACTERS));
+  assert.ok(groups.every((group) => (group.match(/\S+/gu) || []).length <= MAX_NARRATION_GROUP_WORDS));
+  assert.ok(Math.max(...lengths) - Math.min(...lengths) <= 25);
+  assert.equal(groups.join(' '), cleanNarration(script).join(' '));
 });
 
 test('cleaning is idempotent and grouping preserves the complete cleaned narration', () => {
@@ -142,12 +159,14 @@ test('long narration groups are split below the safe word target without losing 
   assert.deepEqual(groups.join(' ').match(/mot\d+/gu), sentence.match(/mot\d+/gu));
 });
 
-test('explicit split prefers a nearby clause boundary and retains all words', () => {
+test('explicit split balances a long narration segment and retains all words', () => {
   const words = Array.from({ length: 20 }, (_, index) => `mot${index + 1}`);
   words[7] += ',';
   const pieces = splitNarrationGroup(words.join(' '), 10);
   assert.ok(pieces.length >= 2);
-  assert.match(pieces[0], /mot8,$/u);
+  const pieceWordCounts = pieces.map((piece) => piece.split(/\s+/u).length);
+  assert.ok(pieceWordCounts.every((count) => count <= 10));
+  assert.ok(Math.max(...pieceWordCounts) - Math.min(...pieceWordCounts) <= 1);
   assert.equal(pieces.join(' ').match(/mot\d+/gu).length, 20);
 });
 

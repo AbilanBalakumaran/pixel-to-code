@@ -117,8 +117,8 @@ test('GitHub render plays each video source once, pads its last frame, and write
   assert.match(renderStep, /OVERLAY_FILE="\$RUNNER_TEMP\/framewatermarksukiamv\.png"/);
   assert.match(renderStep, /\[3:v\]scale=1280:720:flags=lanczos,format=rgba\[wm\];\[base\]\[wm\]overlay=0:0:format=auto/);
   assert.match(renderStep, /\[2:v\]scale=1280:720:flags=lanczos,format=rgba\[wm\];\[base\]\[wm\]overlay=0:0:format=auto/);
-  assert.match(renderStep, /tpad=stop_mode=clone:stop_duration=\$seconds,trim=duration=\$cut_seconds/);
-  assert.match(renderStep, /tpad=stop_mode=clone:stop_duration=\$CUT_LEAD_SECONDS/);
+  assert.match(renderStep, /tpad=stop_mode=clone:stop_duration=\$seconds,trim=duration=\$seconds,setpts=PTS-STARTPTS/);
+  assert.doesNotMatch(renderStep, /CUT_LEAD_SECONDS|cut_seconds/);
   assert.match(renderStep, /-stream_loop -1 -i ambient\.mp3/);
   assert.match(renderStep, /amix=inputs=2:duration=first/);
   assert.match(renderStep, /volume=\$MUSIC_VOLUME,atrim=duration=\$OUTPUT_DURATION/);
@@ -132,7 +132,7 @@ test('GitHub render plays each video source once, pads its last frame, and write
   assert.match(renderStep, /trim=end_frame=\$frame_count,setpts=N\/\(\$SCENE_VIDEO_FPS\*TB\),format=yuv420p/);
   assert.match(renderStep, /-fps_mode cfr/);
   assert.match(renderStep, /\*\.jpg\|\*\.jpeg\).*ext=jpg/);
-  assert.match(renderStep, /fps=\$SCENE_VIDEO_FPS,setpts=N\/\(\$SCENE_VIDEO_FPS\*\$VIDEO_PLAYBACK_RATE\)\/TB,tpad=stop_mode=clone:stop_duration=\$seconds,trim=duration=\$cut_seconds,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=\$CUT_LEAD_SECONDS/);
+  assert.match(renderStep, /fps=\$SCENE_VIDEO_FPS,setpts=N\/\(\$SCENE_VIDEO_FPS\*\$VIDEO_PLAYBACK_RATE\)\/TB,tpad=stop_mode=clone:stop_duration=\$seconds,trim=duration=\$seconds,setpts=PTS-STARTPTS,scale=1280:720/);
   assert.match(renderStep, /VIDEO_OUTPUT_ARGS=\(-c:v libvpx-vp9 -deadline good -cpu-used 6 -row-mt 1 -crf "\$VIDEO_QUALITY_CRF" -b:v 0 -pix_fmt yuv444p\)/);
   assert.match(renderStep, /-progress pipe:1 -nostats .* \| report_encode_progress/);
   assert.match(renderStep, /value = 85 \+ int\(time_us \/ \(duration \* 1000000\) \* 10\)/);

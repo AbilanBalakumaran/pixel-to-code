@@ -186,6 +186,19 @@ test('video file extensions follow the actual MIME type in a regular Blob downlo
   assert.equal(clicks[0].download, 'film.mp4');
 });
 
+test('temporary download URLs stay alive long enough for large files', async () => {
+  const { documentRef } = fakeDocument();
+  let revokeDelay = 0;
+  await shareOrDownloadFile(new Blob(['movie'], { type: 'video/mp4' }), 'film.mp4', {
+    navigatorRef: { userAgent: 'Desktop browser', platform: 'Linux x86_64', maxTouchPoints: 0 },
+    documentRef,
+    URLRef: { createObjectURL: () => 'blob:download-url', revokeObjectURL() {} },
+    setTimeoutRef: (_callback, delay) => { revokeDelay = delay; },
+  });
+
+  assert.equal(revokeDelay, 60_000);
+});
+
 test('iPhone sharing preserves every WebM byte and applies the known video MIME type', async () => {
   const originalBytes = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x00, 0xff, 0x10]);
   let sharedFile;

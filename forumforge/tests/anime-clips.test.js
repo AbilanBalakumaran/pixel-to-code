@@ -87,10 +87,25 @@ test('phase-specific search requests tags derived from its French narration and 
   assert.equal(result.body.mode, 'scene');
   assert.ok(result.body.sceneTags.includes('rain'));
   assert.ok(result.body.sceneTags.includes('cityscape'));
-  assert.ok(calls.length <= 6 && calls.length > 0);
+  assert.ok(calls.length >= 3 && calls.length <= 18);
   assert.ok(calls.every((call) => call.url.searchParams.get('tags').endsWith('order:random')));
   assert.ok(calls.some((call) => call.url.searchParams.get('tags').startsWith('rain ')));
   assert.deepEqual(result.body.clips.map((candidate) => candidate.id), ['38']);
+});
+
+test('phase search continues to later pages when the first page contains no eligible clip', async () => {
+  const calls = [];
+  const fetchImpl = async (url) => {
+    const parsed = new URL(url);
+    calls.push(parsed);
+    return Response.json(parsed.searchParams.get('page') === '1'
+      ? []
+      : [post({ id: 68, tags: 'animated rain character_acting background_animation' })]);
+  };
+  const result = await searchSceneAnimeClips({ narration: 'La pluie tombe.' }, fetchImpl, { refresh: true });
+  assert.equal(result.status, 200);
+  assert.ok(calls.some((url) => url.searchParams.get('page') === '2'));
+  assert.ok(result.body.clips.some((candidate) => candidate.id === '68'));
 });
 
 test('thumbnail catalogue search includes safe action clips outside the calm phase-search filter', async () => {
@@ -312,4 +327,38 @@ test('scene action tags recognize French narrative cues without enabling action 
 test('media URLs must be Sakugabooru data files with valid hashed names', () => {
   assert.match(sakugabooruMediaProxyUrl('https://www.sakugabooru.com/data/0123456789abcdef0123456789abcdef.mp4'), /^\/api\/anime-clip-media\?/);
   assert.throws(() => sakugabooruMediaProxyUrl('https://evil.example/video.mp4'), /invalide/i);
+});
+
+test('abstract phase text searches neutral fallback categories instead of returning no visual subject', async (t) => {
+  const scene = encodeURIComponent(JSON.stringify({ narration: 'Une idée transforme peu à peu notre regard sur le monde.' }));
+  t.mock.method(globalThis, 'fetch', async () => Response.json([post({ id: 55, tags: 'animated character_acting background_animation' })]));
+  const response = await onRequestGet({ request: new Request(`https://forumforge.test/api/anime-clips?mode=scene&scene=${scene}`) });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.sceneTags, ['character_acting', 'dialogue', 'walking', 'background_animation', 'landscape']);
+  assert.ok(body.clips.some((candidate) => candidate.id === '55'));
+});
+
+test('phase search retries once after an upstream network interruption', async () => {
+  let firstRainPageCalls = 0;
+  const fetchImpl = async (url) => {
+    const parsed = new URL(url);
+    const tags = parsed.searchParams.get('tags');
+    if (tags.startsWith('rain ') && parsed.searchParams.get('page') === '1') {
+      firstRainPageCalls += 1;
+      if (firstRainPageCalls === 1) throw new Error('connection closed');
+    }
+    return Response.json([post({ id: 56, tags: 'animated rain character_acting background_animation' })]);
+  };
+  const result = await searchSceneAnimeClips({ narration: 'La pluie tombe.' }, fetchImpl, { refresh: true });
+  assert.equal(firstRainPageCalls, 2);
+  assert.equal(result.status, 200);
+  assert.ok(result.body.clips.some((candidate) => candidate.id === '56'));
+});
+
+test('refreshed global mixed search responses disable shared caching', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json([post()]));
+  const response = await onRequestGet({ request: new Request('https://forumforge.test/api/anime-clips?mode=mixed&refresh=3') });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
 });

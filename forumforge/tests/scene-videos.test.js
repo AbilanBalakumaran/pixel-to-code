@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  attachSceneVideo, attachSakugabooruClip, attachYoutubeClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_BYTES, MAX_SCENE_VIDEO_SHOT_SECONDS, MIN_SCENE_VIDEO_PLAYBACK_RATE, SCENE_CUT_LEAD_FRAMES, SCENE_VIDEO_FPS, serverRenderVideoUrl, shouldUseStoryboardSceneVideos,
+  attachSceneVideo, attachSakugabooruClip, attachYoutubeClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_BYTES, MAX_SCENE_VIDEO_SHOT_SECONDS, MIN_SCENE_VIDEO_PLAYBACK_RATE, serverRenderVideoUrl, shouldUseStoryboardSceneVideos,
   shouldDrawSceneVideoFrame,
   preloadSceneVisuals, safeSceneVideo, validateSceneVideoFile,
 } from '../src/scene-videos.js';
@@ -19,9 +19,8 @@ test('AI-selected YouTube scene keeps its source, interval, relevance and verifi
   assert.equal(scene.videoRightsStatus, 'Licence Creative Commons vérifiée via YouTube Data API');
 });
 
-test('the fixed video playback rate is 1.5x and cuts lead by five frames', () => {
+test('the fixed video playback rate remains 1.5x', () => {
   assert.equal(MIN_SCENE_VIDEO_PLAYBACK_RATE, 1.5);
-  assert.equal(SCENE_CUT_LEAD_FRAMES / SCENE_VIDEO_FPS, 5 / 30);
   assert.equal(calculateSequentialVideoPlaybackRate(1, 20), 1.5);
 });
 

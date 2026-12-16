@@ -1,5 +1,6 @@
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
 const MEDIA_PATH = /^\/data\/[a-f0-9]{32}\.(?:mp4|webm)$/i;
+const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 function error(status, message, headers = {}) {
   return new Response(message, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
@@ -22,12 +23,26 @@ export async function onRequestGet({ request }) {
   };
   if (range) headers.Range = range;
 
-  let upstream;
-  try {
-    upstream = await fetch(target.href, { headers, redirect: 'manual' });
-  } catch {
-    return error(502, 'Le média Sakugabooru est temporairement indisponible.');
+  let upstream = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15_000);
+    try {
+      upstream = await fetch(target.href, { headers, redirect: 'manual', signal: controller.signal });
+    } catch {
+      if (attempt === 0) { await wait(200); continue; }
+      return error(502, 'Le média Sakugabooru est temporairement indisponible.');
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (attempt === 0 && (upstream.status === 429 || upstream.status >= 500)) {
+      try { await upstream.body?.cancel(); } catch {}
+      await wait(200);
+      continue;
+    }
+    break;
   }
+  if (!upstream) return error(502, 'Le média Sakugabooru est temporairement indisponible.');
   if (range ? upstream.status !== 206 : upstream.status !== 200) return error(502, 'Le média Sakugabooru n’a pas pu être lu avec la plage demandée.');
 
   const contentType = String(upstream.headers.get('content-type') || '').split(';')[0].toLowerCase();
@@ -48,9 +63,10 @@ export async function onRequestGet({ request }) {
 
   const responseHeaders = new Headers({
     'Content-Type': contentType,
-    'Cache-Control': 'public, max-age=14400, s-maxage=14400',
+    'Cache-Control': 'private, no-store',
     'Content-Disposition': 'inline',
     'Accept-Ranges': 'bytes',
+    'Vary': 'Range',
     'Access-Control-Allow-Origin': '*',
     'X-Content-Type-Options': 'nosniff',
   });

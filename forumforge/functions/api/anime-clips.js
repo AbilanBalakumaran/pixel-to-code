@@ -42,6 +42,7 @@ const normalize = (value) => String(value || '').normalize('NFKD')
   .replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const slug = (value) => normalize(value).replace(/\s+/g, '_');
 const safeTag = (value) => /^[a-z0-9_:.!'-]{1,100}$/i.test(value);
+const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -56,12 +57,27 @@ function json(body, status = 200) {
 async function api(path, params, fetchImpl) {
   const url = new URL(path, API_BASE);
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
-  const response = await fetchImpl(url, {
-    headers: { Accept: 'application/json', 'User-Agent': USER_AGENT },
-    signal: AbortSignal.timeout(12_000),
-  });
-  if (!response.ok) throw new Error(`Sakugabooru ${response.status}`);
-  return response.json();
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const response = await fetchImpl(url, {
+        headers: { Accept: 'application/json', 'User-Agent': USER_AGENT },
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (!response.ok) {
+        if (attempt === 0 && (response.status === 429 || response.status >= 500)) {
+          try { await response.body?.cancel(); } catch {}
+          await wait(200);
+          continue;
+        }
+        throw new Error(`Sakugabooru ${response.status}`);
+      }
+      return await response.json();
+    } catch (error) {
+      if (attempt > 0) throw error;
+      await wait(200);
+    }
+  }
+  throw new Error('La requête Sakugabooru a échoué après une nouvelle tentative.');
 }
 
 async function resolveSeriesTag(anime, fetchImpl) {
@@ -221,23 +237,33 @@ export async function searchSceneAnimeClips(scene = {}, fetchImpl = fetch, { ref
   }
 
   const order = refresh ? 'order:random' : 'order:score';
-  const searches = await Promise.allSettled(sceneTags.map(async (tag) => {
-    const tags = `${tag} ${UPSTREAM_EXCLUSIONS.map((excluded) => `-${excluded}`).join(' ')} ${order}`;
-    const posts = await api('/post.json', { tags, limit: 100, page: 1 }, fetchImpl);
+  const queryTags = (tag) => `${tag} ${UPSTREAM_EXCLUSIONS.map((excluded) => `-${excluded}`).join(' ')} ${order}`;
+  const fetchTagPage = (tags, page) => Promise.allSettled(tags.map(async (tag) => {
+    const posts = await api('/post.json', { tags: queryTags(tag), limit: 100, page }, fetchImpl);
     return { tag, posts: Array.isArray(posts) ? posts : [] };
   }));
-  const successfulSearches = searches.filter((result) => result.status === 'fulfilled').map((result) => result.value);
-  if (!successfulSearches.length) throw searches.find((result) => result.status === 'rejected')?.reason || new Error('Aucune recherche Sakugabooru adaptée à cette phase n’a abouti.');
+  const firstPage = await fetchTagPage(sceneTags, 1);
+  const firstPageResults = firstPage.filter((result) => result.status === 'fulfilled').map((result) => result.value);
+  let successfulTags = firstPageResults.map(({ tag }) => tag);
+  if (!firstPageResults.length) throw firstPage.find((result) => result.status === 'rejected')?.reason || new Error('Aucune recherche Sakugabooru adaptée à cette phase n’a abouti.');
 
   const seenIds = new Set();
   const clips = [];
-  for (const { tag: searchTag, posts } of successfulSearches) {
+  const collect = ({ tag: searchTag, posts }) => {
     for (const post of posts) {
       const id = String(post?.id ?? '');
       if (!id || seenIds.has(id) || !usablePost(post) || !isChillSakugabooruClip({ tags: post.tags })) continue;
       seenIds.add(id);
       clips.push({ ...toClip(post), searchTag });
     }
+  };
+  firstPageResults.forEach(collect);
+  for (const page of [2, 3]) {
+    if (clips.length >= 12 || !successfulTags.length) break;
+    const nextPage = await fetchTagPage(successfulTags, page);
+    const pageResults = nextPage.filter((result) => result.status === 'fulfilled').map((result) => result.value);
+    successfulTags = pageResults.map(({ tag }) => tag);
+    pageResults.forEach(collect);
   }
   clips.sort((left, right) => right.score - left.score || left.id.localeCompare(right.id));
   clips.splice(MAX_CLIPS);
@@ -248,7 +274,7 @@ export async function searchSceneAnimeClips(scene = {}, fetchImpl = fetch, { ref
       sceneTags,
       total: clips.length,
       source: 'Sakugabooru',
-      searchTags: successfulSearches.map(({ tag }) => tag),
+      searchTags: sceneTags,
       rightsNotice: 'La licence de réutilisation n’est pas vérifiée par Sakugabooru ni par ForumForge. Vérifiez la source avant chaque utilisation.',
       clips,
     },
@@ -300,7 +326,7 @@ export async function onRequestGet({ request }) {
         ? await searchMixedAnimeClips(fetch, { exhaustive: url.searchParams.get('all') === '1', refresh: Boolean(url.searchParams.get('refresh')) })
         : await searchAnimeClips(url.searchParams.get('anime'));
     const response = json(result.body, result.status);
-    if (['thumbnail', 'scene'].includes(mode) && url.searchParams.has('refresh')) response.headers.set('Cache-Control', 'no-store');
+    if (url.searchParams.has('refresh')) response.headers.set('Cache-Control', 'no-store');
     return response;
   } catch (error) {
     console.error('[anime-clips]', String(error?.message || error).slice(0, 220));

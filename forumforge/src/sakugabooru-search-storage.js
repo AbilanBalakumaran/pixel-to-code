@@ -1,6 +1,30 @@
 export const SEARCH_SNAPSHOT_PREFIX = 'forumforge-sakugabooru-search-v1:';
+export const SEARCH_COUNT_PREFIX = 'forumforge-sakugabooru-search-count:';
+export const SAKUGABOORU_MEDIA_CACHE_VERSION_KEY = 'forumforge-sakugabooru-media-cache-version';
 export const MAX_SAVED_CLIPS = 300;
 const MAX_SNAPSHOT_LENGTH = 1_500_000;
+
+export function clearSakugabooruSearchCache(storage = globalThis.localStorage) {
+  const keys = [];
+  try {
+    for (let index = 0; index < Number(storage?.length || 0); index += 1) {
+      const key = storage.key(index);
+      if (key && (key.startsWith(SEARCH_SNAPSHOT_PREFIX) || key.startsWith(SEARCH_COUNT_PREFIX))) keys.push(key);
+    }
+  } catch { /* storage may be blocked by browser privacy settings */ }
+  let snapshotsRemoved = 0;
+  let countersRemoved = 0;
+  for (const key of keys) {
+    try {
+      storage.removeItem(key);
+      if (key.startsWith(SEARCH_SNAPSHOT_PREFIX)) snapshotsRemoved += 1;
+      else countersRemoved += 1;
+    } catch { /* a failed local purge must not stop the application */ }
+  }
+  const mediaCacheVersion = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  try { storage?.setItem(SAKUGABOORU_MEDIA_CACHE_VERSION_KEY, mediaCacheVersion); } catch { /* best effort */ }
+  return { snapshotsRemoved, countersRemoved, mediaCacheVersion };
+}
 
 export function sakugabooruSnapshotKey(generationId, mode, anime) {
   const context = `${generationId || 'active'}:${mode}:${String(anime || '').trim().toLowerCase()}`;

@@ -1,3 +1,5 @@
+import { SAKUGABOORU_MEDIA_CACHE_VERSION_KEY } from './sakugabooru-search-storage.js';
+
 const ACTION_GROUPS = [
   { tags: ['fighting', 'martial_arts', 'weapons', 'swords', 'beams', 'shooting'], words: /\b(fight|fighting|battle|combat|duel|attack|attacks|punch|punches|strike|strikes|brawl|war|bataille|attaque|attaquer|frappe|coup|épée|épées|arme|armes)\b/u },
   { tags: ['running', 'chase', 'flying', 'falling', 'sliding'], words: /\b(run|running|chase|chasing|escape|flee|fly|flying|fall|falling|pursuit|course|courir|fuir|fuite|chute|tomber|voler)\b/u },
@@ -51,6 +53,7 @@ const SCENE_VISUAL_RULES = [
   { words: /\b(smile|smiling|laugh|laughing|happy|joy|sourire|sourit|rire|rit|heureux|heureuse|joie)\b/u, tags: ['smiling', 'laughing'] },
   { words: /\b(character|person|people|boy|girl|man|woman|friend|friends|ami|amie|amis|amies|personnage|personnages|garçon|garcon|fille|homme|femme)\b/u, tags: ['character_acting', 'portrait'] },
 ];
+const FALLBACK_SCENE_SEARCH_TAGS = ['character_acting', 'dialogue', 'walking', 'background_animation', 'landscape'];
 
 const CHILL_CATEGORIES = [
   { id: 'personnages', label: 'Personnages', tags: ['character_acting', 'dialogue', 'smiling', 'laughing', 'crying', 'portrait', 'close_up', 'sitting', 'standing'] },
@@ -91,7 +94,7 @@ export function sceneSearchTags(scene = {}) {
   for (const rule of SCENE_VISUAL_RULES) {
     if (rule.words.test(text)) for (const tag of rule.tags) found.add(tag);
   }
-  return [...found];
+  return found.size ? [...found] : [...FALLBACK_SCENE_SEARCH_TAGS];
 }
 
 export function isChillSakugabooruClip(clip = {}) {
@@ -265,5 +268,7 @@ export function sakugabooruMediaProxyUrl(sourceUrl) {
   if (url.protocol !== 'https:' || url.hostname !== 'www.sakugabooru.com' || url.search || url.hash || !/^\/data\/[a-f0-9]{32}\.(?:mp4|webm)$/i.test(url.pathname)) {
     throw new Error('Adresse vidéo Sakugabooru invalide.');
   }
-  return `/api/anime-clip-media?url=${encodeURIComponent(url.href)}`;
+  let version = '1';
+  try { version = globalThis.localStorage?.getItem(SAKUGABOORU_MEDIA_CACHE_VERSION_KEY) || version; } catch { /* local storage can be disabled */ }
+  return `/api/anime-clip-media?url=${encodeURIComponent(url.href)}&v=${encodeURIComponent(version)}`;
 }

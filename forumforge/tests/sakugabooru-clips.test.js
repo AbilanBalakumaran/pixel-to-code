@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateUniqueSakugabooruSuggestions, firstSakugabooruSuggestionAssignments, rankSakugabooruClips, sceneSearchTags, stableSakugabooruClipOrder, uniqueSakugabooruClipOptions } from '../src/sakugabooru-clips.js';
-import { readSakugabooruSnapshot, saveSakugabooruSnapshot, sakugabooruSnapshotKey } from '../src/sakugabooru-search-storage.js';
+import { allocateUniqueSakugabooruSuggestions, firstSakugabooruSuggestionAssignments, rankSakugabooruClips, sakugabooruMediaProxyUrl, sceneSearchTags, stableSakugabooruClipOrder, uniqueSakugabooruClipOptions } from '../src/sakugabooru-clips.js';
+import { clearSakugabooruSearchCache, readSakugabooruSnapshot, SAKUGABOORU_MEDIA_CACHE_VERSION_KEY, SEARCH_COUNT_PREFIX, SEARCH_SNAPSHOT_PREFIX, saveSakugabooruSnapshot, sakugabooruSnapshotKey } from '../src/sakugabooru-search-storage.js';
 
 test('search snapshots restore the same catalog and proposals for a generation without replacing them with empty state', () => {
   const values = new Map();
@@ -124,4 +124,50 @@ test('scene text produces visual search tags and strict suggestions omit unrelat
     { id: 'generic-talk', tags: ['character_acting', 'dialogue'], durationSeconds: 12 },
   ], { limit: 3, requireSceneMatch: true });
   assert.deepEqual(allocated['2'].map((candidate) => candidate.id), ['rainy-city']);
+});
+
+test('scene search normalizes accented French and falls back to neutral visual categories', () => {
+  assert.ok(sceneSearchTags({ narration: 'Une élève lit à l’école.' }).includes('school_life'));
+  assert.deepEqual(sceneSearchTags({ narration: 'Une idée change la perception du monde.' }), [
+    'character_acting', 'dialogue', 'walking', 'background_animation', 'landscape',
+  ]);
+});
+
+test('clearing Sakugabooru search cache preserves project data and stores a new media version', () => {
+  const values = new Map([
+    [`${SEARCH_SNAPSHOT_PREFIX}generation-1`, 'saved search'],
+    [`${SEARCH_COUNT_PREFIX}generation-1`, '2'],
+    ['forumforge-projects', 'project data'],
+    ['forumforge-selected-scenes', 'selected rushes'],
+  ]);
+  const storage = {
+    get length() { return values.size; },
+    key(index) { return [...values.keys()][index] ?? null; },
+    getItem(key) { return values.get(key) ?? null; },
+    setItem(key, value) { values.set(key, value); },
+    removeItem(key) { values.delete(key); },
+  };
+  const result = clearSakugabooruSearchCache(storage);
+
+  assert.equal(result.snapshotsRemoved, 1);
+  assert.equal(result.countersRemoved, 1);
+  assert.equal(values.has(`${SEARCH_SNAPSHOT_PREFIX}generation-1`), false);
+  assert.equal(values.has(`${SEARCH_COUNT_PREFIX}generation-1`), false);
+  assert.equal(values.get('forumforge-projects'), 'project data');
+  assert.equal(values.get('forumforge-selected-scenes'), 'selected rushes');
+  assert.equal(values.get(SAKUGABOORU_MEDIA_CACHE_VERSION_KEY), result.mediaCacheVersion);
+});
+
+test('media proxy URLs use the current cache version token', (t) => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (key) => key === SAKUGABOORU_MEDIA_CACHE_VERSION_KEY ? 'cache-refresh-2' : null },
+  });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else delete globalThis.localStorage;
+  });
+  const proxy = new URL(sakugabooruMediaProxyUrl('https://www.sakugabooru.com/data/0123456789abcdef0123456789abcdef.mp4'), 'https://forumforge.test');
+  assert.equal(proxy.searchParams.get('v'), 'cache-refresh-2');
 });

@@ -10,6 +10,8 @@ const CLOSER = /["'’”»\)\]\}]/u;
 export const MAX_NARRATION_SEGMENT_SECONDS = 20;
 export const MAX_NARRATION_GROUP_WORDS = 30;
 export const MAX_NARRATION_REQUEST_CHARACTERS = 160;
+const TARGET_NARRATION_GROUP_CHARACTERS = 150;
+const MAX_NARRATION_GROUP_CHARACTERS = MAX_NARRATION_REQUEST_CHARACTERS;
 
 function stripMarkdown(line) {
   return line
@@ -119,32 +121,17 @@ function wordCount(sentence) {
   return (sentence.match(/[\p{L}\p{N}]+(?:[’'.-][\p{L}\p{N}]+)*/gu) || []).length;
 }
 
-/** Split a long spoken segment at a safe word limit, preferring clause breaks. */
+/** Split a long spoken segment into similarly sized chunks under a safe word limit. */
 export function splitNarrationGroup(text, maxWords = MAX_NARRATION_GROUP_WORDS) {
   const value = String(text || '').trim();
   const words = value.match(/\S+/gu) || [];
   const limit = Math.max(1, Math.floor(Number(maxWords) || MAX_NARRATION_GROUP_WORDS));
-  if (words.length <= limit) return value ? [value] : [];
-
-  const chunks = [];
-  let start = 0;
-  while (start < words.length) {
-    let end = Math.min(start + limit, words.length);
-    if (end < words.length) {
-      const earliestClause = Math.max(start + 1, end - Math.floor(limit * 0.35));
-      for (let index = end - 1; index >= earliestClause; index--) {
-        if (/[,;:—–]$/u.test(words[index])) {
-          end = index + 1;
-          break;
-        }
-      }
-    }
-    let chunk = words.slice(start, end).join(' ');
-    if (end < words.length && !/[.!?,;:…—–]["'’”»\)\]\}]?$/u.test(chunk)) chunk += ',';
-    chunks.push(chunk);
-    start = end;
-  }
-  return chunks;
+  if (words.length <= limit && value.length <= MAX_NARRATION_GROUP_CHARACTERS) return value ? [value] : [];
+  const targetGroupCount = Math.max(Math.ceil(words.length / limit), Math.ceil(value.length / MAX_NARRATION_GROUP_CHARACTERS));
+  const chunks = balanceNarrationGroups(words, limit, targetGroupCount, MAX_NARRATION_GROUP_CHARACTERS - 1);
+  return chunks.map((chunk, index) => index < chunks.length - 1 && !/[.!?,;:…—–]["'’”»\)\]\}]?$/u.test(chunk)
+    ? `${chunk},`
+    : chunk);
 }
 
 /** Split narration at word boundaries while respecting a provider character limit. */
@@ -213,15 +200,84 @@ export function splitNarrationByCharacterLimit(text, maxCharacters = MAX_NARRATI
   return chunks;
 }
 
+function balanceNarrationGroups(groups, maxWords = MAX_NARRATION_GROUP_WORDS, requestedGroupCount, maxCharacters = MAX_NARRATION_GROUP_CHARACTERS) {
+  if (groups.length < 2) return groups;
+
+  const wordLimit = Math.max(1, Math.floor(Number(maxWords) || MAX_NARRATION_GROUP_WORDS));
+  const characterLimit = Math.max(1, Math.floor(Number(maxCharacters) || MAX_NARRATION_GROUP_CHARACTERS));
+  const words = groups.map(wordCount);
+  const characters = groups.map((group) => group.length);
+  let minimumGroupCount = 0;
+  let currentWords = 0;
+  let currentCharacters = 0;
+  for (let index = 0; index < groups.length; index++) {
+    const count = words[index];
+    const nextCharacters = currentCharacters + characters[index] + (currentWords ? 1 : 0);
+    if (currentWords && (currentWords + count > wordLimit || nextCharacters > characterLimit)) {
+      minimumGroupCount++;
+      currentWords = 0;
+      currentCharacters = 0;
+    }
+    currentWords += count;
+    currentCharacters += characters[index] + (currentWords > count ? 1 : 0);
+  }
+  if (currentWords) minimumGroupCount++;
+  const groupLimit = Math.min(groups.length, Math.max(minimumGroupCount, requestedGroupCount || minimumGroupCount));
+  if (groupLimit === groups.length) return groups;
+
+  const totalCharacters = characters.reduce((sum, count) => sum + count, 0) + groups.length - groupLimit;
+  const targetCharacters = totalCharacters / groupLimit;
+  const wordPrefix = [0];
+  const characterPrefix = [0];
+  for (let index = 0; index < groups.length; index++) {
+    wordPrefix.push(wordPrefix[index] + words[index]);
+    characterPrefix.push(characterPrefix[index] + characters[index]);
+  }
+
+  const costs = Array.from({ length: groupLimit + 1 }, () => Array(groups.length + 1).fill(Infinity));
+  const previous = Array.from({ length: groupLimit + 1 }, () => Array(groups.length + 1).fill(-1));
+  costs[0][0] = 0;
+  for (let groupCount = 1; groupCount <= groupLimit; groupCount++) {
+    const firstEnd = groupCount;
+    const lastEnd = groups.length - (groupLimit - groupCount);
+    for (let end = firstEnd; end <= lastEnd; end++) {
+      for (let start = end - 1; start >= groupCount - 1; start--) {
+        const groupWords = wordPrefix[end] - wordPrefix[start];
+        if (groupWords > wordLimit) break;
+        if (!Number.isFinite(costs[groupCount - 1][start])) continue;
+        const groupCharacters = characterPrefix[end] - characterPrefix[start] + end - start - 1;
+        if (groupCharacters > characterLimit) break;
+        const deviation = groupCharacters - targetCharacters;
+        const cost = costs[groupCount - 1][start] + deviation * deviation;
+        if (cost < costs[groupCount][end]) {
+          costs[groupCount][end] = cost;
+          previous[groupCount][end] = start;
+        }
+      }
+    }
+  }
+
+  const balanced = [];
+  let end = groups.length;
+  for (let groupCount = groupLimit; groupCount > 0; groupCount--) {
+    const start = previous[groupCount][end];
+    if (start < 0) return groups;
+    balanced.push(groups.slice(start, end).join(' '));
+    end = start;
+  }
+  return balanced.reverse();
+}
+
 /**
- * Return image narration groups as string[]. Normally one sentence per group;
- * every sentence of at most three words attaches to the following sentence.
- * A trailing short sentence (or chain) attaches to the preceding group instead.
+ * Return narration groups as string[]. Short sentences attach to their
+ * neighbours, then adjacent groups are balanced by character count without
+ * exceeding the safe word or character limits for one phase.
  */
 export function narrationGroups(script) {
   const groups = [];
   const pending = [];
-  for (const sentence of cleanNarration(script)) {
+  const source = Array.isArray(script) ? script.join(' ') : script;
+  for (const sentence of cleanNarration(source)) {
     pending.push(sentence);
     if (wordCount(sentence) > 3) {
       groups.push(pending.join(' '));
@@ -233,5 +289,8 @@ export function narrationGroups(script) {
     if (groups.length) groups[groups.length - 1] += ` ${trailing}`;
     else groups.push(trailing);
   }
-  return groups.flatMap((group) => splitNarrationGroup(group));
+  const chunks = groups.flatMap((group) => splitNarrationGroup(group));
+  const totalCharacters = chunks.reduce((total, group) => total + group.length, 0);
+  const targetGroupCount = Math.ceil(totalCharacters / TARGET_NARRATION_GROUP_CHARACTERS);
+  return balanceNarrationGroups(chunks, MAX_NARRATION_GROUP_WORDS, targetGroupCount, MAX_NARRATION_GROUP_CHARACTERS);
 }

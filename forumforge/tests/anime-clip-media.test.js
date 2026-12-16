@@ -53,3 +53,21 @@ test('media proxy refuses unmeasurable payloads and upstreams that ignore byte r
   assert.equal((await onRequestGet({ request: request(media) })).status, 502);
   assert.equal((await onRequestGet({ request: request(media, { Range: 'bytes=0-0' }) })).status, 502);
 });
+
+test('media proxy retries a transient connection close and disables response caching', async (t) => {
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls += 1;
+    if (calls === 1) throw new Error('connection closed');
+    return new Response(Uint8Array.from([4, 5, 6]), {
+      status: 200,
+      headers: { 'Content-Type': 'video/mp4', 'Content-Length': '3' },
+    });
+  });
+  const response = await onRequestGet({ request: request(media) });
+  assert.equal(calls, 2);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  assert.equal(response.headers.get('vary'), 'Range');
+  assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], [4, 5, 6]);
+});

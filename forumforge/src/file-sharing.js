@@ -57,6 +57,7 @@ export async function shareOrDownloadFile(source, filename, {
   FileRef = globalThis.File,
   URLRef = globalThis.URL,
   saveFilePickerRef = typeof globalThis.showSaveFilePicker === 'function' ? globalThis.showSaveFilePicker.bind(globalThis) : null,
+  setTimeoutRef = globalThis.setTimeout,
   mimeType: expectedMimeType = '',
 } = {}) {
   const appleMobile = isAppleMobile(navigatorRef);
@@ -127,6 +128,9 @@ export async function shareOrDownloadFile(source, filename, {
   documentRef.body?.appendChild(anchor);
   anchor.click();
   anchor.remove?.();
-  if (temporaryUrl) globalThis.setTimeout(() => URLRef.revokeObjectURL(href), 1000);
+  if (temporaryUrl) {
+    const revokeTimer = setTimeoutRef(() => URLRef.revokeObjectURL(href), 60_000);
+    revokeTimer?.unref?.();
+  }
   return 'downloaded';
 }

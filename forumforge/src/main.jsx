@@ -7,8 +7,9 @@ import { animeIdentity, applySceneImageResults, discardSceneImage, nextSceneImag
 import { saveVideoArchive, loadVideoArchive, saveVoiceArchive, loadVoiceArchive } from './video-archive.js';
 import { createProjectSnapshot, readProjectSnapshot } from './project-snapshot.js';
 import { restoreActiveProjectHistory, selectArchivedProjectHistory } from './project-history.js';
-import { attachSceneVideo, attachSakugabooruClip, attachYoutubeClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_SHOT_SECONDS, preloadSceneVideos, safeSceneVideo, SCENE_CUT_LEAD_FRAMES, SCENE_VIDEO_FPS, serverRenderVideoUrl, shouldDrawSceneVideoFrame, shouldUseStoryboardSceneVideos, validateSceneVideoFile } from './scene-videos.js';
+import { attachSceneVideo, attachSakugabooruClip, attachYoutubeClip, autoAttachSakugabooruClips, buildSequentialSceneVideoPlaylist, calculateSequentialVideoPlaybackRate, clearDuplicateSakugabooruClips, clearSceneVideo, configureOneShotSceneVideo, duplicateSakugabooruSceneIds, getSequentialPlaylistVisualIndex, hasSceneVisual, isSceneVideoTimeStalled, MAX_SCENE_VIDEO_SHOT_SECONDS, preloadSceneVideos, safeSceneVideo, serverRenderVideoUrl, shouldDrawSceneVideoFrame, shouldUseStoryboardSceneVideos, validateSceneVideoFile } from './scene-videos.js';
 import { sakugabooruMediaProxyUrl, uniqueSakugabooruClipOptions } from './sakugabooru-clips.js';
+import { clearSakugabooruSearchCache } from './sakugabooru-search-storage.js';
 import SakugabooruClipSearch from './sakugabooru-clip-search.jsx';
 import { selectAnimeSources } from '../lib/source-selection.js';
 import { applyOpeningVariant, isOpeningVariantSelected } from '../lib/opening-variants.js';
@@ -436,6 +437,7 @@ function App() {
   const sceneVideoObjectUrls = useRef(new Set());
   const [view, setView] = useState('studio');
   const [settingsSection, setSettingsSection] = useState('');
+  const [searchCacheMessage, setSearchCacheMessage] = useState('');
   const [pushSettings, setPushSettings] = useState(readPushSettings);
   const [pushSettingsBusy, setPushSettingsBusy] = useState(false);
   const [pushSettingsMessage, setPushSettingsMessage] = useState('');
@@ -1248,17 +1250,22 @@ function App() {
   async function downloadFile(source, filename, mimeType = '') {
     try {
       let resolvedMimeType = mimeType;
+      let resolvedSource = source;
+      const versionId = Object.entries(historyVideoUrls).find(([, url]) => url === source)?.[0];
+      const version = versionId
+        ? generationHistory.flatMap((entry) => entry.renderVersions || []).find((item) => item.id === versionId)
+        : null;
+      if (versionId && typeof source === 'string' && source.startsWith('blob:')) {
+        const archivedBlob = await loadVideoArchive(versionId).catch(() => null);
+        if (archivedBlob?.size) resolvedSource = archivedBlob;
+      }
       if (!resolvedMimeType && source === videoUrl) resolvedMimeType = videoMimeType;
       if (!resolvedMimeType) {
-        const versionId = Object.entries(historyVideoUrls).find(([, url]) => url === source)?.[0];
-        const version = versionId
-          ? generationHistory.flatMap((entry) => entry.renderVersions || []).find((item) => item.id === versionId)
-          : null;
         if (version?.kind === 'local') resolvedMimeType = version.mimeType || 'video/webm';
         else if (version?.kind === 'github') resolvedMimeType = version.mimeType || 'video/mp4';
       }
       const resolvedFilename = filenameForMime(filename, resolvedMimeType);
-      const result = await shareOrDownloadFile(source, resolvedFilename, { mimeType: resolvedMimeType });
+      const result = await shareOrDownloadFile(resolvedSource, resolvedFilename, { mimeType: resolvedMimeType });
       if (result === 'unsupported') notify('Le partage de fichiers n’est pas disponible dans ce navigateur iPhone. Ouvrez l’application dans Safari pour enregistrer l’image ou la vidéo dans Photos.');
     } catch (error) {
       notify(`Téléchargement impossible : ${error?.message || 'le fichier ne peut pas être préparé.'}`);
@@ -1406,6 +1413,16 @@ function App() {
   const isHomeScreenApp = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const supportsPushNotifications = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const pushNotificationsReady = supportsPushNotifications && pushSettings.enabled && Boolean(pushSettings.subscriptionId) && Notification.permission === 'granted';
+
+  function clearSearchCache() {
+    const result = clearSakugabooruSearchCache(window.localStorage);
+    setScenes((current) => current.map((scene) => {
+      if (scene.videoSource !== 'sakugabooru' || !scene.videoSourceUrl) return scene;
+      try { return { ...scene, videoUrl: sakugabooruMediaProxyUrl(scene.videoSourceUrl) }; }
+      catch { return scene; }
+    }));
+    setSearchCacheMessage(`Cache de recherche vidé (${result.snapshotsRemoved} recherche(s), ${result.countersRemoved} compteur(s)). Les projets et les rushes sélectionnés sont conservés. Le cache HTTP du navigateur ou de Cloudflare n’est pas effaçable ici; les URLs des rushes sélectionnés ont été renouvelées.`);
+  }
 
   async function activatePushNotifications() {
     setPushSettingsBusy(true);
@@ -2669,7 +2686,7 @@ function App() {
           activeClipStartedAt = performance.now();
           unchangedMediaTimeSamples = 0;
           activeClipIndex = clip.index;
-          activeClipEndAt = seconds + Math.max(0.05, shotDuration - (SCENE_CUT_LEAD_FRAMES / SCENE_VIDEO_FPS));
+          activeClipEndAt = seconds + Math.max(0.05, shotDuration);
           nextMedia.play().catch(() => failedClipIndexes.add(clip.index));
           return true;
         }
@@ -3367,8 +3384,11 @@ function App() {
           <li><strong>Retrouver la vidéo</strong><span>Le rendu terminé s’affiche à la suite du parcours et est conservé dans l’historique local de cet appareil. Les projets et médias locaux ne sont pas synchronisés entre appareils.</span></li>
         </ol>
       </section> : <>
-        <div className="settings-detail-heading"><h1>Données locales</h1><p>Cette vue affiche les volumes de projets, contacts et journaux conservés dans ce navigateur. Elle ne modifie ni n’efface vos données.</p></div>
+        <div className="settings-detail-heading"><h1>Données locales</h1><p>Cette vue affiche les volumes de projets, contacts et journaux conservés dans ce navigateur. Le cache de recherche Sakugabooru peut être vidé sans supprimer de projet ni de rush sélectionné.</p></div>
         <section className="settings-data-grid" aria-label="Résumé des données locales"><article><Icon name="clock" size={19}/><strong>{archivedHistory.length}</strong><span>projets dans l’historique</span></article><article><Icon name="users" size={19}/><strong>{crmContacts.length}</strong><span>contacts dans les suggestions</span></article><article><Icon name="list" size={19}/><strong>{debugLogs.length + taskLogs.length}</strong><span>éléments de journalisation</span></article></section>
+        <button type="button" className="secondary-action" onClick={clearSearchCache}>Vider le cache de recherche Sakugabooru</button>
+        <p className="step-note">Cette action efface uniquement les recherches et compteurs Sakugabooru mémorisés. Elle ne supprime ni les projets, ni les rushes déjà sélectionnés. Elle ne peut pas vider le cache HTTP global du navigateur ou de Cloudflare.</p>
+        {searchCacheMessage && <p className="settings-notification-status" role="status">{searchCacheMessage}</p>}
       </>}
     </main>
     {toast && <div className="toast toast-error" role="alert">{toast}</div>}
@@ -3443,19 +3463,15 @@ function App() {
             const loading = false;
             const sceneTitle = String(scene.title || '').replace(/^\s*(?:phase|phrase)\s+\d+\s*[:—–-]?\s*/iu, '').trim();
             return <article className="visual-card" key={scene.id} aria-busy={loading}><div className="visual-preview">{scene.videoUrl
-              ? scene.videoSource === 'sakugabooru'
-                ? activeClipPreviewSceneId === String(scene.id)
-                  ? endedClipPreviews[scene.id] === scene.videoUrl
-                    ? <div className="visual-clip-ended"><span>Extrait terminé</span><button type="button" onClick={() => setEndedClipPreviews((current) => { const next = { ...current }; delete next[scene.id]; return next; })}>Rejouer l’aperçu</button></div>
-                    : <video key={scene.videoUrl} className="visual-clip-preview" src={scene.videoUrl} muted controls playsInline preload="none" onEnded={() => setEndedClipPreviews((current) => ({ ...current, [scene.id]: scene.videoUrl }))} onError={() => { setFailedClipPreviewUrl(scene.videoUrl); setActiveClipPreviewSceneId(''); }} aria-label={`Extrait muet du plan ${scene.id}`} />
-                  : <button type="button" className="visual-clip-poster" onClick={() => { setFailedClipPreviewUrl(''); setActiveClipPreviewSceneId(String(scene.id)); }} aria-label={`${failedClipPreviewUrl === scene.videoUrl ? 'Réessayer' : 'Charger'} l’aperçu vidéo du plan ${scene.id}`}>
-                      {scene.videoPreviewUrl && <img src={scene.videoPreviewUrl} loading="lazy" alt="" />}
-                      <span>{failedClipPreviewUrl === scene.videoUrl ? 'Aperçu indisponible · réessayer' : 'Charger l’aperçu vidéo'}</span>
-                    </button>
-                : endedClipPreviews[scene.id] === scene.videoUrl
+              ? activeClipPreviewSceneId === String(scene.id)
+                ? endedClipPreviews[scene.id] === scene.videoUrl
                   ? <div className="visual-clip-ended"><span>Extrait terminé</span><button type="button" onClick={() => setEndedClipPreviews((current) => { const next = { ...current }; delete next[scene.id]; return next; })}>Rejouer l’aperçu</button></div>
-                  : <video key={scene.videoUrl} className="visual-clip-preview" src={scene.videoUrl} muted autoPlay playsInline onEnded={() => setEndedClipPreviews((current) => ({ ...current, [scene.id]: scene.videoUrl }))} aria-label={`Extrait muet du plan ${scene.id}`} />
-              : <div className="visual-empty">Choisissez un extrait Sakugabooru pour ce plan.</div>}
+                  : <video key={scene.videoUrl} className="visual-clip-preview" src={scene.videoUrl} muted controls playsInline preload="none" onEnded={() => setEndedClipPreviews((current) => ({ ...current, [scene.id]: scene.videoUrl }))} onError={() => { setFailedClipPreviewUrl(scene.videoUrl); setActiveClipPreviewSceneId(''); }} aria-label={`Extrait muet du plan ${scene.id}`} />
+                : <button type="button" className="visual-clip-poster" onClick={() => { setFailedClipPreviewUrl(''); setActiveClipPreviewSceneId(String(scene.id)); }} aria-label={`${failedClipPreviewUrl === scene.videoUrl ? 'Réessayer' : 'Charger'} l’aperçu vidéo du plan ${scene.id}`}>
+                    {scene.videoSource === 'sakugabooru' && scene.videoPreviewUrl && <img src={scene.videoPreviewUrl} loading="lazy" alt="" />}
+                    <span>{failedClipPreviewUrl === scene.videoUrl ? 'Aperçu indisponible · réessayer' : scene.videoSource === 'sakugabooru' ? 'Charger l’aperçu vidéo' : 'Lire l’aperçu du rush'}</span>
+                  </button>
+              : <div className="visual-empty">Choisissez un clip vidéo pour ce plan.</div>}
               <span className="scene-number">{String(scene.id).padStart(2, '0')}</span>
               {scene.videoUrl && <div className="scene-text-overlay"><span>PHRASE NARRÉE</span><p>{scene.narration || scene.description}</p></div>}</div>
               <div className="scene-card-heading">{sceneTitle && <b>{sceneTitle}</b>}<button type="button" className={`scene-lock ${scene.videoLocked ? 'is-locked' : ''}`} aria-pressed={Boolean(scene.videoLocked)} aria-label={`${scene.videoLocked ? 'Déverrouiller' : 'Verrouiller'} le plan ${scene.id}`} title={scene.videoLocked ? 'Ce plan est protégé contre les actions globales. Cliquer pour déverrouiller.' : 'Protéger ce plan contre les actions globales.'} onClick={() => toggleSceneVideoLock(scene.id)}><Icon name={scene.videoLocked ? 'lock' : 'unlock'} size={14}/><span>{scene.videoLocked ? 'Verrouillé' : 'Verrouiller'}</span></button></div>
